@@ -53,8 +53,6 @@ internal static class FunctionAudit
 
     public static AuditActor User(CurrentUser user) => new AuditUserActor(user.UserId, user.Email);
 
-    public static AuditActor GitOps(string sourceId, string runId) => AuditSourceTypes.GitOpsRun(sourceId, runId);
-
     public static AuditSubject Subject(FunctionApp app) => new(
         FunctionResourceDeployment.ResourceType.Value,
         app.Id,
@@ -67,6 +65,12 @@ internal static class FunctionAudit
         AuditActor actor,
         IReadOnlyList<AuditChange>? changes = null) =>
         new(app.TenantId, actionId, actor, [Subject(app)], changes ?? []);
+
+    /// <summary>A record whose actor the command's scope supplies through <see cref="IActorTransaction" />.</summary>
+    public static ActorAuditEntry Entry(
+        FunctionApp app,
+        string actionId,
+        IReadOnlyList<AuditChange>? changes = null) => new(actionId, [Subject(app)], changes ?? []);
 
     public static AppendTenantAuditRecordRequest InvocationRecord(
         FunctionApp app,

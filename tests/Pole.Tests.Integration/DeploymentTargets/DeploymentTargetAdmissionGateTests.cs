@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Net;
 using System.Text.Json;
 using MongoDB.Driver;
+using Pole.Features.Functions.Application.Commands;
 using Pole.Features.Functions.Application.Endpoints;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Quotas.Domain;

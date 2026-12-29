@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Features.Functions.Application.Commands;
 using Pole.Features.Functions.Application.Endpoints;
 using Pole.Features.Functions.Application.Lifecycle;
 using Pole.Features.Functions.Application.Runtime.Gateway;
@@ -25,6 +26,12 @@ public sealed class FunctionServingDuringDeploymentTests(
     MongoReplicaSetFixture fixture
 ) : MediatorIntegrationTestBase(fixture)
 {
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        Services.ActAs(Data.User);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -264,6 +264,33 @@ Function.
 Operational details, ports, storage, RBAC, and failure behavior are documented in [runtime
 architecture](docs/runtime-architecture.md#operations).
 
+## Shared commands
+
+`Functions.Application/Commands` holds what a user and a repository can both ask for. The commands name the app, its
+group, its compute profile and its Secrets, as YAML does. Only GitOps sends them today. The endpoints above still have their
+own handlers.
+
+| Command                | Sent by                   | Result                                                               |
+| ---------------------- | ------------------------- | -------------------------------------------------------------------- |
+| `PrepareFunctionApp`   | GitOps, `Prepare` phase   | The app, its registration, its route and an inactive placement       |
+| `ConfigureFunctionApp` | GitOps, `Configure` phase | A new pending revision, tags and compute profile, a placement to run |
+| `DeleteFunctionApp`    | GitOps removal            | The app, its connections and its placement are deleting              |
+
+- A user's command uses only the IDs that its authorization found by name, also for Secrets. A command from GitOps uses only the
+  IDs of the accepted plan. Without either it is refused.
+- Read access to a Secret is enough to name it. A Secret that the user may not read gets the same answer as a missing one, and
+  its value still needs a binding for the app.
+- A placement keeps its compute profile even when that profile is disabled later. Only a new choice must be available.
+- A user's deletion confirms the connections of the app, as for [Redis](../RedisServices/README.md#shared-commands). GitOps sends
+  the connections of the approved plan instead.
+- A revision that becomes active or fails changes the admitted quota. A user's deletion that meets this change reads the app
+  again, at most three times. Another accepted change of the app refuses the command.
+- The placement stores no ingress settings, because the public address of a function belongs to the gateway.
+- GitOps orders handlers by name. A command of a user keeps their order, which changes nothing at run time.
+
+`FunctionCommandParityTests` compares the stored state, events, audit records and quota of both routes.
+`ResourceCommandBoundaryTests` rejects a declaration that changes an app without a command.
+
 ## Repository GitOps
 
 The `FunctionApp` provider follows the [repository contract](../GitOps/docs/repository-contracts.md).

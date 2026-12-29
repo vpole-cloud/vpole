@@ -8,6 +8,7 @@ using Pole.Features.DeploymentTargets.Domain;
 using Pole.Features.Domains.Application.DomainZones;
 using Pole.Features.Domains.Application.Endpoints;
 using Pole.Features.Domains.Domain;
+using Pole.Features.Functions.Application.Commands;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Endpoints;
 using Pole.Features.Functions.Domain;
@@ -148,6 +149,7 @@ public sealed class ExistingResourcesDuringPauseTests(
 
         // Without the ownership of the source these are ordinary resources that a user manages.
         await Inventory.DeleteManyAsync(_ => true);
+        Services.ActAs(Data.User);
         var change = 0;
         foreach (var cause in Causes)
         {

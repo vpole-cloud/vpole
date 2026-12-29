@@ -7,13 +7,16 @@ using System.Text.Json.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Database;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.DeploymentTargets.Domain;
+using Pole.Features.Functions.Application.Commands;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Declarations;
 using Pole.Features.Functions.Application.Endpoints;
 using Pole.Features.Functions.Application.Lifecycle;
 using Pole.Features.Functions.Domain;
+using Pole.Features.GitOps.Application.Jobs;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.Quotas.Domain;
@@ -49,6 +52,7 @@ public sealed class FunctionLifecycleTests(
     public override async Task InitializeAsync()
     {
         await base.InitializeAsync();
+        Services.ActAs(Data.User);
         await Fixture.PrepareNamedCatalogAsync();
         var profiles = Fixture.Database.GetCollection<ComputeProfile>("ComputeProfiles");
         var compute = await profiles.Find(item => item.Id == TestData.DefaultComputeProfileId).SingleAsync();
@@ -93,20 +97,9 @@ public sealed class FunctionLifecycleTests(
             var required = Assert.IsType<FunctionSecretBindingRemovalRequired>(error.Value);
             Assert.Equal(409, FunctionAppHttpMappings.MapSecretBindingRemovalRequired(required).StatusCode);
             Assert.Equal(before, await State());
-            using var session = await Fixture.Client.StartSessionAsync();
-            session.StartTransaction();
-            var snapshot = await Snapshot(current, session);
+            var snapshot = await SnapshotAsync(current);
             Assert.IsType<GitLifecycleDependencyRetained>(
-                Assert.IsType<DeclarationReadBlocked>(
-                        (await Provider.RemoveAsync(
-                            new RemoveLifecycleResourceRequest(
-                                authority.Authority,
-                                snapshot.Resource,
-                                snapshot.Version),
-                            session,
-                            default)).Value)
-                    .Failure);
-            await session.AbortTransactionAsync();
+                Assert.IsType<DeclarationReadBlocked>((await RemoveAsync(snapshot)).Value).Failure);
             Assert.Equal(before, await State());
         }
         else
@@ -135,25 +128,12 @@ public sealed class FunctionLifecycleTests(
         Assert.True(
             (await DbContext.FunctionTimerStates.Find(item => item.FunctionAppId == current.Id).SingleAsync()).Enabled);
         var before = await State();
-        using var session = await Fixture.Client.StartSessionAsync();
-        session.StartTransaction();
-        var snapshot = await Snapshot(current, session);
-        Assert.IsType<GitLifecycleRemovalRequested>(
-            (await Provider.RemoveAsync(
-                new RemoveLifecycleResourceRequest(authority.Authority, snapshot.Resource, snapshot.Version),
-                session,
-                default)).Value);
+        var snapshot = await SnapshotAsync(current);
+        Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(snapshot, commit: false)).Value);
         Assert.Equal(GitLifecycleMutationEffect.Remove, authority.Effect);
-        await session.AbortTransactionAsync();
         Assert.Equal(before, await State());
 
-        session.StartTransaction();
-        Assert.IsType<GitLifecycleRemovalRequested>(
-            (await Provider.RemoveAsync(
-                new RemoveLifecycleResourceRequest(authority.Authority, snapshot.Resource, snapshot.Version),
-                session,
-                default)).Value);
-        await session.CommitTransactionAsync();
+        Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(snapshot)).Value);
         Assert.Equal(FunctionAppDesiredState.Deleting, (await Load(current.Id)).DesiredState);
         Assert.Equal(
             FunctionRouteBindingState.Disabled,
@@ -167,15 +147,9 @@ public sealed class FunctionLifecycleTests(
                 .Find(item => item.Id == current.Placement.ResourceDeploymentId)
                 .SingleAsync()).DesiredOperation);
         var after = await State();
-        session.StartTransaction();
-        var pending = await Snapshot(current, session);
+        var pending = await SnapshotAsync(current);
         Assert.Equal(GitLifecyclePresence.Deleting, pending.Presence);
-        Assert.IsType<GitLifecycleRemovalRequested>(
-            (await Provider.RemoveAsync(
-                new RemoveLifecycleResourceRequest(authority.Authority, pending.Resource, pending.Version),
-                session,
-                default)).Value);
-        await session.CommitTransactionAsync();
+        Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(pending)).Value);
         Assert.Equal(after, await State());
     }
 
@@ -205,15 +179,9 @@ public sealed class FunctionLifecycleTests(
                 new ConnectionSourcePlacement(current.Placement.ResourceDeploymentId, "cell", "namespace")));
         await Fixture.Database.GetCollection<ResourceConnection>("ResourceConnections").InsertOneAsync(connection);
         var before = await State();
-        using var session = await Fixture.Client.StartSessionAsync();
-        session.StartTransaction();
-        var snapshot = await Snapshot(current, session);
-        var outcome = await Provider.RemoveAsync(
-            new RemoveLifecycleResourceRequest(authority.Authority, snapshot.Resource, snapshot.Version),
-            session,
-            default);
+        var snapshot = await SnapshotAsync(current);
+        var outcome = await RemoveAsync(snapshot);
         Assert.IsType<GitLifecycleDependencyRetained>(Assert.IsType<DeclarationReadBlocked>(outcome.Value).Failure);
-        await session.AbortTransactionAsync();
         Assert.Equal(before, await State());
     }
 
@@ -223,10 +191,7 @@ public sealed class FunctionLifecycleTests(
     public async Task Changed_managed_fields_without_revision_invalidate_approval(string field)
     {
         var current = await CreateApp();
-        using var session = await Fixture.Client.StartSessionAsync();
-        session.StartTransaction();
-        var snapshot = await Snapshot(current, session);
-        await session.CommitTransactionAsync();
+        var snapshot = await SnapshotAsync(current);
         if (field == "configuration")
         {
             var revision = await DbContext.FunctionRevisions
@@ -257,13 +222,7 @@ public sealed class FunctionLifecycleTests(
                     placement.ResolvedPlacement.Compute.Limits with { CpuMillis = 9999 }));
         }
 
-        session.StartTransaction();
-        Assert.IsType<DeclarationPreconditionsChanged>(
-            (await Provider.RemoveAsync(
-                new RemoveLifecycleResourceRequest(authority.Authority, snapshot.Resource, snapshot.Version),
-                session,
-                default)).Value);
-        await session.AbortTransactionAsync();
+        Assert.IsType<DeclarationPreconditionsChanged>((await RemoveAsync(snapshot)).Value);
         Assert.Equal(FunctionAppDesiredState.Enabled, (await Load(current.Id)).DesiredState);
     }
 
@@ -375,18 +334,9 @@ public sealed class FunctionLifecycleTests(
     public async Task Deleting_intent_ignores_runtime_progress_but_rejects_changed_configuration(string changed)
     {
         var current = await CreateApp();
-        using var session = await Fixture.Client.StartSessionAsync();
-        session.StartTransaction();
-        var active = await Snapshot(current, session);
-        Assert.IsType<GitLifecycleRemovalRequested>(
-            (await Provider.RemoveAsync(
-                new RemoveLifecycleResourceRequest(authority.Authority, active.Resource, active.Version),
-                session,
-                default)).Value);
-        await session.CommitTransactionAsync();
-        session.StartTransaction();
-        var deleting = await Snapshot(current, session);
-        await session.CommitTransactionAsync();
+        var active = await SnapshotAsync(current);
+        Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(active)).Value);
+        var deleting = await SnapshotAsync(current);
         var placement = await DbContext.ResourceDeployments.Find(item => item.ResourceId == current.Id).SingleAsync();
         var at = placement.UpdatedAtUtc.AddSeconds(1);
         var claim = ObjectId.GenerateNewId().ToString();
@@ -397,9 +347,7 @@ public sealed class FunctionLifecycleTests(
             at,
             at.AddMinutes(1));
         await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == placement.Id, started);
-        session.StartTransaction();
-        Assert.Equal(deleting.Version.Documents, (await Snapshot(current, session)).Version.Documents);
-        await session.CommitTransactionAsync();
+        Assert.Equal(deleting.Version.Documents, (await SnapshotAsync(current)).Version.Documents);
         var completed = started.Complete(
             started.DesiredGeneration,
             ResourceDeploymentOperation.Delete,
@@ -407,14 +355,8 @@ public sealed class FunctionLifecycleTests(
             [],
             at.AddSeconds(1));
         await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == placement.Id, completed);
-        session.StartTransaction();
-        Assert.Equal(deleting.Version.Documents, (await Snapshot(current, session)).Version.Documents);
-        Assert.IsType<GitLifecycleRemovalRequested>(
-            (await Provider.RemoveAsync(
-                new RemoveLifecycleResourceRequest(authority.Authority, deleting.Resource, deleting.Version),
-                session,
-                default)).Value);
-        await session.CommitTransactionAsync();
+        Assert.Equal(deleting.Version.Documents, (await SnapshotAsync(current)).Version.Documents);
+        Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(deleting)).Value);
         var update = changed switch
         {
             "generation" => Builders<ResourceDeployment>.Update.Inc(item => item.DesiredGeneration, 1),
@@ -424,13 +366,36 @@ public sealed class FunctionLifecycleTests(
                 completed.ResolvedPlacement.Compute.Limits with { CpuMillis = 9999 }),
         };
         await DbContext.ResourceDeployments.UpdateOneAsync(item => item.Id == placement.Id, update);
+        Assert.IsType<DeclarationPreconditionsChanged>((await RemoveAsync(deleting)).Value);
+    }
+
+    /// <summary>Removes as the lifecycle executor does: the command joins a transaction that somebody else commits.</summary>
+    private Task<RemoveLifecycleResourceOutcome>
+        RemoveAsync(GitLifecycleResourceSnapshot expected, bool commit = true) => Services
+        .GetRequiredService<MongoRunTransaction>()
+        .InvokeOutcomeAsync<RemoveLifecycleResourceOutcome>(async (transaction, ct) =>
+        {
+            await using var scope = Services.GetRequiredService<GitActorScopes>()
+                .Create(new GitRemovalActor(authority.Authority, expected.Resource), transaction.AllowJoin());
+            var outcome = await scope.ServiceProvider
+                .GetServices<IDeclarativeResourceLifecycleProvider>()
+                .Single(item => item.Kind == "FunctionApp")
+                .RemoveAsync(
+                    new RemoveLifecycleResourceRequest(authority.Authority, expected.Resource, expected.Version),
+                    transaction.Session,
+                    ct);
+            return commit && outcome is GitLifecycleRemovalRequested
+                ? transaction.Commit(outcome)
+                : transaction.Abort(outcome);
+        });
+
+    private async Task<GitLifecycleResourceSnapshot> SnapshotAsync(FunctionApp current)
+    {
+        using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();
-        Assert.IsType<DeclarationPreconditionsChanged>(
-            (await Provider.RemoveAsync(
-                new RemoveLifecycleResourceRequest(authority.Authority, deleting.Resource, deleting.Version),
-                session,
-                default)).Value);
-        await session.AbortTransactionAsync();
+        var snapshot = await Snapshot(current, session);
+        await session.CommitTransactionAsync();
+        return snapshot;
     }
 
     private async Task<FunctionApp> CreateApp()

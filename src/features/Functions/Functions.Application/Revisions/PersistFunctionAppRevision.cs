@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using MongoDB.Driver;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Mongo;
+using Pole.Features.Functions.Application.Declarations;
 using Pole.Features.Functions.Domain;
 using Pole.Features.GitOps.Contracts;
 
@@ -24,8 +25,7 @@ public sealed record PersistFunctionAppRevisionRequest(
     FunctionRevision Candidate,
     FunctionQuotaAllocation AdmittedQuota,
     ImmutableHashSet<string> Tags,
-    DateTimeOffset UpdatedAtUtc,
-    GitMutationContext? Context
+    DateTimeOffset UpdatedAtUtc
 );
 
 public delegate Task<PersistFunctionAppRevisionOutcome> PersistFunctionAppRevision(
@@ -37,7 +37,7 @@ internal sealed class MongoPersistFunctionAppRevision(
     IMongoCollection<FunctionApp> functionApps,
     IMongoCollection<FunctionRevision> functionRevisions,
     StoreOutboxWrites storeOutboxWrites,
-    IGitOpsMutations git
+    IGitOwnership git
 )
 {
     public async Task<PersistFunctionAppRevisionOutcome> InvokeAsync(
@@ -45,12 +45,12 @@ internal sealed class MongoPersistFunctionAppRevision(
         IClientSessionHandle session,
         CancellationToken cancellationToken)
     {
-        var (current, candidate, admittedQuota, tags, updatedAtUtc, context) = request;
+        var (current, candidate, admittedQuota, tags, updatedAtUtc) = request;
         if (!session.IsInTransaction)
             throw new InvalidOperationException("Function revision persistence requires an active transaction.");
 
-        if (!await git.AuthorizeAsync(
-                new AuthorizeGitResourceMutationRequest(current.TenantId, "FunctionApp", current.Id, context),
+        if (!await git.AllowsApplyAsync(
+                new GitOwnedResourceRequest(current.TenantId, FunctionDeclarations.Kind, current.Id),
                 session,
                 cancellationToken))
             return new FunctionAppGitOwnedConfiguration(current.Id);

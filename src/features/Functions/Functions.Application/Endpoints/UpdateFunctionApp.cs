@@ -244,7 +244,7 @@ public sealed class UpdateFunctionAppHandler(
         CancellationToken cancellationToken)
     {
         var persisted = await persistFunctionAppRevision(
-            new PersistFunctionAppRevisionRequest(current, candidate, admittedQuota, tags, updatedAtUtc, Context: null),
+            new PersistFunctionAppRevisionRequest(current, candidate, admittedQuota, tags, updatedAtUtc),
             transaction.Session,
             cancellationToken);
         if (persisted is FunctionAppRevisionChanged persistenceError)

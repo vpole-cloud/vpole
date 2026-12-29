@@ -5,6 +5,7 @@ using MongoDB.Driver;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Mongo;
+using Pole.Features.Functions.Application.Declarations;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Events;
 using Pole.Features.GitOps.Contracts;
@@ -26,7 +27,6 @@ public union BeginFunctionAppDeletionOutcome(
 public sealed record BeginFunctionAppDeletionRequest(
     FunctionApp Current,
     DateTimeOffset NowUtc,
-    GitLifecycleAuthority? Lifecycle = null,
     IReadOnlyList<ResourceConnectionPlanningVersion>? ReviewedConnections = null
 );
 
@@ -42,7 +42,7 @@ internal sealed class MongoBeginFunctionAppDeletion(
     IMongoCollection<FunctionRouteBinding> functionRouteBindings,
     IMongoCollection<FunctionTimerState> functionTimerStates,
     StoreOutboxWrites storeOutboxWrites,
-    IGitOpsMutations git
+    IGitOwnership git
 )
 {
     public async Task<BeginFunctionAppDeletionOutcome> InvokeAsync(
@@ -55,13 +55,8 @@ internal sealed class MongoBeginFunctionAppDeletion(
         if (!session.IsInTransaction)
             throw new InvalidOperationException("Function App deletion requires an active transaction.");
 
-        if (!await git.AuthorizeAsync(
-                new AuthorizeGitResourceMutationRequest(
-                    current.TenantId,
-                    "FunctionApp",
-                    current.Id,
-                    Lifecycle: request.Lifecycle,
-                    LifecycleEffect: GitLifecycleMutationEffect.Remove),
+        if (!await git.AllowsRemovalAsync(
+                new GitOwnedResourceRequest(current.TenantId, FunctionDeclarations.Kind, current.Id),
                 session,
                 cancellationToken))
             return new FunctionAppGitOwnedConfiguration(current.Id);

@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Pole.Features.Functions.Application.Commands;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Domain;
 using Pole.Features.GitOps.Contracts;
@@ -160,6 +161,53 @@ internal static class FunctionDeclarationJson
             Options);
     }
 
+    /// <summary>The spec of the shared command, which holds the same names.</summary>
+    public static FunctionAppSpec CommandSpec(FunctionDeclaration declaration) => new(
+        new FunctionImageRequest(declaration.Image.Server, declaration.Image.Name, declaration.Image.Tag),
+        new FunctionAppConfiguration(
+            declaration.Environment,
+            declaration.SecretEnvironment.ToImmutableDictionary(
+                entry => entry.Key,
+                entry => new FunctionSecretKey(entry.Value.Secret, entry.Value.Key),
+                StringComparer.Ordinal)),
+        declaration.Resources,
+        declaration.Scaling,
+        declaration.Handlers
+            .Select(handler => new FunctionHandlerRequest(
+                handler.Name,
+                handler.MaxConcurrencyPerInstance,
+                handler.Trigger switch
+                {
+                    FunctionDeclarationHttpTrigger http => new HttpFunctionTriggerRequest(
+                        http.Route,
+                        http.Methods.ToImmutableHashSet(StringComparer.Ordinal),
+                        http.Exposure),
+                    FunctionDeclarationTimerTrigger timer => new TimerFunctionTriggerRequest(
+                        timer.Cron,
+                        timer.ConcurrencyPolicy,
+                        timer.MisfirePolicy,
+                        timer.Retry),
+                }))
+            .ToImmutableList(),
+        declaration.InternetAccess);
+
+    /// <summary>
+    ///     What the command stores for this declaration, for a comparison of plans. The IDs of triggers and the digest of
+    ///     the image belong to the app, so no comparison uses them.
+    /// </summary>
+    public static FunctionRevisionSpec RevisionSpec(
+        FunctionDeclaration declaration,
+        IReadOnlyDictionary<string, FunctionSecretReference> secrets) => CommandSpec(declaration)
+        .ToRevisionSpec(SecretIds(declaration, secrets), null, null);
+
+    /// <summary>The ID of every Secret that the declaration names, from the references of its variables.</summary>
+    public static ImmutableDictionary<string, string> SecretIds(
+        FunctionDeclaration declaration,
+        IReadOnlyDictionary<string, FunctionSecretReference> secrets) => declaration.SecretEnvironment
+        .Select(entry => (entry.Value.Secret, secrets[entry.Key].SecretId))
+        .Distinct()
+        .ToImmutableDictionary(entry => entry.Secret, entry => entry.SecretId, StringComparer.Ordinal);
+
     private static bool ValidImagePart(string? value) =>
         value is { Length: > 0 and <= 255 } && !value.Any(char.IsWhiteSpace);
 
@@ -176,45 +224,4 @@ internal static class FunctionDeclarationJson
                 timer.Retry.BackoffSeconds.All(delay => delay is >= 0 and <= 86400),
             null => false,
         };
-
-    public static FunctionRevisionSpec
-        Spec(
-            FunctionDeclaration declaration,
-            ImmutableDictionary<string, FunctionSecretReference> secrets,
-            FunctionImage? currentImage) => new(
-        new FunctionImage(
-            declaration.Image.Server,
-            declaration.Image.Name,
-            declaration.Image.Tag,
-            Digest: currentImage is not null && currentImage.Server == declaration.Image.Server &&
-            currentImage.Name == declaration.Image.Name && currentImage.Tag == declaration.Image.Tag
-                ? currentImage.Digest
-                : null,
-            PullSecretName: currentImage?.PullSecretName),
-        PoleFunctionProtocol.Version,
-        new FunctionConfiguration(declaration.Environment, secrets),
-        declaration.Resources,
-        declaration.Scaling,
-        declaration.Handlers
-            .Select(handler => new FunctionHandlerSpec(
-                handler.Name,
-                handler.MaxConcurrencyPerInstance,
-                handler.Trigger switch
-                {
-                    FunctionDeclarationHttpTrigger http => new HttpFunctionTriggerSpec(
-                        "",
-                        http.Route,
-                        http.Methods.Select(method => method.ToUpperInvariant()).ToImmutableHashSet(),
-                        http.Exposure),
-                    FunctionDeclarationTimerTrigger timer => new TimerFunctionTriggerSpec(
-                        "",
-                        timer.Cron,
-                        "UTC",
-                        timer.ConcurrencyPolicy,
-                        timer.MisfirePolicy,
-                        1,
-                        timer.Retry),
-                }))
-            .ToImmutableList(),
-        declaration.InternetAccess);
 }

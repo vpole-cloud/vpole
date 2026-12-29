@@ -315,7 +315,7 @@ public abstract class ResourceCommandParityTestBase(
     {
         foreach (var element in document.Elements.ToArray())
         {
-            if (element.Value.BsonType == BsonType.DateTime || element.Name.EndsWith("Fence", StringComparison.Ordinal))
+            if (IsTime(element.Value) || element.Name.EndsWith("Fence", StringComparison.Ordinal))
                 document.Remove(element.Name);
             else if (element.Value is BsonDocument child)
                 Strip(child);
@@ -324,6 +324,10 @@ public abstract class ResourceCommandParityTestBase(
                     Strip(item);
         }
     }
+
+    /// <summary>A date, or a time with its offset, which some features store as a document.</summary>
+    private static bool IsTime(BsonValue value) => value.BsonType == BsonType.DateTime ||
+        (value is BsonDocument time && time.Contains("Ticks") && time.Contains("Offset"));
 
     /// <summary>A resource that is not a workload has neither a placement nor a registration.</summary>
     private protected sealed record ComparedResource(

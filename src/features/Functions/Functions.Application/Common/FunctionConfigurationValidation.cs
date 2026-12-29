@@ -20,27 +20,28 @@ public sealed class FunctionConfigurationValidator : AbstractValidator<FunctionC
                 SecretKeyReferenceRules.ValidKey(reference.Key)))
             .WithMessage("Secret references require a Secret ID and a valid key.");
         RuleFor(configuration => configuration)
-            .Must(HasValidEnvironmentNames)
-            .WithMessage(
-                "Configuration keys must be valid environment variable names and cannot override Pole runtime settings.");
+            .Must(configuration => HaveAllowedNames(
+                configuration.EnvironmentVariables?.Keys,
+                configuration.SecretReferences?.Keys))
+            .WithMessage(InvalidNames);
         RuleFor(configuration => configuration)
-            .Must(HasNoDuplicateKeys)
-            .WithMessage("Environment variables and secret references cannot use the same key.");
+            .Must(configuration => HaveNoCommonKey(
+                configuration.EnvironmentVariables?.Keys,
+                configuration.SecretReferences?.Keys))
+            .WithMessage(CommonKey);
     }
 
-    private static bool HasValidEnvironmentNames(FunctionConfiguration configuration) =>
-        configuration.EnvironmentVariables is not null && configuration.SecretReferences is not null && configuration
-            .EnvironmentVariables
-            .Keys
-            .Concat(configuration.SecretReferences.Keys)
-            .All(IsAllowedEnvironmentName);
+    internal const string InvalidNames
+        = "Configuration keys must be valid environment variable names and cannot override Pole runtime settings.";
 
-    private static bool HasNoDuplicateKeys(FunctionConfiguration configuration) =>
-        configuration.EnvironmentVariables is not null && configuration.SecretReferences is not null && !configuration
-            .EnvironmentVariables
-            .Keys
-            .Intersect(configuration.SecretReferences.Keys, StringComparer.OrdinalIgnoreCase)
-            .Any();
+    internal const string CommonKey = "Environment variables and secret references cannot use the same key.";
+
+    internal static bool HaveAllowedNames(IEnumerable<string>? variables, IEnumerable<string>? secrets) =>
+        variables is not null && secrets is not null && variables.Concat(secrets).All(IsAllowedEnvironmentName);
+
+    internal static bool HaveNoCommonKey(IEnumerable<string>? variables, IEnumerable<string>? secrets) =>
+        variables is not null && secrets is not null &&
+        !variables.Intersect(secrets, StringComparer.OrdinalIgnoreCase).Any();
 
     internal static bool IsAllowedEnvironmentName(string name) => !string.IsNullOrWhiteSpace(name) &&
         (char.IsLetter(name[0]) || name[0] == '_') &&

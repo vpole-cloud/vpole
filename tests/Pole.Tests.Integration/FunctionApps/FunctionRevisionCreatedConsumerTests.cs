@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Net;
 using Microsoft.Extensions.Options;
 using Pole.Features.Core.Kubernetes;
+using Pole.Features.Functions.Application.Commands;
 using k8s;
 using k8s.Models;
 using Microsoft.Extensions.DependencyInjection;
@@ -47,6 +48,12 @@ public sealed class FunctionRevisionCreatedConsumerTests(
     MongoReplicaSetFixture fixture
 ) : MediatorIntegrationTestBase(fixture)
 {
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        Services.ActAs(Data.User);
+    }
+
     [Theory]
     [InlineData(NetworkPolicyEnforcement.Unknown, false)]
     [InlineData(NetworkPolicyEnforcement.Unsupported, false)]

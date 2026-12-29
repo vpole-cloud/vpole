@@ -418,6 +418,9 @@ public sealed record FunctionQuotaAllocation(
     long WorkloadInstances
 )
 {
+    /// <summary>A prepared app counts as one app and runs nothing.</summary>
+    public static FunctionQuotaAllocation Prepared { get; } = new(1, 0, 0, 0);
+
     public static FunctionQuotaAllocation FromRevision(FunctionRevisionSpec spec) => new(
         1,
         checked((long)spec.Resources.Requests.CpuMillis * spec.Scaling.MaxInstances),
@@ -522,7 +525,7 @@ public static class FunctionAppFactory
         NextRevisionNumber: 1,
         FunctionAppDesiredState.Prepared,
         FunctionAppStatus.Prepared,
-        new FunctionQuotaAllocation(1, 0, 0, 0),
+        FunctionQuotaAllocation.Prepared,
         ImmutableHashSet<string>.Empty,
         PlanningFence: 0,
         now,

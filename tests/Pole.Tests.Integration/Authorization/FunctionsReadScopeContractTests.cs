@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using MongoDB.Driver;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.Functions.Application.Commands;
 using Pole.Features.Functions.Application;
 using Pole.Features.Functions.Application.Endpoints;
 using Pole.Features.Functions.Domain;

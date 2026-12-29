@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Pole.ASP.Helpers;
+using Pole.Features.Functions.Application.Commands;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Declarations;
 using Pole.Features.Functions.Application.FunctionApps;
@@ -42,6 +43,9 @@ public static class FunctionAppApplicationRegistration
             .BindConfiguration(FunctionPublicAddressOptions.SectionName)
             .ValidateOnStart();
         services.TryAddSingleton<FunctionPublicAddress>();
+        services.AddScoped<FunctionCommandTransaction>();
+        services.AddScoped<FunctionReferenceResolver>();
+        services.AddScoped<FunctionProvisioning>();
         services.AddScoped<FunctionDeclarationPlanning>();
         services.AddScoped<FunctionDeclarationReferences>();
         services.AddScoped<FunctionDeclarationExecution>();

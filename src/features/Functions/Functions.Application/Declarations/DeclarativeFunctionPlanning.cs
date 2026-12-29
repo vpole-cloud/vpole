@@ -95,7 +95,10 @@ internal sealed class FunctionDeclarationPlanning(
 
         var dependencies = (FunctionPlanningDependencies)loaded.Value;
         var declaration = FunctionDeclarationJson.Read(request.Declaration.Spec);
-        var spec = FunctionDeclarationJson.Spec(declaration, dependencies.SecretReferences, null);
+        // The first phase needs no Secret, so their references are read only for the second one.
+        var spec = request.Operation.Phase == DeclarationPhase.Configure
+            ? FunctionDeclarationJson.RevisionSpec(declaration, dependencies.SecretReferences)
+            : null;
         return Project(
                 request.Operation.Phase,
                 new FunctionProjectionState(

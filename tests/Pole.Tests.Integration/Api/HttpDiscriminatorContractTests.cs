@@ -14,6 +14,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Pole.ASP.Helpers;
 using Pole.Features.DeploymentTargets.Application.Endpoints;
+using Pole.Features.Functions.Application.Commands;
 using Pole.Features.Functions.Application.Endpoints;
 using Pole.Features.GitOps.Application.Endpoints.Sources.Previews;
 using Pole.Features.Telemetry.Application.Common;
