@@ -13,6 +13,7 @@ import {
   functionRelease,
   httpHandler,
   shopHandlers,
+  shopRuns,
   shopUsage,
   timerHandler,
   type Release,
@@ -449,9 +450,11 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     releases: Release[],
     {
       usage = [],
+      runs = [],
       ...changes
     }: Parameters<typeof functionApp>[3] & {
       usage?: ReturnType<typeof shopUsage>
+      runs?: ReturnType<typeof shopRuns>
     } = {},
   ) => {
     const app = functionApp(id, applications, releases, changes)
@@ -463,6 +466,7 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
       app,
       releases,
       usage,
+      runs,
     }
   }
   const agoUtc = (hours: number) => new Date(Date.now() - hours * 3600000).toISOString()
@@ -482,8 +486,33 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
       },
     },
   )
+  const { create, status, stock, report } = shopHandlers
+  const replaced = { type: 'retired', readyAtUtc: agoUtc(200) } as const
+  const earlierShopJobs = [
+    functionRelease('fn-shop-jobs', 3, [create, status, stock, report], replaced, {
+      createdAtUtc: agoUtc(200),
+    }),
+    functionRelease(
+      'fn-shop-jobs',
+      2,
+      [create, stock, timerHandler('nightly-report', '0 1 * * *')],
+      {
+        type: 'failed',
+        failure: {
+          code: 'readiness',
+          message: 'The container answered with status 500 for 60 seconds.',
+        },
+      },
+      { createdAtUtc: agoUtc(220) },
+    ),
+    functionRelease('fn-shop-jobs', 1, [create, stock], replaced, { createdAtUtc: agoUtc(300) }),
+  ]
   const functions = [
-    functionOf('fn-shop-jobs', [shopJobs], { name: 'shop-jobs', usage: shopUsage(shopJobs) }),
+    functionOf('fn-shop-jobs', [shopJobs, ...earlierShopJobs], {
+      name: 'shop-jobs',
+      usage: shopUsage(shopJobs),
+      runs: shopRuns(shopJobs, earlierShopJobs[0]),
+    }),
     // The update failed, and the release before it stays live.
     functionOf(
       'fn-webhooks',

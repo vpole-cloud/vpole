@@ -112,3 +112,29 @@ export interface UsageBucket {
   failedAttemptCount: number
   skippedCount: number
 }
+
+/** One start of a timer handler, with all its attempts. The API calls it an invocation. */
+export interface FunctionRun {
+  id: string
+  revisionId: string
+  triggerId: string
+  handlerName: string
+  scheduledForUtc: string
+  /** Planned times before this one that passed while the timer could not start. */
+  missedOccurrenceCount: number
+  state:
+    | 'Pending'
+    | 'Dispatching'
+    | 'Running'
+    | 'RetryScheduled'
+    | 'Succeeded'
+    | 'Failed'
+    | 'Skipped'
+    | 'Cancelled'
+  attemptNumber: number
+  attemptStartedAtUtc: string | null
+  completedAtUtc: string | null
+  nextAttemptAtUtc: string | null
+  /** Both texts can come from the code of the tenant, so they are only text. */
+  error: { code: string; message: string } | null
+}

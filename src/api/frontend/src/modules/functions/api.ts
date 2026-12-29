@@ -3,7 +3,13 @@
 
 import { buildHeaders, fetchJson } from '../../api/transport'
 import type { PaginatedResponse } from '../../types'
-import type { FunctionApp, FunctionDetails, FunctionRelease, UsageBucket } from './types'
+import type {
+  FunctionApp,
+  FunctionDetails,
+  FunctionRelease,
+  FunctionRun,
+  UsageBucket,
+} from './types'
 
 const root = (base: string) => `${base}/api/v1/function-apps`
 const one = (base: string, id: string) => `${root(base)}/${encodeURIComponent(id)}`
@@ -60,4 +66,37 @@ export const fetchFunctionUsage = (
   fetchJson<{ buckets: UsageBucket[] }>(
     `${one(base, id)}/usage?${new URLSearchParams({ fromUtc })}`,
     { headers: buildHeaders(token, tenantId), signal },
+  )
+
+/** The most runs that the server returns. */
+export const mostRuns = 200
+
+/** The newest timer runs that the server keeps. */
+export const fetchFunctionRuns = (
+  base: string,
+  id: string,
+  failedOnly: boolean,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) =>
+  fetchJson<FunctionRun[]>(
+    `${one(base, id)}/invocations?${new URLSearchParams({
+      take: String(mostRuns),
+      ...(failedOnly && { failedOnly: 'true' }),
+    })}`,
+    { headers: buildHeaders(token, tenantId), signal },
+  )
+
+export const retryFunctionRun = (
+  base: string,
+  id: string,
+  runId: string,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) =>
+  fetchJson<{ invocationId: string; nextAttemptNumber: number }>(
+    `${one(base, id)}/invocations/${encodeURIComponent(runId)}:retry`,
+    { method: 'POST', headers: buildHeaders(token, tenantId), signal },
   )

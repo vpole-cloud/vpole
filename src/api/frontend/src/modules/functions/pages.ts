@@ -6,5 +6,7 @@ export const functionType = 'pole/function-app'
 export const functionsTitle = 'Functions'
 export const functionSections = [
   { id: 'overview', label: 'Overview' },
+  { id: 'runs', label: 'Runs' },
+  { id: 'deployments', label: 'Deployments' },
   { id: 'activity', label: 'Activity' },
 ] as const

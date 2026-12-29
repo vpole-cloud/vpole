@@ -56,3 +56,10 @@ export function cronText(schedule: string): string | undefined {
     ? `Every month on day ${date} at ${time}`
     : undefined
 }
+
+/** The schedule in words with its zone, or only the zone when there are no words. */
+export function scheduleText(cron: string, timeZone: string) {
+  const words = cronText(cron)
+  if (!words) return `The schedule is in ${timeZone}.`
+  return words.includes(':') ? `${words} ${timeZone}.` : `${words}, in ${timeZone}.`
+}

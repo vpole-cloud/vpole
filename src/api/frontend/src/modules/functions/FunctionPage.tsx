@@ -17,7 +17,9 @@ import { isUnsettled } from '../operations/deploymentStatus'
 import { resourceDeploymentPermissions } from '../operations/permissions'
 import { useDeploymentRetry } from '../operations/useDeploymentRetry'
 import { fetchFunction, fetchFunctionReleases } from './api'
+import { FunctionDeployments } from './FunctionDeployments'
 import { FunctionOverview } from './FunctionOverview'
+import { FunctionRuns } from './FunctionRuns'
 import { FunctionStatus } from './FunctionStatus'
 import { handlersText, isChanging, servingRelease } from './model'
 import { functionSections, functionsTitle, functionType } from './pages'
@@ -178,6 +180,10 @@ function OpenFunction({
       sections={functionSections}
     >
       {section === 'overview' && <FunctionOverview details={details} releases={releases} />}
+      {section === 'runs' && (
+        <FunctionRuns app={functionApp} releases={releases.resource} onRefresh={onRefresh} />
+      )}
+      {section === 'deployments' && <FunctionDeployments releases={releases} />}
       {section === 'activity' && (
         <ResourceActivity
           resourceType={functionType}

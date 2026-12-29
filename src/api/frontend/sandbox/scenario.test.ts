@@ -68,6 +68,8 @@ const details = [
   '/resource-deployments/observations?deploymentId=svc-checkout-deployment&deploymentId=pg-orders-deployment',
   '/function-apps/fn-shop-jobs',
   '/function-apps/fn-shop-jobs/revisions',
+  '/function-apps/fn-shop-jobs/invocations?take=200',
+  '/function-apps/fn-shop-jobs/invocations?take=200&failedOnly=true',
   '/function-apps/fn-shop-jobs/usage?fromUtc=2026-11-01T09:00:00.000Z',
   '/function-apps/fn-nightly-jobs',
   '/resource-deployments/?resourceType=pole/function-app&resourceId=fn-shop-jobs',
