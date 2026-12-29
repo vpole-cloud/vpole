@@ -120,6 +120,21 @@ public sealed class PostgresCommandTests(
         Assert.Equal(usage, await UsageAsync());
     }
 
+    [Fact]
+    public async Task Git_does_not_make_a_disk_smaller()
+    {
+        await PrepareAsync();
+        await ApplyDeclarationAsync();
+        var cluster = await ClusterAsync(Declared);
+        var usage = await UsageAsync();
+
+        await AssertBlockedAsync(await Apply(Declaration(size: 3), commit: "smaller"), "StorageShrinkUnsupported");
+
+        var unchanged = await ClusterAsync(Declared);
+        Assert.Equal((cluster.Spec, cluster.Revision), (unchanged.Spec, unchanged.Revision));
+        Assert.Equal(usage, await UsageAsync());
+    }
+
     /// <summary>Also with the values that the cluster already has: a user must not learn that Git agrees.</summary>
     [Fact]
     public async Task A_user_does_not_change_or_delete_a_cluster_of_Git()
@@ -138,15 +153,32 @@ public sealed class PostgresCommandTests(
         Assert.Equal(cluster.Revision, (await ClusterAsync(Declared)).Revision);
     }
 
-    [Fact]
-    public async Task A_deletion_ends_in_the_same_state_and_can_be_repeated()
+    /// <summary>
+    ///     Git removes a declared connection by an operation of its own and waits for its cleanup; a user removes it with
+    ///     the cluster.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_deletion_ends_in_the_same_state_and_can_be_repeated(bool connected)
     {
         await PrepareAsync();
-        await ApplyDeclarationAsync();
-        await CreateAsync();
+        await ApplyDeclarationAsync(connected ? [.. Declaration(), DeclaredConnection()] : null);
+        var cluster = await CreateAsync();
+        if (connected)
+            await ConnectAsync("manual");
 
-        await RemoveFromRepositoryAsync(Groups());
-        Saved(await SendAsync(Deletion()));
+        var run = await RemoveFromRepositoryAsync(Groups());
+        if (connected)
+        {
+            await CleanUpConnectionsAsync(Declared);
+            await ResumeConnectionLifecycleAsync(run);
+        }
+
+        Saved(await SendAsync(Deletion(connected ? await ConfirmationAsync(cluster) : null)));
+        if (connected)
+            await CleanUpConnectionsAsync(Requested);
+        Assert.Equal(0, await Connections.CountDocumentsAsync(FilterDefinition<ResourceConnection>.Empty));
 
         var (declared, requested) = (await ClusterAsync(Declared), await ClusterAsync(Requested));
         Assert.All(
@@ -501,6 +533,18 @@ public sealed class PostgresCommandTests(
         await Services.GetRequiredService<FinalizePostgresClusterDeletion>().Invoke(Data.TenantId, cluster.Id, default);
         Assert.Equal(0, await PostgresResources.CountDocumentsAsync(item => item.Id == cluster.Id));
     }
+
+    private static ManifestFile DeclaredConnection() => new(
+        "connection.yaml",
+        $$"""
+          apiVersion: gitops.vpole.cloud/v1alpha1
+          kind: ResourceConnection
+          metadata: { name: declared }
+          spec:
+            source: { kind: PostgresCluster, name: {{Declared}} }
+            destination: { kind: PostgresCluster, name: {{Declared}} }
+            endpoint: postgres
+          """);
 
     /// <summary>A user connects the cluster to itself: the smallest connection that its deletion must remove.</summary>
     private Task ConnectAsync(string name) => Services.ConnectAsync(
