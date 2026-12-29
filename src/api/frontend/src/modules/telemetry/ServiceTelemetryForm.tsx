@@ -4,6 +4,7 @@
 import type { ReactNode } from 'react'
 import { useAppServices } from '../../shell/AppContext'
 import { ChoiceCards } from '../../ui/ChoiceCards'
+import { versionOf } from './api'
 import { both, chosen, deliveryOf, listOf, nameOf, signalsText, type Choice } from './choice'
 import { DestinationField, SignalFields } from './ChoiceFields'
 import { ChoiceForm, KeptForm, NoForm, type FormHome } from './ChoiceForm'
@@ -108,9 +109,10 @@ function Form({
   const destinations = useUsableDestinations()
   const writes = useTelemetryWrites(service.resourceGroupId)
   const saved = savedChoice(telemetry)
+  const version = versionOf(binding, service.resourceId)
   const draft = useChoiceDraft({
     name: `Telemetry of ${service.name}`,
-    version: binding ? `${binding.createdAtUtc}:${binding.revision}` : '',
+    version,
     saved,
     // Without any destination there is one reason to open this form.
     start: effective.kind === 'NotConfigured' ? { ...saved, target: 'destination' } : saved,
@@ -143,9 +145,8 @@ function Form({
       summaryTitle="What will change"
       saveLabel="Save"
       onSave={(accept) => {
-        const revision = binding?.revision ?? 0
         if (target === 'group')
-          writes.run((signal) => client.followGroup(service, revision, signal), {
+          writes.run((signal) => client.followGroup(service, version, signal), {
             message: groupDefault
               ? `${service.name} follows the default of ${group ?? 'its group'} now.`
               : `${service.name} follows ${group ?? 'its group'} now, which has no default.`,
@@ -156,7 +157,7 @@ function Form({
             (signal) =>
               client.choose(
                 service,
-                revision,
+                version,
                 target === 'destination' ? deliveryOf(draft.value) : null,
                 signal,
               ),

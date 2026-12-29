@@ -139,6 +139,7 @@ const delivered = (changes: Partial<Delivered> = {}): Delivered => ({
 const times = { createdAtUtc: ago(1000), updatedAtUtc: ago(1000) }
 const own = (destination: TelemetryReference, signals = all, revision = 4) => ({
   binding: {
+    id: 'choice',
     delivery: { kind: 'Destination' as const, destination, signals },
     revision,
     gitOps: null,
@@ -147,7 +148,13 @@ const own = (destination: TelemetryReference, signals = all, revision = 4) => ({
   effective: delivered({ destination, signals, source: 'Resource' }),
 })
 const off = {
-  binding: { delivery: { kind: 'OptedOut' as const }, revision: 2, gitOps: null, ...times },
+  binding: {
+    id: 'choice',
+    delivery: { kind: 'OptedOut' as const },
+    revision: 2,
+    gitOps: null,
+    ...times,
+  },
   effective: { kind: 'OptedOut' as const },
 }
 const gitOps = {
@@ -158,6 +165,7 @@ const gitOps = {
   configurationApplied: true,
 }
 const defaultOf = (changes: Partial<TelemetryGroupDefault> = {}): TelemetryGroupDefault => ({
+  id: 'default',
   resourceGroupId: 'apps',
   destination: main,
   signals: all,
@@ -179,6 +187,7 @@ let refusal: { status: number; body: Record<string, unknown> } | undefined
 let failRead: boolean
 let held: Promise<void> | undefined
 const requests = strictFetch()
+const versionSent = (init?: RequestInit) => new Headers(init?.headers).get('If-Match')
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -226,6 +235,8 @@ beforeEach(() => {
       pageSize: 100,
     })
     if (method !== 'GET') {
+      // The server would accept the change without a condition, and then the last writer wins.
+      if (!versionSent(init)) return requests.unhandled(input, init)
       await held
       if (refusal) return jsonResponse(refusal.body, refusal.status)
       if (method === 'DELETE') return new Response(null, { status: 204 })
@@ -345,6 +356,7 @@ const writes = () =>
     .map(([input, init]) => ({
       method: init!.method,
       path: String(input).replace('http://localhost/api/v1/telemetry', ''),
+      version: versionSent(init),
       body: init!.body ? JSON.parse(String(init!.body)) : undefined,
     }))
 
@@ -503,10 +515,10 @@ it('gives a service its own destination and returns to its page', async () => {
     {
       method: 'PUT',
       path: '/bindings',
+      version: '"one.0"',
       body: {
         resourceType: web,
         resourceId: 'one',
-        expectedRevision: 0,
         delivery: {
           kind: 'Destination',
           destinationId: 'payments',
@@ -533,16 +545,17 @@ it('turns a service off, and lets it follow its group again', async () => {
     {
       method: 'PUT',
       path: '/bindings',
+      version: '"choice.4"',
       body: {
         resourceType: web,
         resourceId: 'one',
-        expectedRevision: 4,
         delivery: { kind: 'OptedOut' },
       },
     },
     {
       method: 'DELETE',
-      path: '/bindings?resourceType=pole%2Fweb-service&resourceId=one&expectedRevision=4',
+      path: '/bindings?resourceType=pole%2Fweb-service&resourceId=one',
+      version: '"choice.4"',
       body: undefined,
     },
   ])
@@ -681,7 +694,10 @@ it('asks which choice to keep when somebody else changed it', async () => {
   expect(writes()).toEqual([])
   await press(button('Keep my choice'))
   await save()
-  expect(writes()[0].body).toMatchObject({ expectedRevision: 5, delivery: { kind: 'OptedOut' } })
+  expect(writes()[0]).toMatchObject({
+    version: '"choice.5"',
+    body: { delivery: { kind: 'OptedOut' } },
+  })
 
   await press(link('Form'))
   await press(option('Nowhere'))
@@ -712,7 +728,7 @@ it('asks about a choice that was removed and made again with the same revision',
   telemetry = {
     ...telemetry,
     ...again,
-    binding: { ...again.binding, createdAtUtc: ago(1) },
+    binding: { ...again.binding, id: 'made again' },
   }
   await reread()
   expect(text()).toContain('Somebody else changed this choice')
@@ -780,6 +796,48 @@ it('keeps the draft and says why the server refused it', async () => {
   expect(window.location.pathname).toBe(form)
 })
 
+const changedByOthers = { code: 'revision-changed', title: 'It changed after you read it' }
+
+it('asks which choice to keep when the server refuses an old version', async () => {
+  telemetry = { ...telemetry, ...own(main, all, 1) }
+  await open(form)
+  await press(option('Nowhere'))
+  // Removed and made again: nothing but the ID tells it from the choice that the page has read.
+  const again = own(payments, all, 1)
+  telemetry = { ...telemetry, ...again, binding: { ...again.binding, id: 'again' } }
+  refusal = { status: 412, body: changedByOthers }
+  expect(text()).not.toContain('Somebody else changed this choice')
+  await save()
+  expect(writes().map(({ version }) => version)).toEqual(['"choice.1"'])
+  expect(text()).toContain('Somebody else changed this choice')
+  expect(text()).not.toContain(changedByOthers.title)
+  expect(option('Nowhere')?.checked).toBe(true)
+
+  refusal = undefined
+  await press(button('Keep my choice'))
+  await save()
+  expect(writes().at(-1)).toMatchObject({
+    version: '"again.1"',
+    body: { delivery: { kind: 'OptedOut' } },
+  })
+  expect(window.location.pathname).toBe(page)
+})
+
+it('asks which default to keep when somebody else made the first one', async () => {
+  groupDefault = null
+  await open(groupForm)
+  await pick('payments')
+  groupDefault = defaultOf({ revision: 1 })
+  refusal = { status: 412, body: changedByOthers }
+  await save()
+  expect(writes().map(({ version }) => version)).toEqual(['"apps.0"'])
+  expect(text()).toContain('Somebody else changed this choice')
+  expect(select().value).toBe('payments')
+  await press(button('Use the saved choice'))
+  expect(select().value).toBe('main')
+  expect(writes()).toHaveLength(1)
+})
+
 it('shows the default of a group, and that it is the state of the destination', async () => {
   await open('/resource-groups/apps')
   expect(text()).toContain('DeliveringTo main-otlp')
@@ -817,7 +875,8 @@ it('says who a new default affects before it is saved', async () => {
     {
       method: 'PUT',
       path: '/group-defaults/apps',
-      body: { expectedRevision: 7, delivery: { destinationId: 'payments', signals: all } },
+      version: '"default.7"',
+      body: { delivery: { destinationId: 'payments', signals: all } },
     },
   ])
   expect(window.location.pathname).toBe('/resource-groups/apps/configuration')
@@ -846,7 +905,7 @@ it('asks which default to keep when somebody else changed it', async () => {
   await press(button('Keep my choice'))
   await save()
   expect(writes()).toEqual([
-    { method: 'DELETE', path: '/group-defaults/apps?expectedRevision=8', body: undefined },
+    { method: 'DELETE', path: '/group-defaults/apps', version: '"default.8"', body: undefined },
   ])
 })
 
@@ -871,7 +930,7 @@ it('removes the default of a group', async () => {
   })
   await save()
   expect(writes()).toEqual([
-    { method: 'DELETE', path: '/group-defaults/apps?expectedRevision=7', body: undefined },
+    { method: 'DELETE', path: '/group-defaults/apps', version: '"default.7"', body: undefined },
   ])
 })
 
@@ -882,8 +941,8 @@ it('gives a group its first default', async () => {
   await pick('main')
   expect(Object.keys(facts())[0]).toBe('2 services start to send data')
   await save()
-  expect(writes()[0].body).toEqual({
-    expectedRevision: 0,
-    delivery: { destinationId: 'main', signals: all },
+  expect(writes()[0]).toMatchObject({
+    version: '"apps.0"',
+    body: { delivery: { destinationId: 'main', signals: all } },
   })
 })

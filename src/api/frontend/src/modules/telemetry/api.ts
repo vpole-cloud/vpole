@@ -28,6 +28,13 @@ export interface TelemetryService {
 
 type Read = Pick<TelemetryDestination, 'id' | 'revision'>
 
+/**
+ * The version of the choice of a service or of the default of a group, as the server compares it. Without a
+ * choice it is the ID of the service or group at revision 0, so only one of two first choices is accepted.
+ */
+export const versionOf = (choice: Read | null, ownerId: string) =>
+  choice ? `"${choice.id}.${choice.revision}"` : `"${ownerId}.0"`
+
 export function telemetryApi(
   baseUrl: string,
   credential: () => string | undefined,
@@ -37,17 +44,27 @@ export function telemetryApi(
   const one = (id: string) => `destinations/${encodeURIComponent(id)}`
   const read = <T>(path: string, signal: AbortSignal) =>
     fetchJson<T>(url(path), { headers: buildHeaders(credential(), tenantId), signal })
-  const write = <T>(path: string, method: 'POST' | 'PUT', body: unknown, signal: AbortSignal) =>
+  const headers = (version?: string): Record<string, string> => ({
+    ...buildHeaders(credential(), tenantId),
+    ...(version ? { 'If-Match': version } : {}),
+  })
+  const write = <T>(
+    path: string,
+    method: 'POST' | 'PUT',
+    body: unknown,
+    signal: AbortSignal,
+    version?: string,
+  ) =>
     sendJson<T>(url(path), {
       method,
-      headers: buildHeaders(credential(), tenantId),
+      headers: headers(version),
       body: JSON.stringify(body),
       signal,
     })
-  const remove = (path: string, signal: AbortSignal) =>
+  const remove = (path: string, signal: AbortSignal, version?: string) =>
     sendWithoutResponse(url(path), {
       method: 'DELETE',
-      headers: buildHeaders(credential(), tenantId),
+      headers: headers(version),
       signal,
     })
   const groupDefault = (groupId: string) => `group-defaults/${encodeURIComponent(groupId)}`
@@ -74,10 +91,10 @@ export function telemetryApi(
       remove(`${one(id)}?expectedRevision=${revision}`, signal),
     choice: (service: TelemetryService, signal: AbortSignal) =>
       read<ResourceTelemetry>(binding(service), signal),
-    /** Without a destination the service sends nothing. The revision is 0 without an earlier choice. */
+    /** Without a destination the service sends nothing. See `versionOf` for the version. */
     choose: (
       { resourceType, resourceId }: TelemetryService,
-      expectedRevision: number,
+      version: string,
       choice: TelemetryDestinationChoice | null,
       signal: AbortSignal,
     ) =>
@@ -87,13 +104,13 @@ export function telemetryApi(
         {
           resourceType,
           resourceId,
-          expectedRevision,
           delivery: choice ? { kind: 'Destination', ...choice } : { kind: 'OptedOut' },
         },
         signal,
+        version,
       ),
-    followGroup: (service: TelemetryService, expectedRevision: number, signal: AbortSignal) =>
-      remove(`${binding(service)}&expectedRevision=${expectedRevision}`, signal),
+    followGroup: (service: TelemetryService, version: string, signal: AbortSignal) =>
+      remove(binding(service), signal, version),
     /** Null for a group without a default. */
     groupDefault: (groupId: string, signal: AbortSignal) =>
       read<TelemetryGroupDefault>(groupDefault(groupId), signal).catch((error: unknown) => {
@@ -105,17 +122,11 @@ export function telemetryApi(
       read<TelemetryGroupServices>(`${groupDefault(groupId)}/services`, signal),
     setGroupDefault: (
       groupId: string,
-      expectedRevision: number,
+      version: string,
       delivery: TelemetryDestinationChoice,
       signal: AbortSignal,
-    ) =>
-      write<TelemetryGroupDefault>(
-        groupDefault(groupId),
-        'PUT',
-        { expectedRevision, delivery },
-        signal,
-      ),
-    removeGroupDefault: (groupId: string, expectedRevision: number, signal: AbortSignal) =>
-      remove(`${groupDefault(groupId)}?expectedRevision=${expectedRevision}`, signal),
+    ) => write<TelemetryGroupDefault>(groupDefault(groupId), 'PUT', { delivery }, signal, version),
+    removeGroupDefault: (groupId: string, version: string, signal: AbortSignal) =>
+      remove(groupDefault(groupId), signal, version),
   }
 }

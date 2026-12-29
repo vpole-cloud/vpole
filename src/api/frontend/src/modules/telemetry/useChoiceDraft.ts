@@ -11,7 +11,7 @@ const differs = (one: Choice, other: Choice) => textOf(one) !== textOf(other)
 
 /**
  * The unsaved choice of one service or group. It is one value, so a change by somebody else is one question.
- * `version` is anything that differs between two saved choices.
+ * `version` is what a save sends to the server, so the draft and the server ask about the same change.
  */
 export function useChoiceDraft({
   name,

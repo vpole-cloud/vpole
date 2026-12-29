@@ -124,6 +124,7 @@ export type TelemetryReference =
 
 /** What a service chose for itself. */
 export interface TelemetryBinding {
+  id: string
   delivery:
     | { kind: 'Destination'; destination: TelemetryReference; signals: TelemetrySignals }
     | { kind: 'OptedOut' }
@@ -161,6 +162,7 @@ export interface ResourceTelemetry {
 }
 
 export interface TelemetryGroupDefault {
+  id: string
   resourceGroupId: string
   destination: TelemetryReference
   signals: TelemetrySignals
