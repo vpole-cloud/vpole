@@ -26,6 +26,7 @@ import { resourceDeploymentPermissions } from '../operations/permissions'
 import { updateFunction } from './api'
 import {
   advancedSettings,
+  cardsOf,
   changeTexts,
   chosenProfile,
   handlerItems,
@@ -39,6 +40,7 @@ import {
   rulesText,
   savedSettings,
   saveRefusal,
+  scalarHints,
   scalarLabels,
   secretItems,
   secretVariable,
@@ -262,15 +264,7 @@ function Settings({
     // The fields must be on the page before one of them can get the focus.
     flushSync(() => {
       setTried(true)
-      setOpenHandlers(
-        (open) =>
-          new Set([
-            ...open,
-            ...wrong
-              .filter((setting) => setting.includes('.') && setting.startsWith('handler:'))
-              .map((setting) => setting.slice(0, setting.lastIndexOf('.'))),
-          ]),
-      )
+      setOpenHandlers((open) => new Set([...open, ...cardsOf(wrong)]))
       if (advancedSettings.some((name) => wrong.includes(name))) setAdvancedOpen(true)
     })
     form.current
@@ -293,7 +287,7 @@ function Settings({
             api.baseUrl,
             { id: app.id, name: app.name, revision: revisionNumber },
             {
-              spec: specOf(release.spec, saved, changed),
+              spec: specOf(saved, changed, release.spec.image),
               tags: app.tags,
               ...(chosen && { placement: { computeProfile: chosen } }),
             },
@@ -340,11 +334,7 @@ function Settings({
 
   const field = (
     name: ScalarName,
-    {
-      hint,
-      numeric = true,
-      wide = false,
-    }: { hint?: string; numeric?: boolean; wide?: boolean } = {},
+    { numeric = true, wide = false }: { numeric?: boolean; wide?: boolean } = {},
   ) => {
     if (!canConfigure)
       return <ReadOnlySetting label={scalarLabels[name]}>{saved[name]}</ReadOnlySetting>
@@ -352,7 +342,11 @@ function Settings({
     const problem = problemOf(name, value)
     return (
       <EditedSetting changed={Boolean(changed[name])} wide={wide}>
-        <Field label={scalarLabels[name]} note={changed[name] && `was ${saved[name]}`} hint={hint}>
+        <Field
+          label={scalarLabels[name]}
+          note={changed[name] && `was ${saved[name]}`}
+          hint={scalarHints[name]}
+        >
           <input
             className="field__control"
             autoComplete="off"
@@ -415,12 +409,7 @@ function Settings({
         >
           <fieldset className="settings__fields" disabled={mutation.busy || accepted}>
             <SettingsSection title="Code" description="The image contains all handlers.">
-              <div className="settings-section__wide">
-                {field('image', {
-                  numeric: false,
-                  hint: 'It uses the vPole Functions SDK and is in a registry without a password.',
-                })}
-              </div>
+              <div className="settings-section__wide">{field('image', { numeric: false })}</div>
             </SettingsSection>
             <SettingsSection
               title="Handlers"
@@ -433,6 +422,7 @@ function Settings({
                     address={address}
                     limit={draft.valueOf('maxConcurrency')}
                     open={openHandlers}
+                    problem={problems.handlers}
                     problemOf={problemOf}
                     conflicts={conflictsAt(handlers)}
                     onToggle={(setting) =>
@@ -466,7 +456,6 @@ function Settings({
                     })}
                   </ul>
                 )}
-                {problems.handlers && <p className="field-error">{problems.handlers}</p>}
                 {handlers.some(({ text }) => text && readHandler(text).trigger === 'http') && (
                   <p className="field__hint">
                     All routes start with <span className="function-text">{address}/</span>. This
@@ -658,16 +647,12 @@ function Settings({
                 title="Concurrency"
                 description="How many calls and runs one instance takes, over all handlers."
               >
-                {field('targetConcurrency', {
-                  hint: 'In each instance, on average. vPole adds instances above it.',
-                })}
-                {field('maxConcurrency', { hint: 'In one instance. It takes no more than this.' })}
+                {field('targetConcurrency')}
+                {field('maxConcurrency')}
               </SettingsSection>
               <SettingsSection title="Timeouts">
-                {field('scaleDownDelay', { hint: 'From 0 to 3600, after the last call or run.' })}
-                {field('activationTimeout', {
-                  hint: 'From 1 to 120. A call that waits longer for an instance fails.',
-                })}
+                {field('scaleDownDelay')}
+                {field('activationTimeout')}
               </SettingsSection>
             </details>
           </fieldset>

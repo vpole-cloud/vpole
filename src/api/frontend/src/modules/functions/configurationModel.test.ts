@@ -94,7 +94,7 @@ const handler = (name: string, change: Partial<HandlerFields>) => ({
   ),
 })
 const problems = (changes: Record<string, string>) => problemsOf(saved, draftOf(changes))
-const sent = (changes: Record<string, string>) => specOf(spec, saved, draftOf(changes))
+const sent = (changes: Record<string, string>) => specOf(saved, draftOf(changes), spec.image)
 
 describe('what a save sends', () => {
   it('sends the release back without the fields that only reads have', () => {
@@ -297,7 +297,7 @@ describe('the settings of another release', () => {
       'handler:orders',
       'image',
     ])
-    const { handlers, ...others } = specOf(newest, now, draft)
+    const { handlers, ...others } = specOf(now, draft, newest.image)
     const { handlers: before, ...expected } = sent({})
     expect(others).toEqual(expected)
     expect(handlers).toHaveLength(2)

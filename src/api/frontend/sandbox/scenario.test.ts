@@ -172,7 +172,7 @@ it('starts a release for equal settings of a function only after a failed one', 
   )!
   const started = (name: string, changed = {}) => {
     const { app, releases } = resources.functions.find((item) => item.name === name)!
-    const spec = specOf(releases[0].spec, savedSettings(releases[0].spec), changed)
+    const spec = specOf(savedSettings(releases[0].spec), changed, releases[0].spec.image)
     const url = new URL(`/api/v1/function-apps/${name}`, 'http://sandbox.invalid')
     const request = { ...recordRequest('PUT', url, {}, null), body: { spec, tags: [] } }
     return (answer!(request) as { revisionNumber: number }).revisionNumber - app.revision

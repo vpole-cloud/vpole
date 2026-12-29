@@ -148,6 +148,8 @@ function OpenFunction({
   // A function that Git prepared and never configured can be deleted too.
   const canDelete =
     canEditDesiredConfiguration(mayDelete, functionApp.gitOps) && status !== 'Deleting'
+  const canConfigure =
+    canEditDesiredConfiguration(mayWrite, functionApp.gitOps) && status !== 'Deleting'
   const afterWrite = async () => {
     await Promise.all([
       onRefreshAfterWrite(),
@@ -236,6 +238,15 @@ function OpenFunction({
             <ReleaseProblem
               releases={releases.resource}
               live={servingRelease(details)?.revisionNumber}
+              settingsHref={
+                canConfigure && section !== 'configuration'
+                  ? navigation.resourceHref({
+                      resourceTypeId: functionType,
+                      resourceId: functionApp.id,
+                      section: 'configuration',
+                    })
+                  : undefined
+              }
             />
           )}
         </>
@@ -260,9 +271,7 @@ function OpenFunction({
             releases={releases.resource}
             active={section === 'configuration'}
             mayWrite={mayWrite}
-            canConfigure={
-              canEditDesiredConfiguration(mayWrite, functionApp.gitOps) && status !== 'Deleting'
-            }
+            canConfigure={canConfigure}
             onDirtyChange={setConfigurationDirty}
             onRefresh={() => Promise.all([onRefresh(), releases.refresh()])}
             onSaved={afterWrite}

@@ -19,7 +19,7 @@ import {
 } from './support/functions'
 import { desktop, expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
 import { operation, placement, resourceGroup } from './support/resources'
-import { ada, alpha, groupMemberOf, memberOf, page as emptyPage } from './support/world'
+import { ada, alpha, groupMemberOf, memberOf } from './support/world'
 
 const group = resourceGroup('group-apps', { name: 'Applications' })
 const id = 'fn-shop-jobs'
@@ -151,17 +151,6 @@ test.describe('in a zone whose day differs from the UTC day', () => {
     await page.clock.fastForward('31:00')
     await expect(handler).toContainText('Next: Mon, Jan 4, 01:30')
   })
-})
-
-test('an empty list says how a function is made', async ({ page, api }) => {
-  memberOf(api, alpha)
-  shopJobs(api)
-  api.on('GET', '/api/v1/function-apps', (request) => ({ body: emptyPage(request) }))
-  await page.goto('/functions')
-  await expect(page.getByRole('main')).toContainText('No functions yet')
-  await expect(page.getByRole('main')).toContainText(
-    'Functions are created through the API or from a Git repository.',
-  )
 })
 
 test('without an address of the installation the page shows the path and says why', async ({

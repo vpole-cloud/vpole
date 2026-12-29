@@ -29,6 +29,13 @@ export const scalarLabels = {
   activationTimeout: 'Wait for a start at most, s',
 }
 export type ScalarName = keyof typeof scalarLabels
+export const scalarHints: Partial<Record<ScalarName, string>> = {
+  image: 'It uses the vPole Functions SDK and is in a registry without a password.',
+  targetConcurrency: 'In each instance, on average. vPole adds instances above it.',
+  maxConcurrency: 'In one instance. It takes no more than this.',
+  scaleDownDelay: 'From 0 to 3600, after the last call or run.',
+  activationTimeout: 'From 1 to 120. A call that waits longer for an instance fails.',
+}
 export const advancedSettings = [
   'targetConcurrency',
   'maxConcurrency',
@@ -338,6 +345,9 @@ export const showsSettingsOf = (
 const scalar = (saved: FunctionSettings, changed: FunctionDraft, name: ScalarName) =>
   (changed[name]?.to ?? saved[name]).trim()
 
+/** The registry that the function uses already; it can have any name. */
+const registryOf = ({ image }: FunctionSettings) => image.split('/')[0]
+
 /** The parts of an image reference. A registry is needed: the server does not guess one. */
 function readImage(text: string, knownServer: string) {
   const match = /^([^/\s]+)\/([^\s:@]+):(\w[\w.-]{0,127})$/.exec(text)
@@ -436,7 +446,7 @@ const isReserved = (name: string) =>
 export function problemsOf(saved: FunctionSettings, changed: FunctionDraft) {
   const problems: Record<string, string> = {}
   const value = (name: ScalarName) => scalar(saved, changed, name)
-  if (changed.image && !readImage(value('image'), saved.image.split('/')[0]))
+  if (changed.image && !readImage(value('image'), registryOf(saved)))
     problems.image = value('image')
       ? 'Use the registry, the name and a tag, such as ghcr.io/example/jobs:1.5.0.'
       : 'Give the function an image.'
@@ -501,18 +511,26 @@ export function problemsOf(saved: FunctionSettings, changed: FunctionDraft) {
   return problems
 }
 
+/** The handlers with a problem in one of their fields, so that their cards can open. */
+export const cardsOf = (problems: readonly string[]) =>
+  problems
+    .filter((setting) => setting.startsWith(handlerPrefix) && setting.includes('.'))
+    .map((setting) => setting.slice(0, setting.lastIndexOf('.')))
+
 /** What to send. Call it only when `problemsOf` finds nothing. */
 export function specOf(
-  { image }: Spec,
   saved: FunctionSettings,
   changed: FunctionDraft,
+  /** The image of the release that changes. It goes back as it came, also when this form would not take it. */
+  current?: Spec['image'],
 ): FunctionSpec {
   const number = (name: ScalarName) => Number(scalar(saved, changed, name))
   const present = (items: Item[]) => items.filter(({ text }) => text)
   return {
-    image: changed.image
-      ? readImage(scalar(saved, changed, 'image'), image.server)!
-      : { server: image.server, name: image.name, tag: image.tag },
+    image:
+      current && !changed.image
+        ? { server: current.server, name: current.name, tag: current.tag }
+        : readImage(scalar(saved, changed, 'image'), registryOf(saved))!,
     configuration: {
       environmentVariables: Object.fromEntries(
         present(variableItems(saved, changed)).map(({ text }) => {

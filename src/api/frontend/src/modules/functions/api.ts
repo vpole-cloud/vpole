@@ -112,6 +112,28 @@ type ReadFunction = Pick<FunctionApp, 'id' | 'name' | 'revision'>
  */
 const ifUnchanged = ({ id, revision }: ReadFunction) => ({ 'If-Match': `"${id}.${revision}"` })
 
+/** Creates the function with its first release, which starts at once. */
+export const createFunction = (
+  base: string,
+  app: {
+    name: string
+    functionRoute: string
+    resourceGroup: string
+    spec: FunctionSpec
+    tags: string[]
+    placement: { isolationScope: string; computeProfile: string }
+  },
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) =>
+  sendJson<{ functionAppId: string }>(root(base), {
+    method: 'POST',
+    headers: buildHeaders(token, tenantId),
+    body: JSON.stringify(app),
+    signal,
+  })
+
 /** Replaces everything that the function runs and its tags; the change becomes a new release. */
 export const updateFunction = (
   base: string,

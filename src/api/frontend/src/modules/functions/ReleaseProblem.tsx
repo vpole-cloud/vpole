@@ -9,10 +9,13 @@ import type { FunctionRelease } from './types'
 export function ReleaseProblem({
   releases,
   live,
+  settingsHref,
 }: {
   releases: readonly FunctionRelease[] | null
   /** The number of the live release. */
   live?: number
+  /** Where the reader can change the settings for the next release. */
+  settingsHref?: string
 }) {
   const failed = failedRelease(releases)
   if (!failed) return null
@@ -21,6 +24,11 @@ export function ReleaseProblem({
       Release {failed.number} did not start.{' '}
       {live ? `Release ${live} stays live.` : 'No release is live.'} {failureText(failed.failure)}
       <FailureMessage>{failed.failure.message}</FailureMessage>
+      {settingsHref && (
+        <p className="function-restore">
+          <a href={settingsHref}>Change the settings</a> to start another release.
+        </p>
+      )}
     </Notice>
   )
 }
