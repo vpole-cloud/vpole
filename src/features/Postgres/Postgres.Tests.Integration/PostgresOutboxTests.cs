@@ -21,9 +21,9 @@ public sealed class PostgresOutboxTests(
         var resourceGroup = await DbContext.InsertResourceGroupAsync(PostgresTestData.SeedResourceGroup());
         using var scope = TraceContext.Push(new TraceContextSnapshot(TraceId, CorrelationId));
 
-        var result = await Mediator.Send(PostgresTestData.CreatePostgresClusterRequest(resourceGroup.Id));
+        var result = await Mediator.Send(PostgresTestData.CreatePostgres(resourceGroup.Name));
 
-        _ = result.AssertCreated();
+        _ = result.AssertSaved();
 
         var outboxMessage = await DbContext.OutboxMessages
             .Find(message => message.EventType == "pole.postgres/v1/postgres-cluster-created")

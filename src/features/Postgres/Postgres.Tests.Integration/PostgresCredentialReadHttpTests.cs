@@ -101,7 +101,7 @@ public sealed class PostgresCredentialReadHttpTests(
         var group = await store.InsertResourceGroupAsync(PostgresTestData.SeedResourceGroup());
         using var created = await client.PostAsJsonAsync(
             Route,
-            PostgresTestData.CreatePostgresClusterRequest(group.Id, password: Password).Body);
+            PostgresTestData.CreateBody(group.Name, password: Password));
         Assert.True(created.StatusCode == HttpStatusCode.Accepted, await created.Content.ReadAsStringAsync());
         using var body = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
         var clusterId = body.RootElement.GetProperty("id").GetString()!;

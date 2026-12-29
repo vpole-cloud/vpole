@@ -9,6 +9,7 @@ open System.Collections.Immutable
 open System.Text.Json
 open Pole.Features.GitOps.Contracts
 open Pole.Features.GitOps.Primitives
+open Pole.Features.Postgres.Application.Commands
 open Pole.Features.Postgres.Application.Common
 open Pole.Features.Postgres.Domain
 open Pole.Features.ResourceDeployments.Contracts
@@ -93,6 +94,12 @@ module PostgresDeclarations =
         { Reason = reason }: PostgresDeclarationRejected
 
     let blocked reason = DeclarationReadBlocked(failure reason)
+
+    let unavailable reference =
+        match reference with
+        | PostgresReference.IsolationScope -> PostgresDeclarationError.IsolationScopeUnavailable
+        | PostgresReference.ComputeProfile -> PostgresDeclarationError.ComputeProfileUnavailable
+        | PostgresReference.StorageProfile -> PostgresDeclarationError.StorageProfileUnavailable
 
     let instances (spec: PostgresDeclaration) =
         spec.Instances.GetValueOrDefault(PostgresCluster.DefaultInstances)

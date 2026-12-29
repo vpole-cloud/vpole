@@ -35,17 +35,16 @@ export interface PostgresCapabilities {
   to: number
 }
 
+/** The shape of a `PostgresCluster` declaration: a reference is the name of a resource. */
 export interface PostgresInput {
   name: string
-  resourceGroupId: string
+  resourceGroup: string
   version: number
   instances: number
   replicationMode: PostgresReplicationMode
-  storage: number
-  storageProfileId: string
-  computeProfileId?: string
+  placement: { isolationScope?: string; computeProfile?: string }
+  storage: { sizeGb: number; profile: string }
   password: string
-  placement: { isolationScopeId?: string }
 }
 
 export interface PostgresUpdateInput {

@@ -41,13 +41,11 @@ public sealed class PostgresQuotaAdmissionTests(
             ]);
         var resourceGroup = await DbContext.InsertResourceGroupAsync(PostgresTestData.SeedResourceGroup());
 
-        var first = await Mediator.Send(PostgresTestData.CreatePostgresClusterRequest(resourceGroup.Id, "postgres-a"));
-        _ = first.AssertCreated();
+        var first = await Mediator.Send(PostgresTestData.CreatePostgres(resourceGroup.Name, "postgres-a"));
+        _ = first.AssertSaved();
 
-        var second = await Mediator.Send(PostgresTestData.CreatePostgresClusterRequest(resourceGroup.Id, "postgres-b"));
-        var outcome = second.AssertSuccess();
-        var error = Assert.IsType<CreatePostgresClusterOutcome.CreatePostgresClusterRejected>(outcome).Item;
-        var quota = Assert.IsType<CreatePostgresClusterError.CreateQuota>(error).Item;
+        var second = await Mediator.Send(PostgresTestData.CreatePostgres(resourceGroup.Name, "postgres-b"));
+        var quota = Assert.IsType<PostgresCommandError.Quota>(second.AssertRefused()).Item;
         Assert.IsType<QuotaExecutionError>(quota);
 
         var usage = await GetUsageAsync(PostgresTestData.TenantId);
@@ -62,16 +60,13 @@ public sealed class PostgresQuotaAdmissionTests(
     {
         await SeedStorageLimitAsync(19);
         var group = await DbContext.InsertResourceGroupAsync(PostgresTestData.SeedResourceGroup());
-        _ = (await Mediator.Send(PostgresTestData.CreatePostgresClusterRequest(group.Id, "postgres-a")))
-            .AssertCreated();
+        _ = (await Mediator.Send(PostgresTestData.CreatePostgres(group.Name, "postgres-a"))).AssertSaved();
 
-        var refused = Assert.IsType<CreatePostgresClusterOutcome.CreatePostgresClusterRejected>(
-            (await Mediator.Send(PostgresTestData.CreatePostgresClusterRequest(group.Id, "postgres-b")))
-            .AssertSuccess());
+        var refused = (await Mediator.Send(PostgresTestData.CreatePostgres(group.Name, "postgres-b"))).AssertRefused();
 
         AssertExceeded(
             new QuotaExceeded(StorageQuota.QuotaKey, 19, 10, 10),
-            Assert.IsType<CreatePostgresClusterError.CreateQuota>(refused.Item).Item);
+            Assert.IsType<PostgresCommandError.Quota>(refused).Item);
         Assert.Equal(10, await StorageAsync());
     }
 
@@ -81,7 +76,7 @@ public sealed class PostgresQuotaAdmissionTests(
     {
         await SeedStorageLimitAsync(60);
         var group = await DbContext.InsertResourceGroupAsync(PostgresTestData.SeedResourceGroup());
-        var id = (await Mediator.Send(PostgresTestData.CreatePostgresClusterRequest(group.Id))).AssertCreated().Id;
+        var id = (await Mediator.Send(PostgresTestData.CreatePostgres(group.Name))).AssertSaved().ClusterId;
         Assert.Equal(10, await StorageAsync());
 
         _ = (await ChangeAsync(id, 1, instances: 3)).AssertSaved();
@@ -113,7 +108,7 @@ public sealed class PostgresQuotaAdmissionTests(
     public async Task A_change_that_loses_against_another_one_gives_its_storage_back()
     {
         var group = await DbContext.InsertResourceGroupAsync(PostgresTestData.SeedResourceGroup());
-        var id = (await Mediator.Send(PostgresTestData.CreatePostgresClusterRequest(group.Id))).AssertCreated().Id;
+        var id = (await Mediator.Send(PostgresTestData.CreatePostgres(group.Name))).AssertSaved().ClusterId;
 
         var outcomes = await Task.WhenAll(ChangeAsync(id, 1, storage: 25), ChangeAsync(id, 1, storage: 30));
 

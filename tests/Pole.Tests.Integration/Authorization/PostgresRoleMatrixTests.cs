@@ -35,6 +35,21 @@ public sealed class PostgresRoleMatrixTests(
                 "/api/v1/postgres?PageNumber=1&PageSize=10",
                 PostgresPermissions.Read,
                 TenantRole.Viewer),
+            // The group exists and the storage profile does not, so a permitted creation still changes nothing.
+            new GuardedAction(
+                "create cluster",
+                "POST",
+                "/api/v1/postgres",
+                PostgresPermissions.Write,
+                TenantRole.Member,
+                new
+                {
+                    name = "created",
+                    resourceGroup = "role-matrix",
+                    version = 17,
+                    storage = new { sizeGb = 1, profile = "missing" },
+                    password = "synthetic-password",
+                }),
             // A disk that shrinks is refused, so a permitted change changes nothing.
             new GuardedAction(
                 "update cluster",

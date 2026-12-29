@@ -28,6 +28,10 @@ type PostgresBackupProvider
             if schedule.RetentionDays > 0 then ValidateBackupScheduleOutcome(BackupScheduleAccepted())
             else ValidateBackupScheduleOutcome(BackupRetentionInvalid())
 
+        member _.ValidateRestoreName(name) =
+            if PostgresName.IsValid name then ValidateBackupRestoreNameOutcome(BackupRestoreNameAccepted())
+            else ValidateBackupRestoreNameOutcome(BackupRestoreNameInvalid PostgresName.Rule)
+
         member _.DescribeAsync(source, ct) =
             task {
                 if source.ResourceType <> resourceType.Value then

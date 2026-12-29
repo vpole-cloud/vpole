@@ -17,3 +17,12 @@ public sealed record BackupScheduleAccepted;
 public sealed record BackupRetentionInvalid;
 
 public union ValidateBackupScheduleOutcome(BackupScheduleAccepted, BackupRetentionInvalid);
+
+public sealed record BackupRestoreNameAccepted;
+
+/// <param name="Rule">What the provider accepts, as a sentence for the user.</param>
+public sealed record BackupRestoreNameInvalid(
+    string Rule
+);
+
+public union ValidateBackupRestoreNameOutcome(BackupRestoreNameAccepted, BackupRestoreNameInvalid);

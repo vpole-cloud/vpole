@@ -14,6 +14,10 @@ public interface IBackupProvider
     bool SupportsComputeRuntimeClass { get; }
 
     ValidateBackupScheduleOutcome ValidateSchedule(BackupSchedule schedule);
+
+    /// <summary>The rule for the name of a new resource, which each resource type sets for itself.</summary>
+    ValidateBackupRestoreNameOutcome ValidateRestoreName(string name);
+
     Task<DescribeBackupSourceOutcome> DescribeAsync(BackupSourceIdentity source, CancellationToken ct);
 
     Task<ApplyBackupScheduleOutcome> ApplyScheduleAsync(ApplyBackupScheduleRequest request, CancellationToken ct);

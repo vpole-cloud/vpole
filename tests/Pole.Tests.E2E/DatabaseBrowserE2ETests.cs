@@ -377,7 +377,7 @@ public sealed partial class DatabaseBrowserE2ETests(
         return result.GetProperty("id").GetString()!;
     }
 
-    private async Task<(string TargetId, string ProfileId)> PrepareStorageProfileAsync(
+    private async Task<(string TargetId, string ProfileId, string ProfileName)> PrepareStorageProfileAsync(
         string resourceType,
         CancellationToken token)
     {
@@ -416,7 +416,7 @@ public sealed partial class DatabaseBrowserE2ETests(
         using var response = await fixture.Api.SendAsync(request, token);
         response.EnsureSuccessStatusCode();
         var profile = await response.Content.ReadFromJsonAsync<JsonElement>(token);
-        return (targetId, profile.GetProperty("id").GetString()!);
+        return (targetId, profile.GetProperty("id").GetString()!, profile.GetProperty("technicalName").GetString()!);
     }
 
     private async Task<JsonElement> CreateComputeProfileAsync(string targetId, CancellationToken ct)

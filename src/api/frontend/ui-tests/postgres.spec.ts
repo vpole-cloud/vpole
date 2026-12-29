@@ -53,7 +53,10 @@ const world = (api: FakePoleApi, role: 'Owner' | 'Viewer' = 'Owner') => {
   running(api, 'pole/postgresql', current, group.id, [current.placement])
   api.on('GET', '/api/v1/postgres', (request) => ({ body: pageOf(request, []) }))
   api.on('GET', '/api/v1/postgres/pg-orders', () => ({ body: current }))
-  api.on('POST', '/api/v1/postgres', () => ({ status: 202, body: current }))
+  api.on('POST', '/api/v1/postgres', () => ({
+    status: 202,
+    body: { id: current.id, placement: current.placement },
+  }))
   api.on('GET', '/api/v1/resource-deployments/pg-orders-deployment/observation', () => ({
     body: {
       ...observation(current.placement, workload),
@@ -103,7 +106,8 @@ test('a name is enough to create a database, and its password can be copied when
     name: 'orders',
     instances: 1,
     replicationMode: 'Asynchronous',
-    storage: 10,
+    resourceGroup: 'Customer data',
+    storage: { sizeGb: 10, profile: availableStorageProfile.technicalName },
     version: 17,
   })
 
@@ -160,6 +164,7 @@ test('two storage profiles without a default need a choice, and every setting of
     ['Standard', 'Fast'].map((displayName) => ({
       ...availableStorageProfile,
       id: displayName.toLowerCase(),
+      technicalName: `${displayName.toLowerCase()}-disk`,
       displayName,
       isDefault: false,
     })),
@@ -184,10 +189,9 @@ test('two storage profiles without a default need a choice, and every setting of
   expect(api.requestsTo('POST', '/api/v1/postgres')[0].body).toMatchObject({
     instances: 5,
     replicationMode: 'SynchronousHa',
-    storage: 20,
+    storage: { sizeGb: 20, profile: 'fast-disk' },
     version: 16,
     password: 'my-own-test-password',
-    storageProfileId: 'fast',
   })
 })
 

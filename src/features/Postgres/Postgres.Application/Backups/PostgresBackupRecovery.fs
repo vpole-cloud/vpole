@@ -115,7 +115,7 @@ module private RecoveryObservation =
         | Error NativeIdentityUnavailable -> RestoreBackupOutcome(BackupNativeIdentityUnavailable())
 
 type PostgresBackupRecovery
-    (load: LoadPostgresClusterById, placements: LoadResourceDeployment, creator: PostgresClusterCreator,
+    (load: LoadPostgresClusterById, placements: LoadResourceDeployment, creator: RestoredPostgresCreator,
      settings: PostgresSettings, recordTarget: RecordRestoreTargetCreation) =
 
     let resourceType = PostgresResourceDeployment.ResourceType
@@ -155,14 +155,17 @@ type PostgresBackupRecovery
                 { TenantId = request.Archive.Source.TenantId
                   ResourceId = request.Resource.Id
                   Configuration = configuration
-                  Authority =
-                    PostgresCreationAuthority.Recovery(
-                        origin, { DeploymentTargetId = placement.DeploymentTargetId; RuntimeCellId = placement.RuntimeCellId }, recordTarget) }
+                  Recovery =
+                    { Origin = origin
+                      Placement =
+                        { DeploymentTargetId = placement.DeploymentTargetId
+                          RuntimeCellId = placement.RuntimeCellId }
+                      RecordTarget = recordTarget } }
             let! created = creator.CreateAsync(command, ct)
             match created with
-            | PostgresCreationOutcome.Created _ -> return RestoreBackupOutcome(BackupRestoreInProgress())
-            | PostgresCreationOutcome.Rejected(CreateNameAlreadyExists _)
-            | PostgresCreationOutcome.Rejected(CreateState PostgresClusterRestoreTargetAlreadyCreated) ->
+            | RestoredPostgresOutcome.Created _ -> return RestoreBackupOutcome(BackupRestoreInProgress())
+            | RestoredPostgresOutcome.Rejected(CreateNameAlreadyExists _)
+            | RestoredPostgresOutcome.Rejected(CreateState PostgresClusterRestoreTargetAlreadyCreated) ->
                 // The receipt and resource can be committed by another lease while this attempt is in flight.
                 let! winner = load.Invoke(command.TenantId, request.Resource.Id, ct)
                 match winner with
@@ -172,28 +175,28 @@ type PostgresBackupRecovery
                 | None ->
                     return
                         match created with
-                        | PostgresCreationOutcome.Rejected(CreateState PostgresClusterRestoreTargetAlreadyCreated) ->
+                        | RestoredPostgresOutcome.Rejected(CreateState PostgresClusterRestoreTargetAlreadyCreated) ->
                             RestoreBackupOutcome(BackupRestoreResourceDeleted())
-                        | PostgresCreationOutcome.Rejected(CreateNameAlreadyExists _) ->
+                        | RestoredPostgresOutcome.Rejected(CreateNameAlreadyExists _) ->
                             RestoreBackupOutcome(BackupRestoreNameAlreadyExists())
                         | _ -> invalidOp "Only a conflicting creation can require its winner."
-            | PostgresCreationOutcome.Rejected(CreateQuota _) ->
+            | RestoredPostgresOutcome.Rejected(CreateQuota _) ->
                 return RestoreBackupOutcome(BackupRestoreQuotaRejected())
-            | PostgresCreationOutcome.Rejected(CreateTarget _) ->
+            | RestoredPostgresOutcome.Rejected(CreateTarget _) ->
                 return RestoreBackupOutcome(BackupRestoreTargetRejected())
-            | PostgresCreationOutcome.Rejected(CreateCompute _) ->
+            | RestoredPostgresOutcome.Rejected(CreateCompute _) ->
                 return RestoreBackupOutcome(BackupRestoreComputeRejected())
-            | PostgresCreationOutcome.Rejected(CreateStorage _) ->
+            | RestoredPostgresOutcome.Rejected(CreateStorage _) ->
                 return RestoreBackupOutcome(BackupRestoreStorageRejected())
-            | PostgresCreationOutcome.Rejected(CreateCredential _) ->
+            | RestoredPostgresOutcome.Rejected(CreateCredential _) ->
                 return RestoreBackupOutcome(BackupRestoreCredentialRejected())
-            | PostgresCreationOutcome.Rejected(CreateState PostgresClusterRestoreOperationUnavailable) ->
+            | RestoredPostgresOutcome.Rejected(CreateState PostgresClusterRestoreOperationUnavailable) ->
                 return RestoreBackupOutcome(BackupRestoreOperationUnavailable())
-            | PostgresCreationOutcome.Rejected(CreateState CreatePostgresClusterStateError.PostgresClusterComputeRuntimeClassUnsupported) ->
+            | RestoredPostgresOutcome.Rejected(CreateState CreatePostgresClusterStateError.PostgresClusterComputeRuntimeClassUnsupported) ->
                 return RestoreBackupOutcome(BackupRestoreComputeRejected())
-            | PostgresCreationOutcome.Rejected(CreateState PostgresClusterRestorePlacementChanged)
-            | PostgresCreationOutcome.Rejected(CreateDeployment _)
-            | PostgresCreationOutcome.Rejected(CreateRegistration _) ->
+            | RestoredPostgresOutcome.Rejected(CreateState PostgresClusterRestorePlacementChanged)
+            | RestoredPostgresOutcome.Rejected(CreateDeployment _)
+            | RestoredPostgresOutcome.Rejected(CreateRegistration _) ->
                 return RestoreBackupOutcome(BackupRestorePlacementRejected())
         }
 

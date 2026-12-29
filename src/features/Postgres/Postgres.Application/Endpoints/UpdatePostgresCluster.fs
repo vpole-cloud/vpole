@@ -80,11 +80,8 @@ type UpdatePostgresCluster =
             [<FromServices>] mediator: IMediator,
             cancellationToken: System.Threading.CancellationToken
         ) =
-        task {
-            // ASP.NET does not see that an F# record is required, and passes null for a missing body.
-            if isNull (box request.Body) then
-                return Results.Problem(statusCode = StatusCodes.Status400BadRequest, title = "The request needs a body.")
-            else
+        PostgresRequestBody.require request.Body (fun () ->
+            task {
                 let! result = mediator.Send(request.ToCommand(), cancellationToken)
 
                 return
@@ -97,4 +94,4 @@ type UpdatePostgresCluster =
                                       Placement = saved.Placement }
                             )
                         | PostgresCommandRefused error -> (PostgresHttpMappings.mapCommandError error).ToHttpResult())
-        }
+            })

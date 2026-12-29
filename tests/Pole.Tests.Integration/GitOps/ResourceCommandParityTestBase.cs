@@ -227,7 +227,7 @@ public abstract class ResourceCommandParityTestBase(
     ///     Everything stored for a resource, without what must differ: its own IDs and name, times, trace IDs, planning
     ///     fences and the actor.
     /// </summary>
-    private async Task<SortedDictionary<string, string>> StateAsync(string name)
+    private protected async Task<SortedDictionary<string, string>> StateAsync(string name)
     {
         var resource = await ResourceAsync(name);
         var id = resource["_id"].ToString()!;

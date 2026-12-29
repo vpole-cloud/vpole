@@ -800,6 +800,19 @@ it.each(['copy', 'time'] as const)('restores a confirmed %s to a new database', 
   expect(window.location.pathname).toBe('/backups/orders-id/history')
 })
 
+it('gives a restored database the name rule of a new one', async () => {
+  await open('/backups/orders-id/restore')
+  expect(text()).toContain('Up to 30 lowercase letters, digits or hyphens.')
+  for (const refused of ['Orders copy', 'orders-', 'a'.repeat(31)]) {
+    await fill('Name', refused)
+    await submit()
+    expect(dialog()).toBeNull()
+  }
+  await fill('Name', 'a'.repeat(30))
+  await submit()
+  expect(dialog()!.textContent).toContain(`Restore to ${'a'.repeat(30)}?`)
+})
+
 it('refuses a time before the first copy', async () => {
   await open('/backups/orders-id/restore')
   await fill('Name', 'restored')

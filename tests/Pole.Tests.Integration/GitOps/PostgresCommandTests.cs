@@ -106,7 +106,7 @@ public sealed class PostgresCommandTests(
             PostgresCommandError.NewSynchronousHaRequired(cluster.Id),
             Refused(await SendAsync(Change(instances: 2, mode: PostgresReplicationMode.SynchronousHa))));
         Assert.Equal(
-            PostgresCommandError.NewComputeProfileNameUnavailable("missing"),
+            PostgresCommandError.NewReferenceUnavailable(PostgresReference.ComputeProfile, "missing"),
             Refused(await SendAsync(Change(compute: "missing"))));
         var stale = new ResourceVersion(cluster.Id, cluster.Revision - 1);
         Assert.Equal(

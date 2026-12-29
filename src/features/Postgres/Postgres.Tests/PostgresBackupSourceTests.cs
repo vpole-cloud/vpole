@@ -15,15 +15,6 @@ namespace Pole.Features.Postgres.Tests;
 public sealed class PostgresBackupSourceTests
 {
     [Fact]
-    public void Creation_authority_does_not_print_the_administrator_password()
-    {
-        var authority = PostgresCreationAuthority.NewNewCluster(
-            "sensitive-owner-password",
-            new AuditUserActor(TestData.User.UserId, TestData.User.Email));
-        Assert.DoesNotContain("sensitive-owner-password", authority.ToString());
-    }
-
-    [Fact]
     public async Task Missing_and_unsupported_sources_are_exact_typed_outcomes()
     {
         var reads = 0;
@@ -43,6 +34,18 @@ public sealed class PostgresBackupSourceTests
         Assert.Equal(1, reads);
         Assert.IsType<BackupRetentionInvalid>(provider.ValidateSchedule(new("0 2 * * *", false, 0)).Value);
         Assert.IsType<BackupScheduleAccepted>(provider.ValidateSchedule(new("0 2 * * *", false, 1)).Value);
+    }
+
+    [Fact]
+    public void A_restored_cluster_gets_the_name_rule_of_a_new_one()
+    {
+        IBackupProvider provider = new PostgresBackupProvider(null!, null!, null!);
+        Assert.IsType<BackupRestoreNameAccepted>(
+            provider.ValidateRestoreName(new('a', PostgresName.MaximumLength)).Value);
+        foreach (var refused in new[] { "", "Orders", "orders-", new string('a', PostgresName.MaximumLength + 1) })
+            Assert.Equal(
+                PostgresName.Rule,
+                Assert.IsType<BackupRestoreNameInvalid>(provider.ValidateRestoreName(refused).Value).Rule);
     }
 
     [Fact]

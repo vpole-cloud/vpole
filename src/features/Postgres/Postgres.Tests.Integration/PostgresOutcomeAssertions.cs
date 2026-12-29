@@ -2,25 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Pole.Features.Postgres.Application.Commands;
-using Pole.Features.Postgres.Application.Common;
+using Pole.Features.Postgres.Application.Creation;
 using Pole.Features.Postgres.Application.Endpoints;
 using Pole.Mediator;
+using Xunit;
 using Xunit.Sdk;
 
 namespace Pole.Features.Postgres.Tests.Integration;
 
 internal static class PostgresOutcomeAssertions
 {
-    public static PostgresClusterDto AssertCreated(this MediatorResult<CreatePostgresClusterOutcome> result) =>
-        HandlerOutcome(result) switch
-        {
-            CreatePostgresClusterOutcome.PostgresClusterCreated created => created.Item,
-            CreatePostgresClusterOutcome.CreatePostgresClusterRejected rejected => throw Unexpected(
-                "PostgreSQL cluster creation",
-                rejected.Item),
-            _ => throw new XunitException("Unknown PostgreSQL cluster creation outcome."),
-        };
-
     public static PostgresSaved AssertSaved(this MediatorResult<PostgresCommandOutcome> result) =>
         HandlerOutcome(result) switch
         {
@@ -30,6 +21,14 @@ internal static class PostgresOutcomeAssertions
                 refused.Item),
             _ => throw new XunitException("Unknown PostgreSQL command outcome."),
         };
+
+    public static PostgresCommandError AssertRefused(this MediatorResult<PostgresCommandOutcome> result) =>
+        Assert.IsType<PostgresCommandOutcome.PostgresCommandRefused>(HandlerOutcome(result)).Item;
+
+    /// <summary>Why the creation itself failed, after its references were found and its quota was reserved.</summary>
+    public static CreatePostgresClusterError
+        AssertCreationRefused(this MediatorResult<PostgresCommandOutcome> result) =>
+        Assert.IsType<PostgresCommandError.Creation>(result.AssertRefused()).Item;
 
     public static UpdatePostgresClusterPasswordResponse AssertPasswordUpdated(
         this MediatorResult<UpdatePostgresClusterPasswordOutcome> result) => HandlerOutcome(result) switch

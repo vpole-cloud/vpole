@@ -303,7 +303,7 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
     ['DELETE', '/source-build-configurations/*', 204],
     ['POST', '/source-build-configurations/*/builds', 202, () => known.jobs[0]],
 
-    ['POST', '/postgres', 202, (r) => ({ ...cluster, ...echo(r, 'name') })],
+    ['POST', '/postgres', 202, () => ({ id: cluster.id, placement: pending(cluster.id) })],
     [
       'PUT',
       '/postgres/*',

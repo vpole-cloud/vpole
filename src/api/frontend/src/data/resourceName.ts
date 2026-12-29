@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * The server's `RedisName`, `SeaweedFSName`, `ResourceConnectionName` and `BackupName` rule for a resource that
+ * The server's `PostgresName`, `RedisName`, `SeaweedFSName`, `ResourceConnectionName` and `BackupName` rule for a resource that
  * other resources and Git refer to by name.
  */
 export const resourceNameMaximumLength = 30

@@ -293,7 +293,7 @@ test('Back and Forward between two databases ask about a draft', async ({ page, 
 
 test('a created database replaces the form in the history', async ({ page, api }) => {
   world(api)
-  api.json('POST', '/api/v1/postgres', orders, 202)
+  api.json('POST', '/api/v1/postgres', { id: orders.id, placement: orders.placement }, 202)
   await page.goto('/postgres')
   await main(page).getByRole('link', { name: 'New database' }).click()
   await page.getByLabel('Name', { exact: true }).fill('orders')

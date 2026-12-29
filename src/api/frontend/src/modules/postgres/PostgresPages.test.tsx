@@ -95,7 +95,12 @@ let pendingReveal: Promise<Response> | undefined
 let deletion: ResourceDeletionConnections
 let deletionRefusal: { status: number; code: string; title: string } | undefined
 let failConnections: boolean
-let storageProfiles: { id: string; displayName: string; isDefault: boolean }[]
+let storageProfiles: {
+  id: string
+  technicalName: string
+  displayName: string
+  isDefault: boolean
+}[]
 let observation: Record<string, unknown>
 let refusal: object | undefined
 let sizeLimits: { minSizeGb: number | null; maxSizeGb: number | null } | undefined
@@ -145,7 +150,9 @@ beforeEach(() => {
   missing = undefined
   pendingReveal = undefined
   pendingDetails = undefined
-  storageProfiles = [{ id: 'disk', displayName: 'Standard disk', isDefault: true }]
+  storageProfiles = [
+    { id: 'disk', technicalName: 'standard-disk', displayName: 'Standard disk', isDefault: true },
+  ]
   observation = { kind: 'Unavailable', reason: 'Unsupported' }
   refusal = undefined
   deletion = { confirmation: null, visible: [], hiddenCount: 0 }
@@ -197,7 +204,7 @@ beforeEach(() => {
       if (init?.method !== 'POST') return json(paged([cluster]))
       return refusal
         ? Promise.resolve(new Response(JSON.stringify(refusal), { status: 422 }))
-        : json(cluster)
+        : json({ id: cluster.id, placement: cluster.placement })
     }
     if (url.pathname.endsWith('/postgres/orders/deletion'))
       return failConnections
@@ -486,14 +493,12 @@ it('creates a database from its name alone, with a new password that is kept now
   const { password, ...input } = created()
   expect(input).toEqual({
     name: 'orders',
-    resourceGroupId: 'group',
+    resourceGroup: 'Applications',
     version: 17,
     instances: 1,
     replicationMode: 'Asynchronous',
-    storage: 10,
-    storageProfileId: 'disk',
-    computeProfileId: 'small',
-    placement: { isolationScopeId: 'scope' },
+    placement: { isolationScope: 'Production', computeProfile: 'small-profile' },
+    storage: { sizeGb: 10, profile: 'standard-disk' },
   })
   expect(password).toMatch(/^[A-Za-z0-9]{24}$/)
   expect(stored()).not.toContain(password)
@@ -507,6 +512,20 @@ it('creates a database from its name alone, with a new password that is kept now
         .map((query) => query.state),
     ),
   ).not.toContain(password)
+})
+
+it('checks the name before it sends the database', async () => {
+  await render()
+  await click('New database')
+  for (const refused of ['Orders DB', 'orders-', 'a'.repeat(31)]) {
+    await fill('Name', refused)
+    await submit('Name')
+    expect(text()).toContain('Name: Up to 30 lowercase letters, digits or hyphens.')
+  }
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+  await fill('Name', 'orders-db')
+  await submit('Name')
+  expect(created().name).toBe('orders-db')
 })
 
 it('sets both values of a reliability choice and keeps every other combination possible', async () => {
@@ -533,8 +552,8 @@ it('sets both values of a reliability choice and keeps every other combination p
 
 it('opens the settings that need a choice and asks for it at the field', async () => {
   storageProfiles = [
-    { id: 'disk', displayName: 'Standard disk', isDefault: false },
-    { id: 'fast', displayName: 'Fast disk', isDefault: false },
+    { id: 'disk', technicalName: 'standard-disk', displayName: 'Standard disk', isDefault: false },
+    { id: 'fast', technicalName: 'fast-disk', displayName: 'Fast disk', isDefault: false },
   ]
   await render()
   await click('New database')
@@ -548,7 +567,7 @@ it('opens the settings that need a choice and asks for it at the field', async (
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
   await fill('Storage profile', 'fast')
   await submit('Name')
-  expect(created().storageProfileId).toBe('fast')
+  expect(created().storage.profile).toBe('fast-disk')
 })
 
 it.each([
@@ -563,20 +582,34 @@ it.each([
   await fill('Name', 'orders')
   expect(text()).toContain(hint)
   await submit('Name')
-  expect(created().storage).toBe(size)
+  expect(created().storage.sizeGb).toBe(size)
 })
 
 it('rereads the choices after a refusal and keeps the draft', async () => {
-  storageProfiles.push({ id: 'fast', displayName: 'Fast disk', isDefault: false })
-  refusal = { title: 'The storage profile is not available.' }
+  storageProfiles.push({
+    id: 'fast',
+    technicalName: 'fast-disk',
+    displayName: 'Fast disk',
+    isDefault: false,
+  })
+  refusal = {
+    code: 'postgres.reference-unavailable',
+    title: 'The database refers to something that is not available.',
+    field: 'storage.profile',
+    name: 'fast-disk',
+  }
   await render()
   await click('New database')
   await fill('Name', 'orders')
   await toggle('More settings')
   await fill('Storage profile', 'fast')
   expect(text()).not.toContain('Refresh choices')
+  // The refused field is shown, also when the user has closed the settings around it.
+  await toggle('More settings')
   await submit('Name')
-  expect(text()).toContain('The storage profile is not available.')
+  expect(field('Storage profile').closest('label')!.textContent).toContain(
+    'This choice is not available any more. Select another one.',
+  )
   storageProfiles.pop()
   await click('Refresh choices')
   expect(field('Name').value).toBe('orders')

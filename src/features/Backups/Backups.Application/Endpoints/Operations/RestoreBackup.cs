@@ -55,6 +55,7 @@ public union RestoreBackupOutcome(
     BackupOperationDto,
     BackupArchiveMissing,
     BackupCommandIdempotencyConflict,
+    BackupRestoreNameInvalid,
     BackupRestoreStorageTooSmall,
     DeploymentTargetWorkloadAdmissionError,
     BackupRestoreProfileChoiceRequired,
@@ -85,7 +86,7 @@ public sealed class RestoreBackupValidator : AbstractValidator<RestoreBackupRequ
             () =>
             {
                 RuleFor(r => r.Body.IdempotencyKey).NotEmpty().MaximumLength(128);
-                RuleFor(r => r.Body.Name).NotEmpty().MaximumLength(63);
+                RuleFor(r => r.Body.Name).NotEmpty();
                 RuleFor(r => r.Body.Confirmed).Equal(true);
                 RuleFor(r => r.Body.StorageGiB).GreaterThan(0);
                 RuleFor(r => r.Body.ComputeProfileId!)
@@ -147,6 +148,7 @@ public sealed class RestoreBackupHandler(
             BackupOperation operation => BackupViews.From(operation),
             BackupArchiveMissing error => error,
             BackupCommandIdempotencyConflict error => error,
+            BackupRestoreNameInvalid error => error,
             BackupRestoreStorageTooSmall error => error,
             DeploymentTargetWorkloadAdmissionError error => error,
             BackupRestoreProfileChoiceRequired error => error,
@@ -179,6 +181,7 @@ public static class RestoreBackupEndpoint
                     BackupOperationDto value => Results.Accepted($"/api/v1/backups/operations/{value.Id}", value),
                     BackupArchiveMissing error => MapArchiveMissing(error),
                     BackupCommandIdempotencyConflict error => MapCommandIdempotencyConflict(error),
+                    BackupRestoreNameInvalid error => MapRestoreNameInvalid(error),
                     BackupRestoreStorageTooSmall error => MapRestoreStorageTooSmall(error),
                     DeploymentTargetWorkloadAdmissionError error => DeploymentTargetContractHttpMappings
                         .MapWorkloadAdmissionError(error),

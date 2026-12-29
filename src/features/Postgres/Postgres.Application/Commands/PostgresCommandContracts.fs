@@ -20,6 +20,13 @@ type PostgresSaved =
     { ClusterId: string
       Placement: PlacementSummaryDto }
 
+/// What a command refers to by name.
+[<RequireQualifiedAccess>]
+type PostgresReference =
+    | IsolationScope
+    | ComputeProfile
+    | StorageProfile
+
 /// Why a command changed nothing. Every entry point turns these into its own answer.
 [<RequireQualifiedAccess>]
 type PostgresCommandError =
@@ -31,7 +38,7 @@ type PostgresCommandError =
     | SynchronousHaRequired of clusterId: string
     | StorageShrinkUnsupported of clusterId: string
     | ComputeRuntimeClassUnsupported
-    | ComputeProfileNameUnavailable of technicalName: string
+    | ReferenceUnavailable of reference: PostgresReference * name: string
     | Compute of ComputeProfileResolutionError
     | Storage of StorageProfileResolutionError
     | Creation of CreatePostgresClusterError

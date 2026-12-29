@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
+using Pole.Features.Postgres.Application.Commands;
 using Pole.Features.Postgres.Application.Common;
 using Pole.Features.Postgres.Application.Declarations;
 using Xunit;
@@ -23,6 +24,17 @@ public sealed class PostgresDeclarationTests
           "bootstrapPassword":{"secret":"database-password","key":"password"}
         }
         """)!.AsObject();
+
+    [Fact]
+    public void Git_names_the_reference_that_a_command_could_not_use()
+    {
+        Assert.Equal("IsolationScopeUnavailable", Reason(PostgresReference.IsolationScope));
+        Assert.Equal("ComputeProfileUnavailable", Reason(PostgresReference.ComputeProfile));
+        Assert.Equal("StorageProfileUnavailable", Reason(PostgresReference.StorageProfile));
+
+        static string Reason(PostgresReference reference) => PostgresDeclarations.describe(
+            PostgresDeclarations.failure(PostgresDeclarations.unavailable(reference)));
+    }
 
     [Fact]
     public void NormalizationMakesInitialCapacityExplicitAndRetainsOnlyBootstrapReference()

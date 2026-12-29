@@ -9,13 +9,10 @@ open MongoDB.Bson
 open Pole.Actors
 open Pole.Features.ComputeProfiles.Contracts
 open Pole.Features.Core.Multitenancy
-open Pole.Features.DeploymentTargets.Contracts
 open Pole.Features.Postgres.Application
 open Pole.Features.Postgres.Application.Common
-open Pole.Features.Postgres.Application.Creation
 open Pole.Features.Postgres.Domain
 open Pole.Features.Quotas.Contracts
-open Pole.Features.ResourceDeployments.Contracts
 open Pole.Features.Secrets.Contracts
 open Pole.Features.StorageProfiles.Contracts
 open Pole.Mediator
@@ -87,67 +84,10 @@ type PreparePostgresHandler
     (
         authorizedNames: AuthorizedNames,
         actors: IActorContext,
-        admitTarget: AdmitDeploymentTargetForNewWorkload,
-        chooseCompute: ChooseComputeProfile,
-        chooseStorage: ChooseStorageProfile,
+        references: PostgresReferenceResolver,
         provisioning: PostgresProvisioning,
         transaction: PostgresCommandTransaction
     ) =
-
-    /// Finishes each reference before it looks at the next one, so that a refusal says nothing about a later one.
-    let selectReferences (command: PreparePostgres) ct =
-        task {
-            let accepted = command.Accepted
-
-            let! admitted =
-                admitTarget.Invoke(
-                    DeploymentTargetAdmissionRequest(
-                        command.TenantId,
-                        PostgresResourceDeployment.ResourceType,
-                        accepted.IsolationScopeId,
-                        accepted.DeploymentTargetId,
-                        DeploymentTargetRequiredCapabilities.None
-                    ),
-                    ct
-                )
-
-            match TypedResultInterop.targetAdmission admitted with
-            | Error error -> return Error(PostgresCommandError.Creation(CreateTarget error))
-            | Ok target ->
-                let! compute =
-                    chooseCompute.Invoke(
-                        ChooseComputeProfileRequest(
-                            ComputeProfileChoice(AcceptedComputeProfile accepted.ComputeProfileId),
-                            target.Id,
-                            command.TenantId,
-                            PostgresResourceDeployment.ResourceType
-                        ),
-                        ct
-                    )
-
-                match compute.Value with
-                | :? ComputeProfileResolutionError as error -> return Error(PostgresCommandError.Compute error)
-                | :? ResolvedComputeProfile as profile when not (String.IsNullOrWhiteSpace profile.RuntimeClassName) ->
-                    return Error PostgresCommandError.ComputeRuntimeClassUnsupported
-                | :? ResolvedComputeProfile as computeProfile ->
-                    let! storage =
-                        chooseStorage.Invoke(
-                            ChooseStorageProfileRequest(
-                                StorageProfileChoice(AcceptedStorageProfile accepted.StorageProfileId),
-                                target.Id,
-                                command.TenantId,
-                                PostgresResourceDeployment.ResourceType,
-                                command.Capacity.Storage
-                            ),
-                            ct
-                        )
-
-                    match storage.Value with
-                    | :? StorageProfileResolutionError as error -> return Error(PostgresCommandError.Storage error)
-                    | :? ResolvedStorageProfile as storageProfile -> return Ok(target, computeProfile, storageProfile)
-                    | _ -> return invalidOp "Unsupported PostgreSQL storage profile choice."
-                | _ -> return invalidOp "Unsupported PostgreSQL compute profile choice."
-        }
 
     interface IMediatorOutcomeHandler<PreparePostgres, PostgresCommandOutcome> with
         member _.HandleAsync(command, ct) =
@@ -165,19 +105,30 @@ type PreparePostgresHandler
                     |> Option.ofObj
                     |> Option.defaultValue command.Accepted.BootstrapSecretId
 
-                let! selected = selectReferences command ct
+                let accepted = command.Accepted
+
+                let! selected =
+                    references.SelectAsync(
+                        { TenantId = command.TenantId
+                          IsolationScopeId = accepted.IsolationScopeId
+                          DeploymentTargetId = accepted.DeploymentTargetId
+                          Compute = ComputeProfileChoice(AcceptedComputeProfile accepted.ComputeProfileId)
+                          Storage = StorageProfileChoice(AcceptedStorageProfile accepted.StorageProfileId)
+                          StorageSizeGb = command.Capacity.Storage },
+                        ct
+                    )
 
                 match selected with
                 | Error error -> return PostgresCommandRefused error
-                | Ok(target, compute, storage) ->
+                | Ok selected ->
                     let cluster =
                         PostgresCluster.CreatePrepared(
                             command.TenantId,
                             command.Name,
                             resourceGroupId,
                             command.Version,
-                            storage.ProfileId,
-                            { Id = Some command.Accepted.ClusterId
+                            selected.Storage.ProfileId,
+                            { Id = Some accepted.ClusterId
                               Instances = command.Capacity.Instances
                               Storage = command.Capacity.Storage
                               ReplicationMode = command.Capacity.ReplicationMode },
@@ -190,26 +141,13 @@ type PreparePostgresHandler
 
                     let preparation =
                         { Cluster = cluster
-                          Placement =
-                            { DeploymentId = ObjectId.GenerateNewId().ToString()
-                              IsolationScopeId = command.Accepted.IsolationScopeId
-                              Target =
-                                ResolvedResourceDeploymentTarget(target.Id, target.WorkloadConfiguration.Revision, null)
-                              Compute = PostgresResourceDeploymentMappings.compute compute
-                              Storage = PostgresResourceDeploymentMappings.storage storage }
-                          StorageProfileName = storage.DisplayName }
-
-                    let usage =
-                        PostgresQuotaInput.create
-                            compute.Requests.CpuMillis
-                            compute.Requests.MemoryMi
-                            (int64 cluster.Spec.Storage)
-                            (int64 cluster.Spec.Instances)
+                          Placement = selected.NewPlacement()
+                          StorageProfileName = selected.Storage.DisplayName }
 
                     return!
                         transaction.RunAsync(
                             { Cluster = cluster
-                              Mutation = CreateQuotaMutation<PostgresQuotaInput>(usage) },
+                              Mutation = CreateQuotaMutation<PostgresQuotaInput>(selected.Usage cluster) },
                             (fun session token -> provisioning.PrepareAsync(preparation, session, token)),
                             ct
                         )

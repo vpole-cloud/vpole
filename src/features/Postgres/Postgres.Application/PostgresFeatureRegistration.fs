@@ -102,7 +102,7 @@ type PostgresFeatureRegistration =
 
         services.AddScoped<PostgresBackupRecovery>() |> ignore
         services.AddScoped<IBackupProvider, PostgresBackupProvider>() |> ignore
-        services.TryAddScoped<PostgresClusterCreator>() |> ignore
+        services.TryAddScoped<RestoredPostgresCreator>() |> ignore
         services.AddScoped<PostgresManagedDatabaseRecoveryJob>() |> ignore
         services.TryAddScoped<PostgresResourceDeploymentAdapter>() |> ignore
         services.TryAddScoped<PostgresResourceDeploymentObserver>() |> ignore

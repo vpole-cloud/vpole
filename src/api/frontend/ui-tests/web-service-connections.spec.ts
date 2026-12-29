@@ -995,7 +995,10 @@ test('resources are found by name and kind, and the password of a database leads
 
 test('a new database can be created on the way, and comes back chosen', async ({ page, api }) => {
   world(api)
-  api.on('POST', '/api/v1/postgres', () => ({ status: 202, body: reports }))
+  api.on('POST', '/api/v1/postgres', () => ({
+    status: 202,
+    body: { id: reports.id, placement: reports.placement },
+  }))
   api.json('GET', '/api/v1/postgres/supported-versions', { from: 15, to: 17 })
   api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
   api.json('GET', '/api/v1/storage-profiles', [availableStorageProfile])

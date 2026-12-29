@@ -47,6 +47,10 @@ type UpdatePostgresClusterPasswordRequest =
       TenantId: string
       User: CurrentUser }
 
+    /// F# prints a nested record by its fields and ignores the text that the body gives of itself.
+    override _.ToString() =
+        "UpdatePostgresClusterPasswordRequest([REDACTED])"
+
     interface IMediatorRequest<UpdatePostgresClusterPasswordOutcome>
 
     interface ITenantOperation with
@@ -268,13 +272,14 @@ type UpdatePostgresClusterPassword =
             [<FromServices>] mediator: IMediator,
             cancellationToken: System.Threading.CancellationToken
         ) =
-        task {
-            let! result = mediator.Send(request, cancellationToken)
+        PostgresRequestBody.require request.Body (fun () ->
+            task {
+                let! result = mediator.Send(request, cancellationToken)
 
-            return
-                result.ToHttpResult(fun outcome ->
-                    match outcome with
-                    | PostgresClusterPasswordUpdated value -> Results.Accepted(value = value)
-                    | UpdatePostgresClusterPasswordRejected error ->
-                        (PostgresHttpMappings.mapPasswordError error).ToHttpResult())
-        }
+                return
+                    result.ToHttpResult(fun outcome ->
+                        match outcome with
+                        | PostgresClusterPasswordUpdated value -> Results.Accepted(value = value)
+                        | UpdatePostgresClusterPasswordRejected error ->
+                            (PostgresHttpMappings.mapPasswordError error).ToHttpResult())
+            })

@@ -114,7 +114,13 @@ type ConfigurePostgresHandler
                     return Error PostgresCommandError.ComputeRuntimeClassUnsupported
                 | :? ResolvedComputeProfile as profile -> return Ok(PostgresResourceDeploymentMappings.compute profile)
                 | :? NamedComputeProfileUnavailable as unavailable ->
-                    return Error(PostgresCommandError.ComputeProfileNameUnavailable unavailable.TechnicalName)
+                    return
+                        Error(
+                            PostgresCommandError.ReferenceUnavailable(
+                                PostgresReference.ComputeProfile,
+                                unavailable.TechnicalName
+                            )
+                        )
                 | :? ComputeProfileResolutionError as error -> return Error(PostgresCommandError.Compute error)
                 | _ -> return invalidOp "Unsupported PostgreSQL compute profile change."
         }

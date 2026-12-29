@@ -32,23 +32,24 @@ public sealed class PostgresProvisioningTests
             [],
             null);
         var storage = new ResourceDeploymentStorageConfiguration(cluster.Spec.StorageProfileId, "database-fast");
-        var placement = new PostgresPreparedPlacement(
+        var placement = new PostgresNewPlacement(
             ObjectId.GenerateNewId().ToString(),
             ObjectId.GenerateNewId().ToString(),
             new ResolvedResourceDeploymentTarget(target, 5, null),
             compute,
             storage);
 
-        var request = PostgresPreparedPlacements.createRequest(cluster, placement);
+        var request = PostgresNewPlacements.createRequest(cluster, placement);
         Assert.True(request.DeferredActivation);
         Assert.Equal(cluster.Spec.Storage, request.StorageSizeGb);
         Assert.Equal(cluster.Spec.Instances, request.FixedReplicas);
         Assert.Equal(cluster.Revision, request.ResourceRevision);
         Assert.Same(storage, request.Storage);
         Assert.Same(compute, request.Compute);
-        Assert.Throws<ArgumentException>(() => PostgresPreparedPlacements.createRequest(
+        var configured = PostgresNewPlacements.createRequest(
             cluster.ConfigurePrepared(new PostgresDesiredCapacity(1, 20, PostgresReplicationMode.Asynchronous)),
-            placement));
+            placement);
+        Assert.False(configured.DeferredActivation);
     }
 
     [Fact]
