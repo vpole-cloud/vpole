@@ -28,6 +28,7 @@ Only the work affected by an unanswered question needs to wait for that decision
   to select maintained references and record the comparison before repeating a new pattern.
 - Follow the `pole-add-feature-slice` skill when the work crosses feature layers, plus focused tenancy, outbox, Kubernetes, or frontend skills when applicable.
 - Keep one primary writer. Delegate implementation only when ownership is disjoint and the coordination benefit is clear.
+- When a test protects a rule, such as a permission or a refused value, take the protection away once and see the test fail for that reason.
 - End each stage with the smallest meaningful verification chosen through the `pole-test-runner` skill, then rewrite the handoff in the task notes.
 - End a turn only when every next step waits for somebody or something else. A running CI, review or lab run is no reason to stop while another step is free. A step that still needs an approval is not free.
 - Handle an unrelated bug as [bugs found during other work](../../../docs/feature-workflow.md#bugs-found-during-other-work) describes.
@@ -39,7 +40,7 @@ Use the `pole-post-task-review` skill over the complete diff. Report implemented
 
 Describe the pull request with the [PR handoff template](../pole-deliver-issues/references/templates.md#pr-handoff): the plan page as implemented, with its updated diagram and the differences from the plan.
 
-Commit, push the task branch and open its pull request as [`AGENTS.md`](../../../AGENTS.md#git-and-delivery) allows; ask before the actions it reserves for the user. In an epic, the epic session merges: tell it when the bot has approved the head and CI is green.
+Commit, push the task branch and open its pull request as [`AGENTS.md`](../../../AGENTS.md#git-and-delivery) allows; ask before the actions it reserves for the user. In an epic, the epic session merges: tell it when the bot has approved the head and CI is green, and whether the change needs a [lab run](../../../docs/agent-delivery.md#local-and-ci-gate-profiles) and which one covers this head.
 
 ## Delivery Gate
 

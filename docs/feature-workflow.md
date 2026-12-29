@@ -213,7 +213,8 @@ epic session, which also performs the merges, so the maintainer rarely needs to 
 
 Before it merges a child pull request, the epic session reads the plan comment, the PR's "Changed versus the
 plan" and "Verification changes", and the bot review with its plan line. It merges only the head commit that
-the bot approved and that has a green `Required verification`, with
+the bot approved and that has a green `Required verification` and, when the change needs one, a green
+[lab run](agent-delivery.md#local-and-ci-gate-profiles), with
 `gh pr merge <n> --squash --match-head-commit <sha>` and never with `--admin`, which bypasses the `master` rules. After each merge it reports to the maintainer in
 three to five lines: the resulting behavior, the components and data flow that changed, and any departure
 from the plan.

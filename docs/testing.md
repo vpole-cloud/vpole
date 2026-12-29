@@ -293,8 +293,8 @@ The complete PR diff selects structural-only, generated-template or behavioral l
 [the verification criteria](agent-delivery.md#local-and-ci-gate-profiles). Docs and proven formatting
 do not require backend/frontend suites. Templates are validated through generated code. Behavioral
 changes run every Fast project, the touched features' own test projects and changed frontend checks
-without coverage; PR CI then runs the complete Fast/Services/stub-E2E/frontend profile. `--profile full` forces fresh
-Kubernetes and lab E2E verification for broad/infrastructure changes and manual CI. Selected tests
+without coverage; PR CI then runs the complete Fast/Services/stub-E2E/frontend profile. The full profile adds fresh
+Kubernetes and lab E2E verification. A manual full CI run provides it for broad/infrastructure changes. Selected tests
 must all pass without skips or filters. The one filter is the gate's own E2E stub lane: it excludes
 `Requires=DataPlane` scenarios and proves that it ran every other listed test method (theory cases
 count with their method). Unselected lanes are not claimed as passed.

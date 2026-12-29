@@ -129,9 +129,9 @@ or manifest tests alone cannot establish that the API starts or a browser displa
 - If merge is authorized, by the maintainer or by delegated decisions, use the dependency order. Rebase
   onto the actual merged base, resolve
   conflicts deliberately, satisfy the selected local gate and await green CI for the exact head before
-  each merge. When a change also needs a full CI run, for example for
-  changed Kubernetes tests, start it
-  [after the approval and green PR CI](../../../docs/agent-delivery.md#local-and-ci-gate-profiles).
+  each merge. Broad and infrastructure changes and changed Kubernetes tests also need a
+  [lab run of that head](../../../docs/agent-delivery.md#local-and-ci-gate-profiles); start a full
+  CI run after the approval and green PR CI.
   Use a head-match guard and preserve linear history. Honor “do not merge” independently
   of permission to implement or publish.
 
