@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Page } from '@playwright/test'
+import { versionOf } from '../src/modules/telemetry/api'
 import { both, chosen } from '../src/modules/telemetry/choice'
 import type {
   TelemetryBinding,
@@ -54,6 +55,30 @@ const telemetryServer = (api: FakePoleApi, first: TelemetryDestination[] = []) =
   const destinations = [...first]
   const choices = new Map<string, TelemetryBinding>()
   let ofGroup: TelemetryGroupDefault | null = null
+  let made = 0
+  /** Unlike the server, it also refuses a change without a version: the console always sends one. */
+  const refusal = (
+    { headers }: { headers: Record<string, string> },
+    saved: { id: string; revision: number } | null | undefined,
+    ownerId: string,
+  ) =>
+    headers['if-match'] === versionOf(saved ?? null, ownerId)
+      ? null
+      : {
+          status: 412,
+          headers: { 'Content-Type': 'application/problem+json' },
+          body: { status: 412, title: 'It changed after you read it' },
+        }
+  const store = (id: string, delivery: TelemetryBinding['delivery']) => {
+    const saved = choices.get(id)
+    choices.set(
+      id,
+      telemetryBinding(delivery, {
+        id: saved?.id ?? `choice-${++made}`,
+        revision: (saved?.revision ?? 0) + 1,
+      }),
+    )
+  }
   const reference = (id: string) => seen(destinations.find((item) => item.id === id)!)
   const effective = (type: string, id: string) => {
     const binding = choices.get(id) ?? null
@@ -94,31 +119,33 @@ const telemetryServer = (api: FakePoleApi, first: TelemetryDestination[] = []) =
   api.on('GET', `${v1}/bindings`, ({ query }) => ({
     body: effective(query.get('resourceType')!, query.get('resourceId')!),
   }))
-  api.on('PUT', `${v1}/bindings`, ({ body }) => {
-    const { resourceType, resourceId, delivery } = body as {
+  api.on('PUT', `${v1}/bindings`, (request) => {
+    const { resourceType, resourceId, delivery } = request.body as {
       resourceType: string
       resourceId: string
       delivery:
         | { kind: 'OptedOut' }
         | { kind: 'Destination'; destinationId: string; signals: TelemetrySignals }
     }
-    choices.set(
+    const refused = refusal(request, choices.get(resourceId), resourceId)
+    if (refused) return refused
+    store(
       resourceId,
-      telemetryBinding(
-        delivery.kind === 'OptedOut'
-          ? delivery
-          : {
-              kind: 'Destination',
-              destination: reference(delivery.destinationId),
-              signals: delivery.signals,
-            },
-        { revision: (choices.get(resourceId)?.revision ?? 0) + 1 },
-      ),
+      delivery.kind === 'OptedOut'
+        ? delivery
+        : {
+            kind: 'Destination',
+            destination: reference(delivery.destinationId),
+            signals: delivery.signals,
+          },
     )
     return { body: effective(resourceType, resourceId) }
   })
-  api.on('DELETE', `${v1}/bindings`, ({ query }) => {
-    choices.delete(query.get('resourceId')!)
+  api.on('DELETE', `${v1}/bindings`, (request) => {
+    const id = request.query.get('resourceId')!
+    const refused = refusal(request, choices.get(id), id)
+    if (refused) return refused
+    choices.delete(id)
     return { status: 204 }
   })
   const defaults = `${v1}/group-defaults/${group.id}`
@@ -131,10 +158,12 @@ const telemetryServer = (api: FakePoleApi, first: TelemetryDestination[] = []) =
           body: { status: 404, code: 'telemetry.group-default-not-found' },
         },
   )
-  api.on('PUT', defaults, ({ body }) => {
-    const { delivery } = body as {
+  api.on('PUT', defaults, (request) => {
+    const { delivery } = request.body as {
       delivery: { destinationId: string; signals: TelemetrySignals }
     }
+    const refused = refusal(request, ofGroup, group.id)
+    if (refused) return refused
     ofGroup = groupDefault(group.id, reference(delivery.destinationId), {
       signals: delivery.signals,
       delivery: arriving(delivery.signals),
@@ -150,6 +179,13 @@ const telemetryServer = (api: FakePoleApi, first: TelemetryDestination[] = []) =
     ownDestination: { count: 0, first: [] },
     optedOut: { count: 0, first: [] },
   })
+  return {
+    /** Somebody else removes the choice of a service and makes it again, so its revision is 1 as before. */
+    makeAgain: (id: string, delivery: TelemetryBinding['delivery']) => {
+      choices.delete(id)
+      store(id, delivery)
+    },
+  }
 }
 
 const workspace = (api: FakePoleApi) => {
@@ -220,7 +256,6 @@ test('a destination is created, chosen for a group, replaced for one service and
   expect(api.requestsTo('PUT', `${v1}/bindings`).at(-1)!.body).toEqual({
     resourceType: 'pole/web-service',
     resourceId: 'svc-checkout',
-    expectedRevision: 0,
     delivery: {
       kind: 'Destination',
       destinationId: 'otlp-audit',
@@ -233,7 +268,6 @@ test('a destination is created, chosen for a group, replaced for one service and
   await save(page)
   await expect(block(page)).toContainText('Turned off')
   expect(api.requestsTo('PUT', `${v1}/bindings`).at(-1)!.body).toMatchObject({
-    expectedRevision: 1,
     delivery: { kind: 'OptedOut' },
   })
 
@@ -298,13 +332,47 @@ test('the choice of a database is saved for its ID, although its name is what pe
   expect(api.requestsTo('PUT', `${v1}/bindings`)[0].body).toEqual({
     resourceType: 'pole/postgresql',
     resourceId: 'pg-orders',
-    expectedRevision: 0,
     delivery: {
       kind: 'Destination',
       destinationId: 'otlp-main',
       signals: { logs: true, metrics: true, traces: false },
     },
   })
+})
+
+test('an old page cannot replace a choice that was made again, and asks which one to keep', async ({
+  page,
+  api,
+}) => {
+  workspace(api)
+  const main = telemetryDestination('otlp-main', { name: 'main-otlp' })
+  const others = telemetryServer(api, [main])
+  others.makeAgain(checkout.id, { kind: 'OptedOut' })
+  await page.goto('/web-services/svc-checkout/telemetry')
+  await choose(page, 'Own destination')
+  await page
+    .getByLabel('Destination', { exact: true })
+    .selectOption({ label: 'main-otlp, Applications' })
+  await page.getByRole('checkbox', { name: 'Traces' }).uncheck()
+
+  others.makeAgain(checkout.id, {
+    kind: 'Destination',
+    destination: seen(main),
+    signals: signalsOf('pole/web-service'),
+  })
+  const question = page.getByText('Somebody else changed this choice')
+  await expect(question).toHaveCount(0)
+  await save(page)
+  await expect(question).toBeVisible()
+  expect(api.requestsTo('PUT', `${v1}/bindings`)).toHaveLength(1)
+  await expect(page.getByRole('checkbox', { name: 'Traces' })).not.toBeChecked()
+
+  await page.getByRole('button', { name: 'Keep my choice' }).click()
+  await save(page)
+  await expect(page).toHaveURL('/web-services/svc-checkout')
+  await expect(block(page)).toContainText('To main-otlp')
+  const versions = api.requestsTo('PUT', `${v1}/bindings`).map(({ headers }) => headers['if-match'])
+  expect(versions).toEqual(['"choice-1.1"', '"choice-2.1"'])
 })
 
 test('a draft survives other sections, marks Overview and asks before the reader leaves', async ({

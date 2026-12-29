@@ -57,8 +57,10 @@ public static class GetTelemetryGroupDefaultEndpoint
                     IMediator mediator, [AsParameters] GetTelemetryGroupDefaultRequest request,
                     CancellationToken ct) => (await mediator.Send(request, ct)).ToHttpResult(outcome => outcome switch
                 {
-                    TelemetryGroupDefaultDto value => Results.Ok(value),
-                    TelemetryGroupDefaultMissing error => MapGroupDefaultMissing(error),
+                    TelemetryGroupDefaultDto value => Results.Ok(value).WithETag(value.Version()),
+                    // Authorization already answered for a group that is missing or hidden, so the tag reveals nothing.
+                    TelemetryGroupDefaultMissing error => MapGroupDefaultMissing(error)
+                        .WithETag(TelemetryChoiceVersions.NothingChosen(request.ResourceGroupId)),
                 }))
             .WithName("Telemetry.GetGroupDefault")
             .Produces<TelemetryGroupDefaultDto>();

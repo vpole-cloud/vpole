@@ -3,7 +3,6 @@
 
 using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Actors;
@@ -36,11 +35,7 @@ public sealed class SecretCommandTests(
     protected override void ConfigureServices(IServiceCollection services)
     {
         base.ConfigureServices(services);
-        var commands = services.Last(item => item.ServiceType == typeof(IGitOperationCommands)).ImplementationFactory!;
-        services.Replace(
-            ServiceDescriptor.Scoped<IGitOperationCommands>(provider => new CommandsAfterPlan(
-                (IGitOperationCommands)commands(provider),
-                operation => _afterPlan?.Invoke(operation) ?? Task.CompletedTask)));
+        CommandsAfterPlan.Register(services, operation => _afterPlan?.Invoke(operation) ?? Task.CompletedTask);
     }
 
     [Fact]
@@ -667,19 +662,4 @@ public sealed class SecretCommandTests(
         Requested,
         BindingOf(Requested),
         mappings.ToImmutableDictionary(item => item.Key, item => item.Name));
-
-    private sealed class CommandsAfterPlan(
-        IGitOperationCommands inner,
-        Func<GitOperation, Task> afterPlan
-    ) : IGitOperationCommands
-    {
-        public async Task<GitOperationResult> RunAsync(
-            GitOperation operation,
-            Func<CancellationToken, Task<GitOperationResult>> command,
-            CancellationToken ct)
-        {
-            await afterPlan(operation);
-            return await inner.RunAsync(operation, command, ct);
-        }
-    }
 }

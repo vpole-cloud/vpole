@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
@@ -128,6 +129,29 @@ internal sealed class TelemetryTestSetup(
     }
 
     /// <summary>The test server rethrows an unhandled exception; a real host answers 500.</summary>
+    /// <summary>The version that a read of a choice returns, also when there is none yet.</summary>
+    internal static async Task<string> ETagAsync(HttpClient client, string route)
+    {
+        using var response = await client.GetAsync(route);
+        return Assert.IsType<EntityTagHeaderValue>(response.Headers.ETag).Tag;
+    }
+
+    /// <summary>Sends a change; without <paramref name="ifMatch" /> it has no condition.</summary>
+    internal static async Task<HttpResponseMessage> ChangeAsync(
+        HttpClient client,
+        HttpMethod method,
+        string route,
+        object? body = null,
+        string? ifMatch = null)
+    {
+        using var request = new HttpRequestMessage(method, route);
+        if (body is not null)
+            request.Content = JsonContent.Create(body);
+        if (ifMatch is not null)
+            Assert.True(request.Headers.TryAddWithoutValidation("If-Match", ifMatch));
+        return await client.SendAsync(request);
+    }
+
     internal static async Task AssertInjectedFailureAsync(Func<Task<HttpResponseMessage>> send)
     {
         try

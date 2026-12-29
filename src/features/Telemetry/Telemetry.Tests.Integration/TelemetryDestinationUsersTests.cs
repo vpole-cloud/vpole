@@ -231,7 +231,6 @@ public sealed class TelemetryDestinationUsersTests(
             {
                 resourceType = TestTelemetryService.Bindable,
                 resourceId = service,
-                expectedRevision = 0,
                 delivery,
             });
         response.EnsureSuccessStatusCode();
@@ -244,7 +243,7 @@ public sealed class TelemetryDestinationUsersTests(
     {
         using var response = await client.PutAsJsonAsync(
             $"/api/v1/telemetry/group-defaults/{groupId}",
-            new { expectedRevision = 0, delivery = new { destinationId, signals = All } });
+            new { delivery = new { destinationId, signals = All } });
         response.EnsureSuccessStatusCode();
     }
 

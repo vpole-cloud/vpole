@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using Pole.Actors;
 using Pole.Features.Audit.Domain;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Application.Lifecycle;
 using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Compiler;
@@ -37,11 +38,34 @@ public sealed class TelemetryDeclarationTests(
     private const string GrantFile = "manifests/secret-binding.yaml";
     private const string GroupFile = "manifests/resource-group.yaml";
 
+    private readonly List<GitOperationResult> _bindingResults = [];
+
+    private Func<Task>? _afterBindingPlan;
+
     private IMongoCollection<TelemetryDestination> Destinations =>
         Fixture.Database.GetCollection<TelemetryDestination>("TelemetryDestinations");
 
     private IMongoCollection<TelemetryBinding> Bindings =>
         Fixture.Database.GetCollection<TelemetryBinding>("TelemetryBindings");
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        CommandsAfterPlan.Register(
+            services,
+            async operation =>
+            {
+                if (operation.Declaration.Address.Kind != "TelemetryBinding" || _afterBindingPlan is not { } step)
+                    return;
+                _afterBindingPlan = null;
+                await step();
+            },
+            (operation, result) =>
+            {
+                if (operation.Declaration.Address.Kind == "TelemetryBinding")
+                    _bindingResults.Add(result);
+            });
+    }
 
     [Fact]
     public async Task A_repository_configures_a_destination_and_binds_a_service_of_another_group()
@@ -148,7 +172,7 @@ public sealed class TelemetryDeclarationTests(
                     Data.TenantId,
                     binding.ResourceType,
                     binding.ResourceId,
-                    binding.Revision,
+                    [new ResourceVersion(binding.Id, binding.Revision)],
                     new OptedOutDelivery()),
                 default)).Value);
         Assert.IsType<TelemetryBindingGitOwned>(
@@ -157,7 +181,7 @@ public sealed class TelemetryDeclarationTests(
                     Data.TenantId,
                     binding.ResourceType,
                     binding.ResourceId,
-                    binding.Revision),
+                    [new ResourceVersion(binding.Id, binding.Revision)]),
                 default)).Value);
 
         Assert.Equal(binding, await BindingAsync());
@@ -177,7 +201,7 @@ public sealed class TelemetryDeclarationTests(
                     Data.TenantId,
                     WebServiceResourceDeployment.ResourceType.Value,
                     service.Id,
-                    0,
+                    [new ResourceVersion(service.Id, 0)],
                     new OptedOutDelivery()),
                 default)).Value);
 
@@ -196,10 +220,57 @@ public sealed class TelemetryDeclarationTests(
                     Data.TenantId,
                     chosen.ResourceType,
                     chosen.ResourceId,
-                    chosen.Revision),
+                    [new ResourceVersion(chosen.Id, chosen.Revision)]),
                 default)).Value);
         await AssertAppliedAsync(files);
         Assert.IsType<DestinationDelivery>((await BindingAsync()).Delivery);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_plan_does_not_reach_a_choice_that_was_made_after_it(bool replaced)
+    {
+        var service = await ApplyServiceAsync();
+        ManifestFile[] files;
+        if (replaced)
+        {
+            files = WithSpec(
+                await ApplyTelemetryAsync(),
+                BindingFile,
+                "service: { kind: WebService, name: demo-api }",
+                "optOut: true");
+            Assert.Equal(1, (await BindingAsync()).Revision);
+        }
+        else
+        {
+            files = ReadExample("telemetry");
+            await Apply(files);
+            await SupplyTelemetryAsync("authorization");
+        }
+
+        // It starts at revision 1, as the choice that the plan knows.
+        var newer = UserBinding(service, new OptedOutDelivery());
+        Assert.Equal(1, newer.Revision);
+        _bindingResults.Clear();
+        _afterBindingPlan = async () =>
+        {
+            await Bindings.DeleteManyAsync(item => item.TenantId == Data.TenantId);
+            await Bindings.InsertOneAsync(newer);
+        };
+
+        Assert.NotEqual(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
+
+        Assert.Null(_afterBindingPlan);
+        Assert.IsType<DeclarationPreconditionsChanged>(_bindingResults[0].Failure);
+        Assert.DoesNotContain(_bindingResults, result => result.Applied);
+        Assert.Equal((newer.Id, 1L), await IdentityAsync());
+
+        async Task<(string, long)> IdentityAsync()
+        {
+            var current = await BindingAsync();
+            return (current.Id, current.Revision);
+        }
     }
 
     [Fact]

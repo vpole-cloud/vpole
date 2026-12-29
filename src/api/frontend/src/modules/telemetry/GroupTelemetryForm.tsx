@@ -4,6 +4,7 @@
 import { useAppServices } from '../../shell/AppContext'
 import { Button, Notice } from '../../ui/components'
 import { ChoiceCards } from '../../ui/ChoiceCards'
+import { versionOf } from './api'
 import {
   deliveryOf,
   effectOnServices,
@@ -88,9 +89,10 @@ function Form({
         signals: current.signals,
       }
     : { target: 'nowhere', destinationId: '', signals: everySignal }
+  const version = versionOf(current, group.id)
   const draft = useChoiceDraft({
     name: `Default telemetry of ${group.name}`,
-    version: current ? `${current.createdAtUtc}:${current.revision}` : '',
+    version,
     saved,
     // Without a default there is one reason to open this form.
     start: { ...saved, target: 'destination' },
@@ -120,15 +122,14 @@ function Form({
       summaryTitle="Who it affects"
       saveLabel="Save default"
       onSave={(accept) => {
-        const revision = current?.revision ?? 0
         if (target === 'nowhere')
-          writes.run((signal) => client.removeGroupDefault(group.id, revision, signal), {
+          writes.run((signal) => client.removeGroupDefault(group.id, version, signal), {
             message: `${group.name} has no default for telemetry now.`,
             accepted: accept,
           })
         else
           writes.run(
-            (signal) => client.setGroupDefault(group.id, revision, deliveryOf(draft.value), signal),
+            (signal) => client.setGroupDefault(group.id, version, deliveryOf(draft.value), signal),
             {
               message: `Services of ${group.name} send their telemetry to ${selected?.name} by default now.`,
               accepted: accept,

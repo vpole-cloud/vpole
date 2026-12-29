@@ -224,21 +224,27 @@ The kinds `TelemetryDestination` and `TelemetryBinding` are described in the
 
 Routes are under `/api/v1/telemetry` and need a tenant selected with `X-Pole-Tenant-ID`.
 
-| Method | Route                                                   | Permission                           | Behavior                                                                                            |
-| ------ | ------------------------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------- |
-| POST   | `/destinations`                                         | `pole/telemetry.destinations.write`  | Create from `name`, `resourceGroupId`, `isolationScopeId`, `settings`                               |
-| GET    | `/destinations?pageNumber=&pageSize=`                   | `pole/telemetry.destinations.read`   | Page of visible destinations, default 20, maximum 100                                               |
-| GET    | `/destinations/{id}`                                    | `pole/telemetry.destinations.read`   | One destination, with its [delivery state](#delivery-state) and `usedBy`                            |
-| GET    | `/destinations/{id}/users?pageNumber=&pageSize=`        | `pole/telemetry.destinations.read`   | Group defaults, then services that have chosen it; default 20, maximum 100                          |
-| PUT    | `/destinations/{id}`                                    | `pole/telemetry.destinations.write`  | Replace `settings` at `expectedRevision`                                                            |
-| DELETE | `/destinations/{id}?expectedRevision=`                  | `pole/telemetry.destinations.delete` | Delete at the expected revision                                                                     |
-| GET    | `/bindings?resourceType=&resourceId=`                   | `pole/telemetry.bindings.read`       | The resource's binding, or null, the effective result and `canSend`                                 |
-| PUT    | `/bindings`                                             | `pole/telemetry.bindings.write`      | Set `delivery` at `expectedRevision`, which is 0 without a binding                                  |
-| DELETE | `/bindings?resourceType=&resourceId=&expectedRevision=` | `pole/telemetry.bindings.write`      | Follow the group again                                                                              |
-| GET    | `/group-defaults/{resourceGroupId}`                     | `pole/telemetry.bindings.read`       | The group's default, or 404                                                                         |
-| GET    | `/group-defaults/{resourceGroupId}/services`            | `pole/telemetry.bindings.read`       | Services that follow the default, have an own destination or are off: counts and the first 10 names |
-| PUT    | `/group-defaults/{resourceGroupId}`                     | `pole/telemetry.bindings.write`      | Set the default at `expectedRevision`, which is 0 without one                                       |
-| DELETE | `/group-defaults/{resourceGroupId}?expectedRevision=`   | `pole/telemetry.bindings.write`      | Remove the default                                                                                  |
+| Method | Route                                            | Permission                           | Behavior                                                                                            |
+| ------ | ------------------------------------------------ | ------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| POST   | `/destinations`                                  | `pole/telemetry.destinations.write`  | Create from `name`, `resourceGroupId`, `isolationScopeId`, `settings`                               |
+| GET    | `/destinations?pageNumber=&pageSize=`            | `pole/telemetry.destinations.read`   | Page of visible destinations, default 20, maximum 100                                               |
+| GET    | `/destinations/{id}`                             | `pole/telemetry.destinations.read`   | One destination, with its [delivery state](#delivery-state) and `usedBy`                            |
+| GET    | `/destinations/{id}/users?pageNumber=&pageSize=` | `pole/telemetry.destinations.read`   | Group defaults, then services that have chosen it; default 20, maximum 100                          |
+| PUT    | `/destinations/{id}`                             | `pole/telemetry.destinations.write`  | Replace `settings` at `expectedRevision`                                                            |
+| DELETE | `/destinations/{id}?expectedRevision=`           | `pole/telemetry.destinations.delete` | Delete at the expected revision                                                                     |
+| GET    | `/bindings?resourceType=&resourceId=`            | `pole/telemetry.bindings.read`       | The resource's binding, or null, the effective result and `canSend`; with an `ETag`                 |
+| PUT    | `/bindings`                                      | `pole/telemetry.bindings.write`      | Set `delivery`; `If-Match` is optional                                                              |
+| DELETE | `/bindings?resourceType=&resourceId=`            | `pole/telemetry.bindings.write`      | Follow the group again; `If-Match` is optional                                                      |
+| GET    | `/group-defaults/{resourceGroupId}`              | `pole/telemetry.bindings.read`       | The group's default, or 404; both with an `ETag`                                                    |
+| GET    | `/group-defaults/{resourceGroupId}/services`     | `pole/telemetry.bindings.read`       | Services that follow the default, have an own destination or are off: counts and the first 10 names |
+| PUT    | `/group-defaults/{resourceGroupId}`              | `pole/telemetry.bindings.write`      | Set the default; `If-Match` is optional                                                             |
+| DELETE | `/group-defaults/{resourceGroupId}`              | `pole/telemetry.bindings.write`      | Remove the default; `If-Match` is optional                                                          |
+
+Bindings and group defaults follow the [revision conditions](../../../docs/engineering-guidelines.md#revision-conditions):
+another version than that in `If-Match` is 412 `telemetry.binding-revision-changed` or
+`telemetry.group-default-revision-changed`. While nothing is chosen, the version is the ID of the resource or group with
+revision 0, so only one of two first choices wins. The 404 of a group without a default has this `ETag` too; the 404 of a
+missing or hidden group has none.
 
 `usedBy` of a destination, `/users` and `/services` are for the console. They show users only in groups where the caller has
 `pole/telemetry.bindings.read`. `hiddenUsers` says that there are others, without their number, names or groups; the refused

@@ -56,6 +56,7 @@ public sealed class TelemetryBindingViews(
             groupDefault.Delivery.Signals,
             ct);
         return new TelemetryGroupDefaultDto(
+            groupDefault.Id,
             groupDefault.ResourceGroupId,
             destination,
             groupDefault.Delivery.Signals.ToDto(),
@@ -66,6 +67,7 @@ public sealed class TelemetryBindingViews(
     }
 
     private async Task<TelemetryBindingDto> BindingAsync(TelemetryBinding binding, CancellationToken ct) => new(
+        binding.Id,
         binding.Delivery switch
         {
             DestinationDelivery delivery => new DestinationDeliveryDto(

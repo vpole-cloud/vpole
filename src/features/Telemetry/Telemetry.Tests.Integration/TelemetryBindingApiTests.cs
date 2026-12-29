@@ -51,24 +51,24 @@ public sealed class TelemetryBindingApiTests(
         Assert.Equal("NotConfigured", await EffectiveKindAsync(client, service));
         Assert.IsType<TelemetryNotConfigured>(await ContractAsync(host, service));
 
-        await SetDefaultAsync(client, placement.GroupId, first, 0);
+        await SetDefaultAsync(client, placement.GroupId, first);
         Assert.Equal((first, TelemetryDeliverySource.ResourceGroup), await DeliveredAsync(host, service));
-        await SetDefaultAsync(client, placement.GroupId, second, 1);
+        await SetDefaultAsync(client, placement.GroupId, second);
         Assert.Equal((second, TelemetryDeliverySource.ResourceGroup), await DeliveredAsync(host, service));
 
-        var bound = await SetAsync(client, service, 0, To(first));
+        var bound = await SetAsync(client, service, To(first));
         Assert.Equal(1, bound.GetProperty("binding").GetProperty("revision").GetInt64());
         Assert.Equal((first, TelemetryDeliverySource.Resource), await DeliveredAsync(host, service));
 
-        await SetAsync(client, service, 1, OptedOut);
+        await SetAsync(client, service, OptedOut);
         Assert.Equal("OptedOut", await EffectiveKindAsync(client, service));
         Assert.IsType<TelemetryOptedOut>(await ContractAsync(host, service));
 
-        using var removed = await client.DeleteAsync($"{Query(service)}&expectedRevision=2");
+        using var removed = await client.DeleteAsync(Query(service));
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
         Assert.Equal((second, TelemetryDeliverySource.ResourceGroup), await DeliveredAsync(host, service));
 
-        using var noDefault = await client.DeleteAsync($"{Defaults}/{placement.GroupId}?expectedRevision=2");
+        using var noDefault = await client.DeleteAsync($"{Defaults}/{placement.GroupId}");
         Assert.Equal(HttpStatusCode.NoContent, noDefault.StatusCode);
         Assert.Equal("NotConfigured", await EffectiveKindAsync(client, service));
 
@@ -87,34 +87,168 @@ public sealed class TelemetryBindingApiTests(
     }
 
     [Fact]
-    public async Task Repeated_choices_change_nothing_and_stale_revisions_conflict()
+    public async Task Repeated_choices_change_nothing_and_an_old_version_is_refused()
     {
         await using var host = await setup.StartAsync();
         using var client = Client(host);
         var placement = await PlacementAsync(client);
         var destination = await DestinationAsync(client, placement, "traces");
         var service = await RegisterServiceAsync(host, placement.GroupId);
-        await SetAsync(client, service, 0, To(destination));
-        await SetDefaultAsync(client, placement.GroupId, destination, 0);
+        await SetAsync(client, service, To(destination));
+        await SetDefaultAsync(client, placement.GroupId, destination);
+        var old = await VersionsAsync(client, service, placement.GroupId);
+        var other = await DestinationAsync(client, placement, "other");
         var audit = (await setup.AuditAsync()).Count;
 
-        await SetAsync(client, service, 1, To(destination));
-        await SetDefaultAsync(client, placement.GroupId, destination, 1);
+        await SetAsync(client, service, To(destination));
+        await SetDefaultAsync(client, placement.GroupId, destination);
         Assert.Equal(2, (await EffectiveEventsAsync()).Count);
         Assert.Equal(audit, (await setup.AuditAsync()).Count);
 
-        using var stale = await client.PutAsJsonAsync(Bindings, Binding(service, 0, OptedOut));
-        await AssertProblemAsync(stale, HttpStatusCode.Conflict, "telemetry.binding-revision-conflict");
-        using var staleRemoval = await client.DeleteAsync($"{Query(service)}&expectedRevision=2");
-        await AssertProblemAsync(staleRemoval, HttpStatusCode.Conflict, "telemetry.binding-revision-conflict");
-        using var staleDefault = await client.PutAsJsonAsync(
-            $"{Defaults}/{placement.GroupId}",
-            new { expectedRevision = 0, delivery = Input(destination) });
-        await AssertProblemAsync(staleDefault, HttpStatusCode.Conflict, "telemetry.group-default-revision-conflict");
+        await SetAsync(client, service, OptedOut);
+        await SetDefaultAsync(client, placement.GroupId, other);
+        await AssertOldVersionsRefusedAsync(client, service, placement.GroupId, old, Input(destination));
+        Assert.Equal("OptedOut", await EffectiveKindAsync(client, service));
 
         var unbound = await RegisterServiceAsync(host, placement.GroupId);
-        using var missing = await client.DeleteAsync($"{Query(unbound)}&expectedRevision=1");
+        using var missing = await client.DeleteAsync(Query(unbound));
         await AssertProblemAsync(missing, HttpStatusCode.NotFound, "telemetry.binding-not-found");
+    }
+
+    [Fact]
+    public async Task A_choice_that_was_made_again_refuses_the_version_of_the_removed_one()
+    {
+        await using var host = await setup.StartAsync();
+        using var client = Client(host);
+        var placement = await PlacementAsync(client);
+        var destination = await DestinationAsync(client, placement, "traces");
+        var service = await RegisterServiceAsync(host, placement.GroupId);
+        var group = $"{Defaults}/{placement.GroupId}";
+        await SetAsync(client, service, To(destination));
+        await SetDefaultAsync(client, placement.GroupId, destination);
+        var old = await VersionsAsync(client, service, placement.GroupId);
+
+        foreach (var (route, version) in new[] { (Query(service), old.Service), (group, old.Group) })
+        {
+            using var removed = await ChangeAsync(client, HttpMethod.Delete, route, ifMatch: version);
+            Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        }
+
+        await SetAsync(client, service, OptedOut);
+        await SetDefaultAsync(client, placement.GroupId, destination);
+        var current = await VersionsAsync(client, service, placement.GroupId);
+
+        // Only the ID tells the two choices apart: both are at revision 1.
+        Assert.EndsWith(".1\"", old.Service);
+        Assert.EndsWith(".1\"", current.Service);
+        Assert.EndsWith(".1\"", old.Group);
+        Assert.EndsWith(".1\"", current.Group);
+        await AssertOldVersionsRefusedAsync(client, service, placement.GroupId, old, Input(destination));
+        Assert.Equal(current, await VersionsAsync(client, service, placement.GroupId));
+    }
+
+    [Fact]
+    public async Task A_read_returns_a_version_also_when_nothing_is_chosen_yet()
+    {
+        await using var host = await setup.StartAsync();
+        using var client = Client(host);
+        var placement = await PlacementAsync(client);
+        var destination = await DestinationAsync(client, placement, "traces");
+        var service = await RegisterServiceAsync(host, placement.GroupId);
+        var group = $"{Defaults}/{placement.GroupId}";
+        Assert.Equal(
+            ($"\"{service}.0\"", $"\"{placement.GroupId}.0\""),
+            await VersionsAsync(client, service, placement.GroupId));
+
+        using var bound = await ChangeAsync(client, HttpMethod.Put, Bindings, Binding(service, To(destination)));
+        using var defaulted = await ChangeAsync(client, HttpMethod.Put, group, new { delivery = Input(destination) });
+        var bindingId = (await bound.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("binding")
+            .GetProperty("id")
+            .GetString();
+        var defaultId = (await defaulted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
+        Assert.NotEqual(service, bindingId);
+        Assert.NotEqual(placement.GroupId, defaultId);
+        var versions = ($"\"{bindingId}.1\"", $"\"{defaultId}.1\"");
+        Assert.Equal(versions, (bound.Headers.ETag?.Tag, defaulted.Headers.ETag?.Tag));
+        Assert.Equal(versions, await VersionsAsync(client, service, placement.GroupId));
+
+        // The first choice is made, so its version is old now.
+        await AssertOldVersionsRefusedAsync(
+            client,
+            service,
+            placement.GroupId,
+            ($"\"{service}.0\"", $"\"{placement.GroupId}.0\""),
+            Input(destination));
+
+        // Neither a missing group nor a group of another tenant answers with a version.
+        using var missing = await client.GetAsync($"{Defaults}/{ObjectId.GenerateNewId()}");
+        await AssertProblemAsync(missing, HttpStatusCode.NotFound, "telemetry.resource-group-not-found");
+        Assert.Null(missing.Headers.ETag);
+        var otherTenant = ObjectId.GenerateNewId().ToString();
+        await host.SeedTenantAsync(otherTenant);
+        using var other = Client(host, otherTenant);
+        using var foreign = await other.GetAsync(group);
+        await AssertProblemAsync(foreign, HttpStatusCode.NotFound, "telemetry.resource-group-not-found");
+        Assert.Null(foreign.Headers.ETag);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("*", true)]
+    [InlineData("unquoted", false)]
+    [InlineData("W/{0}", false)]
+    public async Task Only_a_missing_condition_changes_any_version(string? header, bool accepted)
+    {
+        await using var host = await setup.StartAsync();
+        using var client = Client(host);
+        var placement = await PlacementAsync(client);
+        var destination = await DestinationAsync(client, placement, "traces");
+        var service = await RegisterServiceAsync(host, placement.GroupId);
+        await SetAsync(client, service, To(destination));
+        await SetDefaultAsync(client, placement.GroupId, destination);
+        var (bindingVersion, defaultVersion) = await VersionsAsync(client, service, placement.GroupId);
+        var group = $"{Defaults}/{placement.GroupId}";
+
+        foreach (var (method, route, body, version, success) in new (HttpMethod, string, object?, string, HttpStatusCode
+                     )[]
+                     {
+                         (HttpMethod.Put, Bindings, Binding(service, OptedOut), bindingVersion, HttpStatusCode.OK),
+                         (HttpMethod.Delete, Query(service), null, bindingVersion, HttpStatusCode.NoContent),
+                         (HttpMethod.Put, group, new { delivery = Input(destination) }, defaultVersion,
+                             HttpStatusCode.OK),
+                         (HttpMethod.Delete, group, null, defaultVersion, HttpStatusCode.NoContent),
+                     })
+        {
+            using var response = await ChangeAsync(
+                client,
+                method,
+                route,
+                body,
+                header?.Replace("{0}", version, StringComparison.Ordinal));
+            Assert.Equal(accepted ? success : HttpStatusCode.PreconditionFailed, response.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task A_condition_in_the_body_is_refused_and_not_ignored()
+    {
+        await using var host = await setup.StartAsync();
+        using var client = Client(host);
+        var placement = await PlacementAsync(client);
+        var destination = await DestinationAsync(client, placement, "traces");
+        var service = await RegisterServiceAsync(host, placement.GroupId);
+        const string resourceType = TestTelemetryService.Bindable;
+
+        using var binding = await client.PutAsJsonAsync(
+            Bindings,
+            new { resourceType, resourceId = service, expectedRevision = 1, delivery = OptedOut });
+        using var groupDefault = await client.PutAsJsonAsync(
+            $"{Defaults}/{placement.GroupId}",
+            new { expectedRevision = 1, delivery = Input(destination) });
+
+        Assert.Equal(HttpStatusCode.BadRequest, binding.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, groupDefault.StatusCode);
+        Assert.Equal("NotConfigured", await EffectiveKindAsync(client, service));
     }
 
     [Fact]
@@ -124,37 +258,50 @@ public sealed class TelemetryBindingApiTests(
         using var client = Client(host);
         var placement = await PlacementAsync(client);
         var service = await RegisterServiceAsync(host, placement.GroupId);
-        await SetAsync(client, service, 0, OptedOut);
+        await SetAsync(client, service, OptedOut);
         var destination = await DestinationAsync(client, placement, "traces");
 
-        using var changed = await client.PutAsJsonAsync(Bindings, Binding(service, 1, To(destination)));
+        using var changed = await client.PutAsJsonAsync(Bindings, Binding(service, To(destination)));
         await AssertProblemAsync(changed, HttpStatusCode.Conflict, "telemetry.git-owned");
-        using var removed = await client.DeleteAsync($"{Query(service)}&expectedRevision=1");
+        using var removed = await client.DeleteAsync(Query(service));
         await AssertProblemAsync(removed, HttpStatusCode.Conflict, "telemetry.git-owned");
 
         Assert.Equal("OptedOut", await EffectiveKindAsync(client, service));
     }
 
     [Fact]
-    public async Task Concurrent_first_bindings_of_a_resource_have_one_winner()
+    public async Task Concurrent_first_choices_have_one_winner()
     {
         await using var host = await setup.StartAsync();
         using var client = Client(host);
         var placement = await PlacementAsync(client);
-        var destination = await DestinationAsync(client, placement, "traces");
+        var first = await DestinationAsync(client, placement, "first");
+        var second = await DestinationAsync(client, placement, "second");
         var service = await RegisterServiceAsync(host, placement.GroupId);
+        var none = await VersionsAsync(client, service, placement.GroupId);
 
-        var responses = await Task.WhenAll(
-            Enumerable.Range(0, 4)
-                .Select(index => client.PutAsJsonAsync(
-                    Bindings,
-                    Binding(service, 0, index % 2 == 0 ? To(destination) : OptedOut))));
+        await AssertOneWinnerAsync(index => ChangeAsync(
+            client,
+            HttpMethod.Put,
+            Bindings,
+            Binding(service, index % 2 == 0 ? To(first) : OptedOut),
+            none.Service));
+        await AssertOneWinnerAsync(index => ChangeAsync(
+            client,
+            HttpMethod.Put,
+            $"{Defaults}/{placement.GroupId}",
+            new { delivery = Input(index % 2 == 0 ? first : second) },
+            none.Group));
+        Assert.Equal(2, (await EffectiveEventsAsync()).Count);
 
-        Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
-        Assert.Equal(3, responses.Count(response => response.StatusCode == HttpStatusCode.Conflict));
-        Assert.Single(await EffectiveEventsAsync());
-        foreach (var response in responses)
-            response.Dispose();
+        static async Task AssertOneWinnerAsync(Func<int, Task<HttpResponseMessage>> choose)
+        {
+            var responses = await Task.WhenAll(Enumerable.Range(0, 4).Select(choose));
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
+            Assert.Equal(3, responses.Count(response => response.StatusCode == HttpStatusCode.PreconditionFailed));
+            foreach (var response in responses)
+                response.Dispose();
+        }
     }
 
     [Fact]
@@ -167,10 +314,10 @@ public sealed class TelemetryBindingApiTests(
         var service = await RegisterServiceAsync(host, placement.GroupId);
         var before = await setup.Destinations.Find(_ => true).SingleAsync();
 
-        await AssertInjectedFailureAsync(() => client.PutAsJsonAsync(Bindings, Binding(service, 0, To(destination))));
+        await AssertInjectedFailureAsync(() => client.PutAsJsonAsync(Bindings, Binding(service, To(destination))));
         await AssertInjectedFailureAsync(() => client.PutAsJsonAsync(
             $"{Defaults}/{placement.GroupId}",
-            new { expectedRevision = 0, delivery = Input(destination) }));
+            new { delivery = Input(destination) }));
 
         Assert.Equal("NotConfigured", await EffectiveKindAsync(client, service));
         Assert.Equal(before, await setup.Destinations.Find(_ => true).SingleAsync());
@@ -187,12 +334,12 @@ public sealed class TelemetryBindingApiTests(
         var destination = await DestinationAsync(client, placement, "traces");
         var service = await RegisterServiceAsync(host, placement.GroupId);
 
-        await SetAsync(client, service, 0, To(destination));
+        await SetAsync(client, service, To(destination));
         await AssertInUseAsync();
-        await SetAsync(client, service, 1, OptedOut);
-        await SetDefaultAsync(client, placement.GroupId, destination, 0);
+        await SetAsync(client, service, OptedOut);
+        await SetDefaultAsync(client, placement.GroupId, destination);
         await AssertInUseAsync();
-        using var removed = await client.DeleteAsync($"{Defaults}/{placement.GroupId}?expectedRevision=1");
+        using var removed = await client.DeleteAsync($"{Defaults}/{placement.GroupId}");
         removed.EnsureSuccessStatusCode();
         using var deleted = await client.DeleteAsync($"{Route}/{destination}?expectedRevision=1");
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
@@ -215,7 +362,7 @@ public sealed class TelemetryBindingApiTests(
         {
             var destination = await DestinationAsync(client, placement, $"traces-{attempt}");
             var service = await RegisterServiceAsync(host, placement.GroupId);
-            var binding = client.PutAsJsonAsync(Bindings, Binding(service, 0, To(destination)));
+            var binding = client.PutAsJsonAsync(Bindings, Binding(service, To(destination)));
             var deletion = client.DeleteAsync($"{Route}/{destination}?expectedRevision=1");
             using var bound = await binding;
             using var deleted = await deletion;
@@ -238,9 +385,9 @@ public sealed class TelemetryBindingApiTests(
         var destination = await DestinationAsync(client, placement, "traces");
         var service = await RegisterServiceAsync(host, placement.GroupId);
         var kept = await RegisterServiceAsync(host, placement.GroupId);
-        await SetAsync(client, service, 0, To(destination));
-        await SetAsync(client, kept, 0, OptedOut);
-        await SetDefaultAsync(client, placement.GroupId, destination, 0);
+        await SetAsync(client, service, To(destination));
+        await SetAsync(client, kept, OptedOut);
+        await SetDefaultAsync(client, placement.GroupId, destination);
 
         await using var scope = host.Services.CreateAsyncScope();
         var resources
@@ -367,25 +514,24 @@ public sealed class TelemetryBindingApiTests(
 
         using var unsupported = await client.PutAsJsonAsync(
             Bindings,
-            Binding(unbindable, 0, To(destination), TestTelemetryService.Unbindable));
+            Binding(unbindable, To(destination), TestTelemetryService.Unbindable));
         await AssertProblemAsync(unsupported, HttpStatusCode.UnprocessableEntity, "telemetry.resource-unsupported");
         using var unknownType = await client.PutAsJsonAsync(
             Bindings,
-            Binding(service, 0, To(destination), "pole/unknown"));
+            Binding(service, To(destination), "pole/unknown"));
         Assert.Equal(HttpStatusCode.BadRequest, unknownType.StatusCode);
         using var unknownResource = await client.PutAsJsonAsync(
             Bindings,
-            Binding(ObjectId.GenerateNewId().ToString(), 0, OptedOut));
+            Binding(ObjectId.GenerateNewId().ToString(), OptedOut));
         await AssertProblemAsync(unknownResource, HttpStatusCode.NotFound, "test-telemetry-service.not-found");
         using var unknownDestination = await client.PutAsJsonAsync(
             Bindings,
-            Binding(service, 0, To(ObjectId.GenerateNewId().ToString())));
+            Binding(service, To(ObjectId.GenerateNewId().ToString())));
         await AssertProblemAsync(unknownDestination, HttpStatusCode.NotFound, "telemetry.destination-not-found");
         using var noSignals = await client.PutAsJsonAsync(
             Bindings,
             Binding(
                 service,
-                0,
                 new
                 {
                     kind = "Destination",
@@ -403,12 +549,12 @@ public sealed class TelemetryBindingApiTests(
         var otherTenant = ObjectId.GenerateNewId().ToString();
         await host.SeedTenantAsync(otherTenant);
         using var other = Client(host, otherTenant);
-        using var foreign = await other.PutAsJsonAsync(Bindings, Binding(service, 0, OptedOut));
+        using var foreign = await other.PutAsJsonAsync(Bindings, Binding(service, OptedOut));
         await AssertProblemAsync(foreign, HttpStatusCode.NotFound, "test-telemetry-service.not-found");
         var foreignGroup = await PlacementAsync(other);
         using var foreignDestination = await other.PutAsJsonAsync(
             $"{Defaults}/{foreignGroup.GroupId}",
-            new { expectedRevision = 0, delivery = Input(destination) });
+            new { delivery = Input(destination) });
         await AssertProblemAsync(foreignDestination, HttpStatusCode.NotFound, "telemetry.destination-not-found");
 
         using var unknownGroup = await client.GetAsync($"{Defaults}/{ObjectId.GenerateNewId()}");
@@ -435,16 +581,16 @@ public sealed class TelemetryBindingApiTests(
         var binds = await RegisterServiceAsync(host, placement.GroupId);
         var optsOut = await RegisterServiceAsync(host, placement.GroupId);
         await RegisterServiceAsync(host, placement.GroupId, TestTelemetryService.Unbindable);
-        await SetDefaultAsync(client, placement.GroupId, byDefault, 0);
-        await SetAsync(client, binds, 0, To(bound));
-        await SetAsync(client, optsOut, 0, OptedOut);
+        await SetDefaultAsync(client, placement.GroupId, byDefault);
+        await SetAsync(client, binds, To(bound));
+        await SetAsync(client, optsOut, OptedOut);
 
         var otherTenant = ObjectId.GenerateNewId().ToString();
         await host.SeedTenantAsync(otherTenant);
         using var other = Client(host, otherTenant);
         var otherPlacement = await PlacementAsync(other);
         var foreign = await DestinationAsync(other, otherPlacement, "foreign");
-        await SetDefaultAsync(other, otherPlacement.GroupId, foreign, 0);
+        await SetDefaultAsync(other, otherPlacement.GroupId, foreign);
 
         var routes = await RoutesAsync();
 
@@ -480,6 +626,34 @@ public sealed class TelemetryBindingApiTests(
         }
     }
 
+    private static async Task<(string Service, string Group)> VersionsAsync(
+        HttpClient client,
+        string service,
+        string groupId) => (await ETagAsync(client, Query(service)), await ETagAsync(client, $"{Defaults}/{groupId}"));
+
+    private static async Task AssertOldVersionsRefusedAsync(
+        HttpClient client,
+        string service,
+        string groupId,
+        (string Service, string Group) old,
+        object groupDelivery)
+    {
+        const string binding = "telemetry.binding-revision-changed";
+        const string groupDefault = "telemetry.group-default-revision-changed";
+        foreach (var (method, route, body, version, code) in new (HttpMethod, string, object?, string, string)[]
+                 {
+                     (HttpMethod.Put, Bindings, Binding(service, OptedOut), old.Service, binding),
+                     (HttpMethod.Delete, Query(service), null, old.Service, binding),
+                     (HttpMethod.Put, $"{Defaults}/{groupId}", new { delivery = groupDelivery }, old.Group,
+                         groupDefault),
+                     (HttpMethod.Delete, $"{Defaults}/{groupId}", null, old.Group, groupDefault),
+                 })
+        {
+            using var response = await ChangeAsync(client, method, route, body, version);
+            await AssertProblemAsync(response, HttpStatusCode.PreconditionFailed, code);
+        }
+    }
+
     private static object Input(string destinationId) => new
     {
         destinationId,
@@ -495,10 +669,8 @@ public sealed class TelemetryBindingApiTests(
 
     private static object Binding(
         string resourceId,
-        long expectedRevision,
         object delivery,
-        string resourceType = TestTelemetryService.Bindable) =>
-        new { resourceType, resourceId, expectedRevision, delivery };
+        string resourceType = TestTelemetryService.Bindable) => new { resourceType, resourceId, delivery };
 
     private static string Query(string resourceId) =>
         $"{Bindings}?resourceType={Uri.EscapeDataString(TestTelemetryService.Bindable)}&resourceId={resourceId}";
@@ -518,10 +690,14 @@ public sealed class TelemetryBindingApiTests(
     private static async Task<JsonElement> SetAsync(
         HttpClient client,
         string resourceId,
-        long expectedRevision,
         object delivery)
     {
-        using var response = await client.PutAsJsonAsync(Bindings, Binding(resourceId, expectedRevision, delivery));
+        using var response = await ChangeAsync(
+            client,
+            HttpMethod.Put,
+            Bindings,
+            Binding(resourceId, delivery),
+            await ETagAsync(client, Query(resourceId)));
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body}");
         return JsonDocument.Parse(body).RootElement;
@@ -530,15 +706,18 @@ public sealed class TelemetryBindingApiTests(
     private static async Task SetDefaultAsync(
         HttpClient client,
         string groupId,
-        string destinationId,
-        long expectedRevision)
+        string destinationId)
     {
-        using var response = await client.PutAsJsonAsync(
-            $"{Defaults}/{groupId}",
-            new { expectedRevision, delivery = Input(destinationId) });
+        var route = $"{Defaults}/{groupId}";
+        using var response = await ChangeAsync(
+            client,
+            HttpMethod.Put,
+            route,
+            new { delivery = Input(destinationId) },
+            await ETagAsync(client, route));
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body}");
-        using var stored = await client.GetAsync($"{Defaults}/{groupId}");
+        using var stored = await client.GetAsync(route);
         Assert.Contains(destinationId, await stored.Content.ReadAsStringAsync());
     }
 

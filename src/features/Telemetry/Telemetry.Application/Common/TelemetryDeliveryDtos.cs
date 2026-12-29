@@ -55,6 +55,7 @@ public sealed record OptedOutDeliveryDto : TelemetryDeliveryDto;
 
 /// <summary><see cref="GitOps" /> is set when a GitOps source manages the binding.</summary>
 public sealed record TelemetryBindingDto(
+    string Id,
     TelemetryDeliveryDto Delivery,
     long Revision,
     DateTime CreatedAtUtc,
@@ -106,6 +107,7 @@ public sealed record ResourceTelemetryDto(
 );
 
 public sealed record TelemetryGroupDefaultDto(
+    string Id,
     string ResourceGroupId,
     TelemetryDestinationReferenceDto Destination,
     TelemetrySignalsDto Signals,

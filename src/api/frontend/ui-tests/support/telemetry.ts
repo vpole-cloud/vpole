@@ -154,6 +154,7 @@ export const telemetryBinding = (
   delivery: TelemetryBinding['delivery'],
   changes: Partial<TelemetryBinding> = {},
 ): TelemetryBinding => ({
+  id: 'choice-1',
   delivery,
   revision: 1,
   createdAtUtc: created,
@@ -166,6 +167,7 @@ export const groupDefault = (
   destination: TelemetryReference,
   changes: Partial<TelemetryGroupDefault> = {},
 ): TelemetryGroupDefault => ({
+  id: `default-of-${resourceGroupId}`,
   resourceGroupId,
   destination,
   signals: { logs: true, metrics: true, traces: true },

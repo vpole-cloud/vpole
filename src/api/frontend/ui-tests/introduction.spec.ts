@@ -247,6 +247,11 @@ for (const theme of ['light', 'dark'] as const)
       for (const [index, [title, element]] of steps.entries()) {
         await expect(introduction(page).getByRole('heading', { name: title })).toBeVisible()
         await expectFramed(page, element(page))
+        // Here the entries do not all fit at first, but the menu can show the last one.
+        if (title === 'Menu' && size === desktop)
+          await expect(
+            element(page).getByRole('link', { includeHidden: true }).last(),
+          ).toBeInViewport({ ratio: 1 })
         // The menu stays in its place while its entries fit. Otherwise it scrolls only until the last one is in sight.
         if (size.height > 500) {
           const scrolled = await page
