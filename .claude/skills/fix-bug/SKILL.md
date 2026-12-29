@@ -33,7 +33,7 @@ Report the reproduction, root cause, change, regression evidence, other checks, 
 
 Describe the pull request with the [PR handoff template](../pole-deliver-issues/references/templates.md#pr-handoff).
 
-Commit, push the task branch and open its pull request as [`AGENTS.md`](../../../AGENTS.md#git-and-delivery) allows; ask before the actions it reserves for the user. In an epic, the epic session merges: tell it when the bot has approved the head and CI is green.
+Commit, push the task branch and open its pull request as [`AGENTS.md`](../../../AGENTS.md#git-and-delivery) allows; ask before the actions it reserves for the user. In an epic, the epic session merges: tell it when the bot has approved the head and CI is green, and whether the change needs a [lab run](../../../docs/agent-delivery.md#local-and-ci-gate-profiles) and which one covers this head.
 
 ## Delivery Gate
 

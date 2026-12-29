@@ -172,7 +172,10 @@ tests stay in PR CI. When a change edits those tests, run the affected classes w
 skill before opening the pull request; that they compile proves nothing about them. PR CI does not run Kubernetes
 tests and data-plane scenarios. When a change edits those, they need a successful run on the lab, local or in a full
 CI run, before the merge. Broad and infrastructure changes need a green full CI run before the merge. It replaces a
-local `--profile full`, which stays available but is not required.
+local `--profile full`, which stays available but is not required. In both cases the run must cover the head commit
+that merges. After a later commit or a rebase it runs again, except when only documentation or proven formatting
+changed on the same base. Nothing checks this automatically: `Required verification` is green without the lab, so
+the pull request names the run and its commit, and whoever merges compares them.
 `--profile pr` runs the complete PR profile locally, for example to reproduce
 a CI failure. `--profile full` explicitly forces every lane, including Kubernetes and
 Aspire E2E on the lab, after `bash infrastructure/kubernetes-lab/lab.sh up`. CI uses the same selection for
@@ -347,7 +350,8 @@ itself stay open for the author to read and resolve. `mark-ready` also warns whe
 the warning when it asks for or reports the merge. Every PR gets this review, because `master`
 requires an approval. Documentation, skills, agent guidance and mechanical-only changes get a
 lightweight review of intent, commands, links and authority wording. Keep watching CI and
-fix its failures; merge requires the green `Required verification` check and the approval of the user or, for a
+fix its failures; merge requires the green `Required verification` check, the
+[lab run of that head](#local-and-ci-gate-profiles) when the change needs one, and the approval of the user or, for a
 child of an approved epic, of its [coordinating session](feature-workflow.md#delegated-decisions).
 
 An approval covers only the commit it names. Any commit pushed after it, including a CI fix, needs a
