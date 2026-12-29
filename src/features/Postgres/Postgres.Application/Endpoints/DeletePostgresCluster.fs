@@ -7,7 +7,6 @@ open System
 open System.Runtime.CompilerServices
 open System.Threading.Tasks
 open FluentValidation
-open MassTransit
 open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Http
 open Microsoft.AspNetCore.Mvc
@@ -22,7 +21,6 @@ open Pole.Features.Postgres.Application.Lifecycle
 open Pole.Features.Postgres.Application.Clusters
 open Pole.Features.Quotas.Contracts
 open Pole.Features.ResourceDeployments.Contracts
-open Pole.Features.ResourceDeployments.Events
 open Pole.Mediator
 open Pole.Validation
 
