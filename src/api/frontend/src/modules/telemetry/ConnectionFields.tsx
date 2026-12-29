@@ -175,7 +175,8 @@ export function HeaderFields({
   error?: string
   /** The row that just got a new secret; it takes the focus back from the dialog. */
   created: { index: number } | null
-  onNewSecret: () => void
+  /** Missing while the name of the group is not known. */
+  onNewSecret?: () => void
 }) {
   const list = useRef<HTMLDivElement>(null)
   const errorId = useId()
@@ -239,9 +240,11 @@ export function HeaderFields({
         >
           Add header
         </Button>
-        <Button disabled={rows.length >= maximumHeaders} onClick={onNewSecret}>
-          New secret
-        </Button>
+        {onNewSecret && (
+          <Button disabled={rows.length >= maximumHeaders} onClick={onNewSecret}>
+            New secret
+          </Button>
+        )}
       </div>
     </div>
   )

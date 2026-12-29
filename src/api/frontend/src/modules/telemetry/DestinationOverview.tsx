@@ -86,7 +86,7 @@ export function DestinationOverview({
             {edit}
           </div>
           <dl className="web-service-facts">
-            <CopyFact name="Endpoint" value={settings.endpoint} />
+            <CopyFact wide name="Endpoint" value={settings.endpoint} />
             <div>
               <dt>Protocol</dt>
               <dd>{protocolNames[settings.protocol]}</dd>

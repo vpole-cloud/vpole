@@ -80,7 +80,11 @@ function InUse({ destination, groupName, onClose }: Props) {
       {visible ? (
         <>
           <p>Choose another destination for these first, or turn telemetry off there:</p>
-          {read.failure && <Notice tone="error">{read.failure}</Notice>}
+          {read.failure && (
+            <Notice tone="error">
+              {read.failure} <Button onClick={() => void read.refresh()}>Try again</Button>
+            </Notice>
+          )}
           {users ? (
             <DestinationUserList users={users.items} groupName={groupName} />
           ) : (

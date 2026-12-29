@@ -189,6 +189,7 @@ function Destination({
         <div hidden={section !== 'configuration'}>
           <DestinationConfiguration
             destination={destination}
+            shown={section === 'configuration'}
             secrets={secrets}
             mayWrite={mayWrite}
             mayUseSecrets={mayUseSecrets}

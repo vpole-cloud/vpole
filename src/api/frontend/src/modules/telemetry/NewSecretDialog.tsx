@@ -153,6 +153,11 @@ export function NewSecretDialog({
             {scopes.failure} <Button onClick={() => void scopes.refresh()}>Try again</Button>
           </Notice>
         )}
+        {scopes.resource && !scope && (
+          <Notice tone="error">
+            The isolation scope of the destination was not found, so it cannot get a new secret.
+          </Notice>
+        )}
         {problem && <Notice tone="error">{problem}</Notice>}
         {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
         <div className="ui-dialog__actions">
@@ -160,7 +165,11 @@ export function NewSecretDialog({
             Cancel
           </Button>
           <Button variant="primary" type="submit" disabled={mutation.busy || !scope}>
-            {mutation.busy ? 'Creating…' : 'Create secret'}
+            {mutation.busy
+              ? 'Creating…'
+              : !scopes.resource && !scopes.failure
+                ? 'Loading…'
+                : 'Create secret'}
           </Button>
         </div>
       </form>
