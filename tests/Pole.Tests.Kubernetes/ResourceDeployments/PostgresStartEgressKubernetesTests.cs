@@ -36,7 +36,7 @@ namespace Pole.Tests.Kubernetes.ResourceDeployments;
 /// </summary>
 /// <remarks>
 ///     The number of starts with an open address is recorded and not asserted. The test fails when its controls do not
-///     show what they must, because then its numbers prove nothing.
+///     show what they must, because then its numbers prove nothing. Times stay in the pods: CI publishes only counts.
 /// </remarks>
 [Trait("Layer", "Kubernetes")]
 [Trait("Concern", "Feature")]
@@ -74,11 +74,11 @@ public sealed class PostgresStartEgressKubernetesTests(
     /// </summary>
     private const string Probe = """
                                  trap 'exit 0' TERM
-                                 echo "start"
                                  end=$(($(date +%s) + SECONDS_TO_TRY))
                                  round=0
                                  while [ "$(date +%s)" -lt "$end" ]; do
                                    round=$((round + 1))
+                                   echo "round $round"
                                    index=0
                                    for target in $TARGETS; do
                                      (nc -z -w 1 "${target%:*}" "${target##*:}" 2>/dev/null && echo "open $index $round") &
@@ -158,7 +158,7 @@ public sealed class PostgresStartEgressKubernetesTests(
         // Without a pod that shows the gap from its first moment, the other numbers prove nothing.
         var first = await ReadProbesAsync(NamespaceName, held.Select(pod => pod.Name), BeforePostgres, ct);
         Record(Start.FirstMoment, first);
-        Assert.Contains(first, probe => probe.ReachedClosedAddress);
+        Assert.Contains(first, probe => probe.Open.Any(item => item.Target >= FirstClosedTarget));
         Assert.All(held, pod => Assert.True(pod.HeldBack));
         return;
 
@@ -527,8 +527,9 @@ public sealed class PostgresStartEgressKubernetesTests(
                 },
                 ct);
             var probe = (await ReadProbesAsync(podNamespace, [PodName(cluster)], BesidePostgres, ct)).Single();
-            var postgres = (await ReadLogAsync(podNamespace, PodName(cluster), PostgresContainer, ct)).First(line =>
-                line.Text.Contains("\"postmaster started\"", StringComparison.Ordinal));
+            var log = await ReadLogAsync(podNamespace, PodName(cluster), PostgresContainer, ct);
+            var starting = log.First(line => line.Text.Contains("\"postmaster start up\"", StringComparison.Ordinal));
+            var started = log.First(line => line.Text.Contains("\"postmaster started\"", StringComparison.Ordinal));
             // A container that started again has another log, and its start is not the start of the pod.
             Assert.All(pod!.Status.ContainerStatuses, status => Assert.Equal(0, status.RestartCount));
             pods.Add(
@@ -536,20 +537,32 @@ public sealed class PostgresStartEgressKubernetesTests(
                     PodName(cluster),
                     probe.Open,
                     probe.Rounds,
-                    postgres.Time,
-                    // Nothing open: the rules were there at the latest when the probe started.
-                    probe.LastClosedAddressOpen ?? probe.Started,
-                    HeldBack(pod, postgres.Time)));
+                    Compare(probe, starting.Time, started.Time),
+                    HeldBack(pod, starting.Time)));
         }
 
         Record(start, pods);
-        var running = pods.Count(pod => pod.PostgresRanWhileOpen);
-        Record(start, Fact.PostgresRanWhileAClosedAddressWasOpen, running);
-        Record(
-            start,
-            Fact.ShortestMillisecondsFromClosedToPostgres,
-            running > 0 ? 0 : (long)pods.Min(pod => pod.PostgresStarted - pod.AddressesClosedAfter).TotalMilliseconds);
+        Record(start, Fact.PostgresRanWhileAClosedAddressWasOpen, pods.Count(pod => pod.Order == Order.Overlap));
+        Record(start, Fact.Undecided, pods.Count(pod => pod.Order == Order.Undecided));
+        Record(start, Fact.PostgresStartedAfterAClosedRound, pods.Count(pod => pod.Order == Order.Clear));
         return pods;
+    }
+
+    /// <summary>
+    ///     PostgreSQL starts between two lines in the log of CloudNativePG. The later one decides about an overlap and the
+    ///     earlier one about a clear start, so an unknown order counts as undecided.
+    /// </summary>
+    private static Order Compare(
+        ProbeResult probe,
+        DateTime postgresStarting,
+        DateTime postgresStarted)
+    {
+        var open = probe.Open.Where(item => item.Target >= FirstClosedTarget).ToList();
+        if (open.Any(item => item.Time >= postgresStarted))
+            return Order.Overlap;
+        // The first round without an open address. The next round begins after all its answers.
+        var closed = open.Select(item => item.Round).DefaultIfEmpty().Max() + 1;
+        return closed < probe.Rounds && probe.RoundStarts[closed] <= postgresStarting ? Order.Clear : Order.Undecided;
     }
 
     /// <summary>Whether an init container of the test ran first and PostgreSQL started after its end.</summary>
@@ -582,7 +595,7 @@ public sealed class PostgresStartEgressKubernetesTests(
                 ct);
             results.Add(
                 new ProbeResult(
-                    lines[0].Time,
+                    [.. lines.Where(line => line.Words[0] == "round").Select(line => line.Time)],
                     [
                         .. lines.Where(line => line.Words[0] == "open")
                             .Select(line => new OpenAddress(line.Time, Number(line.Words[1]), Number(line.Words[2]))),
@@ -679,12 +692,22 @@ public sealed class PostgresStartEgressKubernetesTests(
         LastRoundWithAClosedAddressOpen = 2,
         PostgresRanWhileAClosedAddressWasOpen = 3,
 
-        /// <summary>0 when PostgreSQL ran before that in one of the pods.</summary>
-        ShortestMillisecondsFromClosedToPostgres = 4,
+        /// <summary>The order is unknown. While this is not 0, no overlap in the other pods proves nothing.</summary>
+        Undecided = 4,
         PodsRestartedByAChangedPatch = 5,
+
+        /// <summary>A whole round of the probe found every address closed before PostgreSQL started.</summary>
+        PostgresStartedAfterAClosedRound = 6,
 
         /// <summary>The index of the address is added.</summary>
         PodsThatReachedTarget = 10,
+    }
+
+    private enum Order
+    {
+        Overlap,
+        Undecided,
+        Clear,
     }
 
     private interface IProbed
@@ -700,29 +723,18 @@ public sealed class PostgresStartEgressKubernetesTests(
     );
 
     private sealed record ProbeResult(
-        DateTime Started,
+        ImmutableList<DateTime> RoundStarts,
         ImmutableList<OpenAddress> Open,
         int Rounds
-    ) : IProbed
-    {
-        public bool ReachedClosedAddress => LastClosedAddressOpen is not null;
-
-        public DateTime? LastClosedAddressOpen =>
-            Open.Where(item => item.Target >= FirstClosedTarget).Select(item => (DateTime?)item.Time).Max();
-    }
+    ) : IProbed;
 
     private sealed record StartedPod(
         string Name,
         ImmutableList<OpenAddress> Open,
         int Rounds,
-        DateTime PostgresStarted,
-        DateTime AddressesClosedAfter,
+        Order Order,
         bool HeldBack
-    ) : IProbed
-    {
-        public bool PostgresRanWhileOpen =>
-            Open.Any(item => item.Target >= FirstClosedTarget && item.Time >= PostgresStarted);
-    }
+    ) : IProbed;
 
     private sealed class OutsideNamespace(
         KubernetesClusterFixture outsideFixture
