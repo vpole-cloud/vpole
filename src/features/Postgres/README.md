@@ -45,11 +45,11 @@ API contract.
 `Postgres.Application/Commands` holds the mutations that GitOps and users share. Each command names a cluster by tenant
 and name, checks it, and writes the cluster, its placement, quota usage, audit record and events in one transaction.
 
-| Command | What it does |
-| --- | --- |
-| `PreparePostgres` | Creates a prepared cluster and its placement. Nothing runs, but other resources may refer to it. |
+| Command             | What it does                                                                                        |
+| ------------------- | --------------------------------------------------------------------------------------------------- |
+| `PreparePostgres`   | Creates a prepared cluster and its placement. Nothing runs, but other resources may refer to it.    |
 | `ConfigurePostgres` | Changes the instances, storage, replication mode or compute profile, and starts a prepared cluster. |
-| `DeletePostgres` | Accepts the deletion of a cluster and its data. |
+| `DeletePostgres`    | Accepts the deletion of a cluster and its data.                                                     |
 
 GitOps is the only sender today; the REST endpoints still have writes of their own until
 [#346](https://github.com/vpole-cloud/vpole/issues/346) ends. The rules that are easy to break:
