@@ -13,7 +13,6 @@ using Pole.Features.Quotas.Primitives;
 using Pole.Features.WebServices.Application.Commands;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Configuration;
-using Pole.Features.WebServices.Application.Declarations;
 using Pole.Features.WebServices.Domain;
 using Pole.Mediator;
 using Pole.Tests.Integration.Infrastructure;
@@ -156,9 +155,7 @@ public sealed class WebServiceCreationTests(
         var usage = await UsageAsync();
 
         Assert.IsType<WebServiceNameAlreadyExists>(Refused(await SendAsync(Creation(Declared))));
-        await AssertBlockedAsync(
-            await Apply(WithoutSecret(Declaration())),
-            nameof(WebServiceDeclarationError.PreparedPlacementIdentityUnavailable));
+        await AssertBlockedAsync(await Apply(WithoutSecret(Declaration())), nameof(DeclarationAdoptionRequired));
 
         Assert.Equal(before, await CountsAsync());
         Assert.Equal(usage, await UsageAsync());
