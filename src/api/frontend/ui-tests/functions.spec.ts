@@ -15,7 +15,7 @@ import {
 } from './support/functions'
 import { desktop, expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
 import { operation, placement, resourceGroup } from './support/resources'
-import { ada, alpha, groupMemberOf, memberOf } from './support/world'
+import { ada, alpha, groupMemberOf, memberOf, page as emptyPage } from './support/world'
 
 const group = resourceGroup('group-apps', { name: 'Applications' })
 const id = 'fn-shop-jobs'
@@ -126,6 +126,38 @@ test('handlers show the address of a public route as text, and the zone of a sch
   await expect(handlers).toContainText('your time')
   await expect(handlers.getByRole('listitem').filter({ hasText: 'nightly-report' })).toContainText(
     '1 run3 failed attempts',
+  )
+})
+
+test.describe('in a zone whose day differs from the UTC day', () => {
+  test.use({ timezoneId: 'Europe/Kyiv' })
+  test('the next time of a timer is in the zone of the reader, and moves on when it passes', async ({
+    page,
+    api,
+  }) => {
+    memberOf(api, alpha)
+    const release = functionRelease(id, 1, [timerHandler('weekly', '30 23 * * 0')])
+    const { address } = shopJobs(api, [release])
+    // A Sunday in UTC, and already Monday in Kyiv.
+    await page.clock.setFixedTime('2026-12-27T23:00:00Z')
+    await page.goto(address)
+    const handler = page.getByRole('region', { name: 'Handlers' }).getByRole('listitem')
+    await expect(handler).toContainText('Every Sunday at 23:30 UTC. Next: Mon, Dec 28, 01:30')
+    await expect(handler).toContainText('your time')
+    await page.clock.setFixedTime('2026-12-27T23:30:01Z')
+    // The page reads the clock every ten seconds.
+    await expect(handler).toContainText('Next: Mon, Jan 4, 01:30', { timeout: 15_000 })
+  })
+})
+
+test('an empty list says how a function is made', async ({ page, api }) => {
+  memberOf(api, alpha)
+  shopJobs(api)
+  api.on('GET', '/api/v1/function-apps', (request) => ({ body: emptyPage(request) }))
+  await page.goto('/functions')
+  await expect(page.getByRole('main')).toContainText('No functions yet')
+  await expect(page.getByRole('main')).toContainText(
+    'Functions are created through the API or from a Git repository.',
   )
 })
 

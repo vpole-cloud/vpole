@@ -19,6 +19,12 @@ import { functionsTitle, functionType } from './pages'
 import type { FunctionApp } from './types'
 import './functions.css'
 
+// The console cannot create a function yet, so an empty list says how one is made.
+const emptyList = {
+  ...functionList,
+  purpose: `${functionList.purpose} Functions are created through the API or from a Git repository.`,
+}
+
 /** One page of functions. The search and the page live in the address. */
 export function FunctionsListPage() {
   const { api, tenant, navigation } = useAppServices()
@@ -96,7 +102,7 @@ export function FunctionsListPage() {
         />
       )}
       <ResourceList
-        kind={functionList}
+        kind={emptyList}
         state={state}
         read={query}
         items={items}

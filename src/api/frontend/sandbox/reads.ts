@@ -642,10 +642,18 @@ export const tenantReads = (
   })
   byId(api, `${v1}/secrets`, known.secrets)
   const [database, , unsupplied, managed] = known.secrets
+  const [shopJobs] = known.functions
   // Each delivery follows the selected state of the deployments.
   const usedBy = (id: string) =>
     id === database.id
-      ? [secretUsage(checkout, 'ORDERS_PASSWORD')]
+      ? [
+          secretUsage(checkout, 'ORDERS_PASSWORD'),
+          secretUsage(shopJobs, 'ORDERS_PASSWORD', {
+            id: 'binding-shop-jobs',
+            name: 'shop-jobs-database',
+            consumerType: 'pole/function-app',
+          }),
+        ]
       : id === unsupplied.id
         ? [secretUsage(checkout)]
         : id === managed.id
@@ -660,7 +668,8 @@ export const tenantReads = (
   const projectionsOf = (secret: (typeof known.secrets)[number]) =>
     usedBy(secret.id).map(({ binding }) =>
       secretProjection(
-        binding.consumerId === checkout.id ? checkout.placement : known.postgres[0].placement,
+        [checkout, shopJobs].find(({ id }) => id === binding.consumerId)?.placement ??
+          known.postgres[0].placement,
         {
           bindingId: binding.id,
           ...(secret.currentVersion

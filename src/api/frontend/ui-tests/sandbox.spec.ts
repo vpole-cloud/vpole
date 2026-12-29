@@ -198,6 +198,22 @@ test('one resource of every registered type opens with all its sections', async 
   }
 })
 
+test('a function opens from every page that names it', async ({ page }) => {
+  for (const [address, name] of [
+    ['/resource-groups/group-apps', 'shop-jobs'],
+    ['/resource-groups/group-apps/resources', 'shop-jobs'],
+    ['/activity', 'shop-jobs'],
+    ['/secrets/secret-db/used-by', 'shop-jobs'],
+    ['/gitops/source-platform/resources', 'invoice-mail'],
+  ]) {
+    await page.goto(address)
+    await expectLoaded(page, address)
+    await page.getByRole('main').getByRole('link', { name }).first().click()
+    await expect(page, address).toHaveURL(`/functions/fn-${name}`)
+    await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
+  }
+})
+
 test('a run, a plan and every task of a GitOps source open', async ({ page }) => {
   test.setTimeout(90_000)
   await page.goto('/gitops')
