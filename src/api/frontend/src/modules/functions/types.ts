@@ -20,6 +20,8 @@ export interface FunctionApp {
   resourceGroupId: string
   /** The part of the address that all routes of this function share. */
   functionRoute: string
+  /** The version of the function: the number of its newest release, or 0 without one. */
+  revision: number
   activeRevisionId: string | null
   pendingRevisionId: string | null
   status: FunctionAppStatus

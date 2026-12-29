@@ -119,6 +119,7 @@ export const functionApp = (
     activeRevisionId: active?.id ?? null,
     pendingRevisionId: pending?.id ?? null,
     nextRevisionNumber: (releases[0]?.revisionNumber ?? 0) + 1,
+    revision: releases[0]?.revisionNumber ?? 0,
     desiredState: releases.length ? 'Enabled' : 'Prepared',
     status:
       changes.status ??

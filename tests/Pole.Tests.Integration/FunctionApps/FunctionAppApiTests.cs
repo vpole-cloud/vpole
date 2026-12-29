@@ -117,6 +117,18 @@ public sealed class FunctionAppApiTests(
     }
 
     [Fact]
+    public async Task Version_of_an_app_without_a_revision_is_zero()
+    {
+        var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
+        var app = await Fixture.Database.InsertPreparedFunctionAppAsync(Data.TenantId, group.Id, "prepared");
+
+        using var response = await Client.GetAsync($"/api/v1/function-apps/{app.Id}");
+
+        Assert.Equal($"\"{app.Id}.0\"", response.Headers.ETag!.ToString());
+        Assert.Equal(0, (await response.Content.ReadFromJsonAsync<FunctionAppDetailsDto>())!.FunctionApp.Revision);
+    }
+
+    [Fact]
     public async Task Create_rejects_overlapping_http_routes()
     {
         var groupResponse = await Client.PostAsJsonAsync(

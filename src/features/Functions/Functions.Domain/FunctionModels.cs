@@ -32,8 +32,9 @@ public sealed record FunctionApp(
 ) : IResourceGroupOwned
 {
     /// <summary>
-    ///     The number of the newest accepted revision, or 0 before the first one. It is the version of the app: every change
-    ///     by a user or Git adds a revision, while the progress of a revision, scaling and Git plans do not move it.
+    ///     The number of the newest accepted revision, or 0 before the first one. It is the version of the app: every
+    ///     accepted configuration of a user or Git adds a revision, while the progress of a revision, scaling, Git plans and
+    ///     a deletion do not move it.
     /// </summary>
     [BsonIgnore]
     public int Revision => NextRevisionNumber - 1;
