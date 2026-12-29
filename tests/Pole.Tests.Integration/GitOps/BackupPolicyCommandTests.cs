@@ -185,6 +185,23 @@ public sealed class BackupPolicyCommandTests(
             await HistoryAsync(stopping.Id));
     }
 
+    [Fact]
+    public async Task Git_cannot_remove_a_destination_while_an_archive_uses_it()
+    {
+        await PrepareAsync();
+        await ApplyAsync(StorageManifest(), PolicyManifest());
+        await ApplyAsync(StorageManifest(), StorageManifest("second"), PolicyManifest("second"));
+
+        // No policy uses the first destination now, but the copies made before the move are there.
+        var run = await RunRemovalAsync([.. PostgresSnapshot(), StorageManifest("second"), PolicyManifest("second")]);
+
+        Assert.True(
+            run.Diagnostics.Any(item => item.Code == "destination-in-use"),
+            $"{run.State}: {string.Join(", ", run.Diagnostics.Select(item => item.Code))}");
+        var kept = await DestinationAsync(Declared);
+        Assert.Equal(1, await Archives.CountDocumentsAsync(item => item.DestinationId == kept.Id));
+    }
+
     /// <summary>The texts belong to the console; the plan has only codes, which cannot name a hidden resource.</summary>
     [Fact]
     public async Task A_plan_warns_about_a_move_and_about_a_removal_and_not_about_other_changes()

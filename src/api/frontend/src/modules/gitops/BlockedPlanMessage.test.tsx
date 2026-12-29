@@ -251,10 +251,11 @@ describe('the reason', () => {
   })
 
   it('asks for two commits instead of another plan when an adopted policy gets a new destination', () => {
-    for (const context of ['preview', 'run', 'closed-run'] as const)
+    for (const context of ['preview', 'run'] as const)
       expect(blockedPlanNextStep('destination-not-created', context)).toBe(
         'First commit only the destination and apply it. Then adopt the policy with a second commit.',
       )
+    expect(blockedPlanNextStep('destination-not-created', 'closed-run')).not.toContain('commit')
   })
 
   it('has no next step when there is nothing to solve', () => {

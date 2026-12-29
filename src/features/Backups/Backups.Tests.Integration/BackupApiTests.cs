@@ -457,38 +457,27 @@ public sealed class BackupApiTests(
             await mongo.Database.GetCollection<BackupDestination>("BackupDestinations").CountDocumentsAsync(_ => true));
     }
 
-    /// <summary>Validation answers before the lookup of the resource, so the routes need no stored one.</summary>
+    /// <summary>Validation answers before the lookup of the resource, so the route needs no stored one.</summary>
     [Fact]
-    public async Task Every_write_refuses_a_name_of_31_characters()
+    public async Task A_new_policy_refuses_a_name_of_31_characters()
     {
         await using var host = await setup.StartAsync();
         using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
-        var input = await BackupTestSetup.StorageAsync(client);
         var id = ObjectId.GenerateNewId().ToString();
-        var name = new string('a', 31);
         var policy = new BackupPolicyInput(
-            name,
+            new string('a', 31),
             host.Services.GetRequiredService<TestBackupProvider>().ResourceType,
             id,
             id,
             "0 2 * * *",
             false,
             30);
-        var destinationUpdate = JsonSerializer.SerializeToNode(input with { Name = name }, JsonSerializerOptions.Web)!;
-        destinationUpdate["expectedRevision"] = 1;
-        var policyUpdate = JsonSerializer.SerializeToNode(policy, JsonSerializerOptions.Web)!;
-        policyUpdate["expectedRevision"] = 1;
 
-        using var updatedDestination = await client.PutAsJsonAsync(Route + "/destinations/" + id, destinationUpdate);
-        using var createdPolicy = await client.PostAsJsonAsync(Route + "/policies", policy);
-        using var updatedPolicy = await client.PutAsJsonAsync(Route + "/policies/" + id, policyUpdate);
+        using var response = await client.PostAsJsonAsync(Route + "/policies", policy);
 
-        foreach (var response in new[] { updatedDestination, createdPolicy, updatedPolicy })
-        {
-            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-            using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            Assert.True(problem.RootElement.GetProperty("errors").TryGetProperty("Body.Name", out _));
-        }
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.True(problem.RootElement.GetProperty("errors").TryGetProperty("Body.Name", out _));
     }
 
     [Fact]
@@ -818,14 +807,14 @@ public sealed class BackupApiTests(
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
         var retiring = await deployment.Find(p => p.Id == retained.Id).SingleAsync();
         Assert.Equal(ResourceDeploymentOperation.Delete, retiring.DesiredOperation);
-        using var pending = await client.DeleteAsync(Route + "/destinations/" + destination.Id + "?expectedRevision=1");
+        using var pending = await client.DeleteDestinationAsync(destination);
         Assert.Equal(HttpStatusCode.Conflict, pending.StatusCode);
         await deployment.UpdateOneAsync(
             p => p.Id == retained.Id,
             Builders<ResourceDeployment>.Update.Set(
                 d => d.State,
                 new DeletedResourceDeploymentState(retiring.DesiredGeneration, DateTime.UtcNow)));
-        using var deleted = await client.DeleteAsync(Route + "/destinations/" + destination.Id + "?expectedRevision=1");
+        using var deleted = await client.DeleteDestinationAsync(destination);
         Assert.True(deleted.StatusCode == HttpStatusCode.NoContent, await deleted.Content.ReadAsStringAsync());
         Assert.False(await deployment.Find(p => p.Id == retained.Id).AnyAsync());
 

@@ -8,7 +8,6 @@ using Pole.Features.Backups.Application.Common;
 using Pole.Features.Backups.Application.Configuration;
 using Pole.Features.Backups.Application.Mongo;
 using Pole.Features.Backups.Domain;
-using Pole.Features.GitOps.Contracts;
 using Pole.Features.Outbox.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Secrets.Contracts;
@@ -20,13 +19,6 @@ public sealed record CreateBackupDestinationCommand(
     string Id,
     BackupDestinationInput Input,
     AuditActor Actor
-);
-
-public sealed record UpdateBackupDestinationCommand(
-    string TenantId,
-    string Id,
-    long ExpectedRevision,
-    BackupDestinationInput Input
 );
 
 /// <summary>A destination to store under an ID that its sender chose.</summary>
@@ -45,10 +37,6 @@ internal sealed record NewBackupDestination(
 internal enum BackupCredentialGrantPolicy { GrantSelectedKeys, DeclaredSeparately }
 
 public sealed record BackupDestinationMissing;
-
-public sealed record BackupDestinationRevisionConflict;
-
-public sealed record BackupDestinationIdentityImmutable;
 
 public sealed record BackupDestinationGitOwned;
 
@@ -80,17 +68,9 @@ public union CreateBackupDestinationWriteOutcome(
     BackupDestinationRegistrationConflict,
     BackupDestinationCredentialGrantDenied);
 
-public union UpdateManualBackupDestinationOutcome(
-    BackupDestination,
-    BackupDestinationMissing,
-    BackupDestinationRevisionConflict,
-    BackupDestinationIdentityImmutable,
-    BackupDestinationGitOwned);
-
 public sealed class BackupDestinationWrites(
     IMongoCollection<BackupDestination> destinations,
     MongoRunTransaction transactions,
-    IGitOpsMutations git,
     AdmitResourceScopeReference admitScope,
     IResourceRegistrar registrar,
     GrantConsumerSecretAccess grant,
@@ -133,35 +113,6 @@ public sealed class BackupDestinationWrites(
                 transaction.Session,
                 token);
             return transaction.Commit(result);
-        },
-        ct);
-
-    public Task<UpdateManualBackupDestinationOutcome> UpdateAsync(
-        UpdateBackupDestinationCommand command,
-        CancellationToken ct) => transactions.InvokeOutcomeAsync<UpdateManualBackupDestinationOutcome>(
-        async (transaction, token) =>
-        {
-            if (!await git.AuthorizeAsync(
-                    new(command.TenantId, BackupDeclarationKinds.Destination, command.Id),
-                    transaction.Session,
-                    token))
-                return transaction.Abort(new UpdateManualBackupDestinationOutcome(new BackupDestinationGitOwned()));
-
-            var current = await destinations.Find(
-                    transaction.Session,
-                    BackupsFilters<BackupDestination>.ById(command.TenantId, command.Id))
-                .SingleOrDefaultAsync(token);
-            UpdateManualBackupDestinationOutcome result = current switch
-            {
-                null => new BackupDestinationMissing(),
-                _ when current.Revision != command.ExpectedRevision => new BackupDestinationRevisionConflict(),
-                _ when current.Storage != command.Input.Storage() ||
-                    current.ResourceGroupId != command.Input.ResourceGroupId ||
-                    current.IsolationScopeId != command.Input.IsolationScopeId ||
-                    current.Name != command.Input.Name => new BackupDestinationIdentityImmutable(),
-                _ => current,
-            };
-            return result is BackupDestination ? transaction.Commit(result) : transaction.Abort(result);
         },
         ct);
 

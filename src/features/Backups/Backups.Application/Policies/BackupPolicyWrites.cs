@@ -10,7 +10,6 @@ using Pole.Features.Backups.Application.Providers;
 using Pole.Features.Backups.Contracts;
 using Pole.Features.Backups.Domain;
 using Pole.Features.Events.Abstractions;
-using Pole.Features.GitOps.Contracts;
 using Pole.Features.Outbox.Contracts;
 using Pole.Scheduling;
 
@@ -23,19 +22,7 @@ public sealed record CreateBackupPolicyCommand(
     AuditActor Actor
 );
 
-public sealed record UpdateBackupPolicyCommand(
-    string TenantId,
-    string Id,
-    long ExpectedRevision,
-    BackupPolicyInput Input,
-    AuditActor Actor
-);
-
 public sealed record BackupPolicyMissing;
-
-public sealed record BackupPolicyRevisionConflict;
-
-public sealed record BackupPolicyIdentityImmutable;
 
 public sealed record BackupPolicyStopping;
 
@@ -106,21 +93,6 @@ internal union ReconfigureBackupPolicyOutcome(
     BackupDestinationPlacementUnavailable,
     BackupRetentionInvalid);
 
-public union UpdateManualBackupPolicyOutcome(
-    BackupPolicy,
-    BackupPolicyMissing,
-    BackupPolicyRevisionConflict,
-    BackupPolicyIdentityImmutable,
-    BackupPolicyStopping,
-    BackupPolicyGitOwned,
-    BackupPolicyDestinationUnavailable,
-    BackupSourceUnavailable,
-    BackupSourceUnsupported,
-    BackupSourcePlacementUnavailable,
-    BackupSourceRevisionChanged,
-    BackupDestinationPlacementUnavailable,
-    BackupRetentionInvalid);
-
 public sealed class BackupPolicyWrites(
     IMongoCollection<BackupPolicy> policies,
     IMongoCollection<BackupDestination> destinations,
@@ -128,7 +100,6 @@ public sealed class BackupPolicyWrites(
     CreateBackupArchive createArchive,
     RetireBackupArchive retireArchive,
     MongoRunTransaction transactions,
-    IGitOpsMutations git,
     StoreOutboxWrites outbox,
     TimeProvider clock,
     BackupAuditTrail audit
@@ -153,47 +124,6 @@ public sealed class BackupPolicyWrites(
                     StoredBackupPolicy created => created.Policy,
                     BackupPolicyNameAlreadyExists error => error,
                     BackupPolicySourceAlreadyBound error => error,
-                    BackupPolicyDestinationUnavailable error => error,
-                    BackupSourceUnavailable error => error,
-                    BackupSourceUnsupported error => error,
-                    BackupSourcePlacementUnavailable error => error,
-                    BackupSourceRevisionChanged error => error,
-                    BackupDestinationPlacementUnavailable error => error,
-                    BackupRetentionInvalid error => error,
-                };
-                await RecordAsync(stored.Value as StoredBackupPolicy, command.Actor, transaction.Session, token);
-                return result is BackupPolicy ? transaction.Commit(result) : transaction.Abort(result);
-            },
-            ct);
-
-    public Task<UpdateManualBackupPolicyOutcome> UpdateAsync(UpdateBackupPolicyCommand command, CancellationToken ct) =>
-        transactions.InvokeOutcomeAsync<UpdateManualBackupPolicyOutcome>(
-            async (transaction, token) =>
-            {
-                if (!await git.AuthorizeAsync(
-                        new(command.TenantId, BackupDeclarationKinds.Policy, command.Id),
-                        transaction.Session,
-                        token))
-                    return transaction.Abort(new UpdateManualBackupPolicyOutcome(new BackupPolicyGitOwned()));
-
-                var current = await policies.Find(
-                        transaction.Session,
-                        BackupsFilters<BackupPolicy>.ById(command.TenantId, command.Id))
-                    .SingleOrDefaultAsync(token);
-                var input = command.Input;
-                if (current is null)
-                    return transaction.Abort(new UpdateManualBackupPolicyOutcome(new BackupPolicyMissing()));
-                if (current.Revision != command.ExpectedRevision)
-                    return transaction.Abort(new UpdateManualBackupPolicyOutcome(new BackupPolicyRevisionConflict()));
-                if (!current.Deleting && (current.Name != input.Name || current.ResourceType != input.ResourceType ||
-                        current.ResourceId != input.ResourceId))
-                    return transaction.Abort(new UpdateManualBackupPolicyOutcome(new BackupPolicyIdentityImmutable()));
-
-                var stored = await ReconfigureAsync(current, Settings(input), transaction.Session, token);
-                UpdateManualBackupPolicyOutcome result = stored switch
-                {
-                    StoredBackupPolicy updated => updated.Policy,
-                    BackupPolicyStopping error => error,
                     BackupPolicyDestinationUnavailable error => error,
                     BackupSourceUnavailable error => error,
                     BackupSourceUnsupported error => error,

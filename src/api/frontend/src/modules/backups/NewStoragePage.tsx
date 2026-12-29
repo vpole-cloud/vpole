@@ -116,7 +116,7 @@ function NewStorageForm() {
         if (writes.busy || !secret) return
         writes.run(
           (signal) =>
-            client.saveDestination(
+            client.createDestination(
               {
                 name: name.trim(),
                 resourceGroupId: secret.resourceGroupId,

@@ -25,7 +25,10 @@ public sealed class BackupDestinationsReadScopeContractTests(
 ) : ResourceGroupReadScopeContractTestBase(fixture)
 {
     private const string Route = "/api/v1/backups/destinations";
-    private const long StaleRevision = 999;
+    private const string StaleVersion = "\"000000000000000000000000.1\"";
+
+    // Changes and deletions address the destination by its name.
+    private readonly Dictionary<string, string> _names = [];
 
     protected override string CollectionRoute => Route;
 
@@ -36,7 +39,12 @@ public sealed class BackupDestinationsReadScopeContractTests(
     protected override async Task<string> SeedResourceAsync(
         string tenantId,
         string resourceGroupId,
-        string name) => (await Fixture.DbContext.InsertBackupDestinationAsync(tenantId, resourceGroupId, name)).Id;
+        string name)
+    {
+        var destination = await Fixture.DbContext.InsertBackupDestinationAsync(tenantId, resourceGroupId, name);
+        _names.Add(destination.Id, name);
+        return destination.Id;
+    }
 
     protected override Task<long> CountResourcesAsync(string tenantId) => Fixture.Database
         .BackupDestinations()
@@ -57,24 +65,29 @@ public sealed class BackupDestinationsReadScopeContractTests(
     [
         ProbeWrite(resourceId),
         new GuardedAction(
-            "delete",
-            "DELETE",
-            $"{Route}/{resourceId}?expectedRevision={StaleRevision}",
-            BackupsPermissions.Delete,
-            TenantRole.Member),
+            "update",
+            "PUT",
+            $"{Route}/{_names[resourceId]}",
+            BackupsPermissions.Write,
+            TenantRole.Member,
+            new
+            {
+                endpoint = "https://s3.example.test",
+                bucket = "backups",
+                prefix = "updated",
+                credentials = new
+                    { secret = "missing", accessKeyIdKey = "access-key", secretAccessKeyKey = "secret-key" },
+            }),
     ];
 
-    // A stale expected revision is a conflict once the caller is authorized; it changes nothing.
+    // Another version is refused once the caller is authorized; it changes nothing.
     protected override GuardedAction ProbeWrite(string resourceId) => new(
-        "update",
-        "PUT",
-        $"{Route}/{resourceId}",
-        BackupsPermissions.Write,
+        "delete",
+        "DELETE",
+        $"{Route}/{_names[resourceId]}",
+        BackupsPermissions.Delete,
         TenantRole.Member,
-        Body("updated", ObjectId.GenerateNewId().ToString(), ObjectId.GenerateNewId().ToString()) with
-        {
-            ExpectedRevision = StaleRevision,
-        });
+        IfMatch: StaleVersion);
 
     protected override GuardedAction Create(string resourceGroupId) => CreateWith(
         resourceGroupId,
@@ -142,8 +155,7 @@ public sealed class BackupDestinationsReadScopeContractTests(
         name,
         credentialSecretId,
         "access-key",
-        "secret-key",
-        1);
+        "secret-key");
 
     private async Task<string> SeedSecretAsync(string resourceGroupId)
     {
@@ -169,7 +181,6 @@ public sealed class BackupDestinationsReadScopeContractTests(
         string Prefix,
         string CredentialSecretId,
         string AccessKeyIdKey,
-        string SecretAccessKeyKey,
-        long ExpectedRevision
+        string SecretAccessKeyKey
     );
 }

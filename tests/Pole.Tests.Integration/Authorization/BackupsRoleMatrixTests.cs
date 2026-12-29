@@ -38,7 +38,7 @@ public sealed class BackupsRoleMatrixTests(
             new GuardedAction(
                 "delete destination",
                 "DELETE",
-                $"/api/v1/backups/destinations/{DestinationPlaceholder}?expectedRevision=1",
+                $"/api/v1/backups/destinations/{DestinationPlaceholder}",
                 BackupsPermissions.Delete,
                 TenantRole.Member),
             new GuardedAction(
@@ -50,7 +50,7 @@ public sealed class BackupsRoleMatrixTests(
             new GuardedAction(
                 "stop policy",
                 "DELETE",
-                $"/api/v1/backups/policies/{PolicyPlaceholder}?expectedRevision=999",
+                $"/api/v1/backups/policies/{PolicyPlaceholder}",
                 BackupsPermissions.Delete,
                 TenantRole.Member),
             new GuardedAction(
@@ -84,8 +84,8 @@ public sealed class BackupsRoleMatrixTests(
         return action with
         {
             Route = action.Route
-                .Replace(DestinationPlaceholder, destination.Id, StringComparison.Ordinal)
-                .Replace(PolicyPlaceholder, policy.Id, StringComparison.Ordinal)
+                .Replace(DestinationPlaceholder, destination.Name, StringComparison.Ordinal)
+                .Replace(PolicyPlaceholder, policy.Name, StringComparison.Ordinal)
                 .Replace(ArchivePlaceholder, archive.Id, StringComparison.Ordinal)
                 .Replace(OperationPlaceholder, operation.Id, StringComparison.Ordinal),
         };

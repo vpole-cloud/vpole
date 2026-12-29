@@ -7,6 +7,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.ASP.Helpers;
 using Pole.Features.Backups.Application;
 using Pole.Features.Backups.Domain;
 using Pole.Features.Core.Multitenancy;
@@ -31,7 +32,7 @@ public sealed class BackupHistoryReadScopeContractTests(
     private const string Route = "/api/v1/backups";
     private const string NotFound = "backups.not-found";
     private const string PermissionRequired = "tenant.authorization.permission-required";
-    private const long StaleRevision = 999;
+    private const string StaleVersion = "\"000000000000000000000000.1\"";
 
     private readonly TestResourceGroupAccess groupAccess = new();
     private readonly Dictionary<string, Seeded> seeded = new(StringComparer.Ordinal);
@@ -57,7 +58,7 @@ public sealed class BackupHistoryReadScopeContractTests(
                     group.Id,
                     $"policy-{index}-{group.Name}",
                     created);
-                seeded[group.Id + index] = new Seeded(group.Id, policy.Id, archive.Id, operation.Id);
+                seeded[group.Id + index] = new Seeded(group.Id, policy.Id, policy.Name, archive.Id, operation.Id);
             }
 
         // The same shapes in another tenant and visible group, which no scope reaches.
@@ -141,9 +142,10 @@ public sealed class BackupHistoryReadScopeContractTests(
             await AssertForbiddenAsync(action);
         using var stale = await SendAsync(
             HttpMethod.Delete,
-            $"{Route}/policies/{In(visibleA.Id)[0].PolicyId}?expectedRevision={StaleRevision}",
-            null);
-        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+            $"{Route}/policies/{In(visibleA.Id)[0].PolicyName}",
+            null,
+            StaleVersion);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
     }
 
     /// <summary>Retirement does not move history: the archive and its operations stay in their stored group.</summary>
@@ -258,24 +260,14 @@ public sealed class BackupHistoryReadScopeContractTests(
         new(
             "update policy",
             "PUT",
-            $"{Route}/policies/{item.PolicyId}",
+            $"{Route}/policies/{item.PolicyName}",
             BackupsPermissions.Write,
             TenantRole.Member,
-            new
-            {
-                name = "unchanged",
-                resourceType = "pole/postgresql",
-                resourceId = ObjectId.GenerateNewId().ToString(),
-                destinationId = ObjectId.GenerateNewId().ToString(),
-                schedule = "0 3 * * *",
-                suspended = false,
-                retentionDays = 7,
-                expectedRevision = StaleRevision,
-            }),
+            new { destination = "missing", schedule = "0 3 * * *", suspended = false, retentionDays = 7 }),
         new(
             "stop policy",
             "DELETE",
-            $"{Route}/policies/{item.PolicyId}?expectedRevision={StaleRevision}",
+            $"{Route}/policies/{item.PolicyName}",
             BackupsPermissions.Delete,
             TenantRole.Member),
         new(
@@ -387,9 +379,12 @@ public sealed class BackupHistoryReadScopeContractTests(
     private Task<HttpResponseMessage> SendAsync(
         HttpMethod method,
         string route,
-        object? body)
+        object? body,
+        string? ifMatch = null)
     {
         var request = new HttpRequestMessage(method, route);
+        if (ifMatch is not null)
+            request.Headers.TryAddWithoutValidation(ResourceETag.IfMatch, ifMatch);
         if (body is not null)
             request.Content = JsonContent.Create(body);
         return Client.SendAsync(request);
@@ -398,6 +393,7 @@ public sealed class BackupHistoryReadScopeContractTests(
     private sealed record Seeded(
         string GroupId,
         string PolicyId,
+        string PolicyName,
         string ArchiveId,
         string OperationId
     );

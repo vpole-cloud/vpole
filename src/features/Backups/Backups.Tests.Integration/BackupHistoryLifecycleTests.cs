@@ -276,12 +276,13 @@ public sealed class BackupHistoryLifecycleTests(
             DateTime.UtcNow,
             archive.History.ExecutionOrigin);
         await Operations.InsertOneAsync(command);
-        using var changed = await client.PutAsJsonAsync(
-            "/api/v1/backups/policies/" + original.Id,
+        using var changed = await client.SendVersionAsync(
+            HttpMethod.Put,
+            $"policies/{original.Name}",
+            BackupRequests.ETagOf(original.Id, original.Revision),
             new
             {
-                original.Name, original.ResourceType, original.ResourceId, destinationId = replacement.Id,
-                original.Schedule, original.Suspended, original.RetentionDays, expectedRevision = original.Revision
+                destination = replacement.Name, original.Schedule, original.Suspended, original.RetentionDays,
             });
         changed.EnsureSuccessStatusCode();
         var confirmed = 0;

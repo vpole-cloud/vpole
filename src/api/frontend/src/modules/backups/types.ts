@@ -31,6 +31,20 @@ export interface BackupPolicyInput {
   retentionDays: number
 }
 
+/** Everything of a policy that can change. The storage is given by its name. */
+export interface BackupPolicyChange {
+  destination: string
+  schedule: string
+  retentionDays: number
+  suspended: boolean
+}
+
+/** What a change of a policy answers. */
+export interface SavedBackup {
+  id: string
+  revision: number
+}
+
 export interface BackupPolicy extends BackupPolicyInput {
   gitOps?: GitOpsStatus | null
   id: string

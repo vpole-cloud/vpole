@@ -199,7 +199,13 @@ type Server = ReturnType<typeof initial>
 let server: Server
 /** Answers of single reads or writes that replace the usual one: a path, or a method and a path. */
 let answers: Record<string, () => Promise<Response>>
-let writes: { method: string; path: string; body: Record<string, unknown>; query: string }[]
+let writes: {
+  method: string
+  path: string
+  body: Record<string, unknown>
+  query: string
+  version?: string
+}[]
 const problem = (title: string, status = 503, code = '') => jsonResponse({ title, code }, status)
 const requests = strictFetch()
 let container: HTMLDivElement
@@ -236,10 +242,12 @@ beforeEach(() => {
         path: path.replace(root, ''),
         body: init?.body ? JSON.parse(String(init.body)) : {},
         query: url.search,
+        version: new Headers(init?.headers).get('If-Match') ?? undefined,
       })
     const answer = answers[`${method} ${path.replace(root, '')}`]
     if (answer) return answer()
     if (method === 'DELETE') return Promise.resolve(new Response(null, { status: 204 }))
+    if (method === 'PUT') return jsonResponse({ id: server.policies[0].id, revision: 9 })
     if (method !== 'GET') return jsonResponse({ ...server.policies[0], id: 'written', revision: 9 })
     const copies = /^\/api\/v1\/backups\/archives\/([^/]+)\/backups$/.exec(path)
     if (copies) return jsonResponse(server.copies[copies[1]] ?? [])
@@ -512,7 +520,7 @@ it('loads one page of the history and keeps the tenant in every request', async 
 })
 
 it('stays on the copies when the policy of the address is stopped', async () => {
-  answers['DELETE /policies/policy'] = () => {
+  answers['DELETE /policies/orders-backups'] = () => {
     server.policies = []
     server.archives[0].active = false
     return Promise.resolve(new Response(null, { status: 204 }))
@@ -594,17 +602,14 @@ it.each([true, false])('changes only the schedule when suspended is %s', async (
   expect(writes).toEqual([
     {
       method: 'PUT',
-      path: '/policies/policy',
+      path: '/policies/orders-backups',
       query: '',
+      version: '"policy.1"',
       body: {
-        name: 'orders-backups',
-        resourceType: 'pole/postgresql',
-        resourceId: 'orders-id',
-        destinationId: 'offsite',
+        destination: 'offsite-s3',
         schedule: '0 2 * * *',
         retentionDays: 30,
         suspended: !suspended,
-        expectedRevision: 1,
       },
     },
   ])
@@ -623,7 +628,13 @@ it('stops backups with the reviewed revision, and refuses when they changed mean
   await choose('Stop backups')
   await click('Stop backups')
   expect(writes).toEqual([
-    { method: 'DELETE', path: '/policies/policy', query: '?expectedRevision=2', body: {} },
+    {
+      method: 'DELETE',
+      path: '/policies/orders-backups',
+      query: '',
+      version: '"policy.2"',
+      body: {},
+    },
   ])
   expect(dialog()).toBeNull()
 })
@@ -991,8 +1002,7 @@ it('keeps a draft through a look at another section and a failed poll', async ()
 })
 
 it('reviews a draft against a newer policy before it is saved', async () => {
-  answers['PUT /policies/policy'] = () =>
-    jsonResponse({ ...server.policies[0], schedule: '0 3 * * *', retentionDays: 7, revision: 3 })
+  answers['PUT /policies/orders-backups'] = () => jsonResponse({ id: 'policy', revision: 3 })
   await open('/backups/orders-id/configuration')
   await fill('Cron schedule (UTC)', '0 3 * * *')
   Object.assign(server.policies[0], { revision: 2, retentionDays: 7 })
@@ -1003,20 +1013,53 @@ it('reviews a draft against a newer policy before it is saved', async () => {
   await click('Reapply my changes')
   expect(field('Recovery window (days)').value).toBe('7')
   await submit()
-  expect(writes[0].body).toMatchObject({
-    schedule: '0 3 * * *',
-    retentionDays: 7,
-    expectedRevision: 2,
-  })
+  expect(writes[0].version).toBe('"policy.2"')
+  expect(writes[0].body).toMatchObject({ schedule: '0 3 * * *', retentionDays: 7 })
   // The list still holds the old revision, which is not a conflict with the accepted change.
   expect(text()).not.toContain('Someone changed')
   expect(field('Cron schedule (UTC)').value).toBe('0 3 * * *')
+  expect(control('Save changes').disabled).toBe(true)
+  // The next change starts from the accepted one.
+  await fill('Recovery window (days)', '14')
+  await submit()
+  expect(writes[1].version).toBe('"policy.3"')
+})
+
+it.each([
+  [false, 'The first one starts at the next planned time.'],
+  [true, 'The schedule is paused, so choose “Back up now” after the change'],
+])('says what a move to another storage does when suspended is %s', async (suspended, first) => {
+  server.policies[0].suspended = suspended
+  server.destinations.push({ ...server.destinations[0], id: 'second', name: 'second-s3' })
+  await open('/backups/orders-id/configuration')
+  await fill('Storage', 'second')
+  expect(text()).toContain('New copies go to second-s3.')
+  expect(text()).toContain(first)
+  expect(text()).toContain('vPole no longer removes them when they get old.')
+  await submit()
+  expect(writes[0].body.destination).toBe('second-s3')
+})
+
+it('asks for the name of a storage that the page does not know yet', async () => {
+  answers['GET /destinations'] = () => problem('Storages unavailable')
+  await open('/backups/orders-id')
+  delete answers['GET /destinations']
+  await choose('Pause schedule')
+  expect(writes[0].body).toMatchObject({ destination: 'offsite-s3', suspended: true })
+})
+
+it('changes nothing when the storage of the backups is gone', async () => {
+  server.destinations = []
+  await open('/backups/orders-id')
+  await choose('Pause schedule')
+  expect(writes).toEqual([])
+  expect(text()).toContain('The storage was not found. Select another one.')
 })
 
 it('loads the newer policy after the server refuses a stale change', async () => {
-  answers['PUT /policies/policy'] = () => {
+  answers['PUT /policies/orders-backups'] = () => {
     server.policies[0].revision = 2
-    return problem('The policy was changed.', 409, 'backups.revision-conflict')
+    return problem('The policy was changed.', 412, 'backups.version-changed')
   }
   await open('/backups/orders-id/configuration')
   await fill('Recovery window (days)', '7')
@@ -1162,7 +1205,13 @@ it('disconnects an unused storage with the reviewed revision', async () => {
   expect(dialog()!.textContent).toContain('The bucket, its files and the secret stay.')
   await click('Disconnect storage')
   expect(writes).toEqual([
-    { method: 'DELETE', path: '/destinations/offsite', query: '?expectedRevision=4', body: {} },
+    {
+      method: 'DELETE',
+      path: '/destinations/offsite-s3',
+      query: '',
+      version: '"offsite.4"',
+      body: {},
+    },
   ])
   expect(window.location.pathname).toBe('/backups/storage')
 })
@@ -1170,7 +1219,7 @@ it('disconnects an unused storage with the reviewed revision', async () => {
 it('shows why the server refused to disconnect a storage', async () => {
   // The databases are not known, so only the server can say that the storage is in use.
   answers['GET /archives'] = () => problem('Archives unavailable')
-  answers['DELETE /destinations/offsite'] = () =>
+  answers['DELETE /destinations/offsite-s3'] = () =>
     problem('The storage is in use.', 409, 'backups.destination-in-use')
   await open('/backups/storage/offsite')
   await click('Disconnect')

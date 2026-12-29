@@ -7916,87 +7916,6 @@
             }
           }
         }
-      },
-      "put": {
-        "tags": ["Pole.Server"],
-        "operationId": "Backups.UpdateBackupDestination",
-        "parameters": [
-          {
-            "name": "X-Pole-Tenant-ID",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateBackupDestinationBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BackupDestinationDto"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": ["Pole.Server"],
-        "operationId": "Backups.DeleteBackupDestination",
-        "parameters": [
-          {
-            "name": "X-Pole-Tenant-ID",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "ExpectedRevision",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": ["integer", "string"],
-              "format": "int64"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          }
-        }
       }
     },
     "/api/v1/backups/policies/{Id}": {
@@ -8031,87 +7950,6 @@
                 }
               }
             }
-          }
-        }
-      },
-      "put": {
-        "tags": ["Pole.Server"],
-        "operationId": "Backups.UpdateBackupPolicy",
-        "parameters": [
-          {
-            "name": "X-Pole-Tenant-ID",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateBackupPolicyBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BackupPolicyDto"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": ["Pole.Server"],
-        "operationId": "Backups.DeleteBackupPolicy",
-        "parameters": [
-          {
-            "name": "X-Pole-Tenant-ID",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "ExpectedRevision",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": ["integer", "string"],
-              "format": "int64"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
           }
         }
       }
@@ -8219,6 +8057,95 @@
         }
       }
     },
+    "/api/v1/backups/destinations/{Name}": {
+      "put": {
+        "tags": ["Pole.Server"],
+        "description": "Confirms the storage of the destination with this name. Nothing of it can change after the creation, so the same values change nothing and another value is refused with the name of its field. For new credentials, give new values to the same Secret. With If-Match, only the version that a read returned as its ETag is accepted; otherwise the answer is 412.",
+        "operationId": "Backups.UpdateBackupDestination",
+        "parameters": [
+          {
+            "name": "Name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBackupDestinationBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedBackupResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["Pole.Server"],
+        "description": "Disconnects the destination with this name. The files in the bucket stay. While an archive refers to it, also an old one, it is not deleted. With If-Match, only the version that a read returned as its ETag is deleted; otherwise the answer is 412.",
+        "operationId": "Backups.DeleteBackupDestination",
+        "parameters": [
+          {
+            "name": "Name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/v1/backups/policies": {
       "post": {
         "tags": ["Pole.Server"],
@@ -8282,6 +8209,95 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/backups/policies/{Name}": {
+      "put": {
+        "tags": ["Pole.Server"],
+        "description": "Changes the destination, the schedule and the retention of the policy with this name. Another destination gets the next copy at the next scheduled time. The copies in the previous one stay there, can be restored and are no longer removed by the retention. With If-Match, only the version that a read returned as its ETag is changed; otherwise the answer is 412.",
+        "operationId": "Backups.UpdateBackupPolicy",
+        "parameters": [
+          {
+            "name": "Name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBackupPolicyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedBackupResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["Pole.Server"],
+        "description": "Stops the backups of a database by the name of their policy. The policy disappears after its running copies finish. The copies stay and can be restored. With If-Match, only the version that a read returned as its ETag is stopped; otherwise the answer is 412.",
+        "operationId": "Backups.DeleteBackupPolicy",
+        "parameters": [
+          {
+            "name": "Name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -11635,6 +11651,21 @@
                 "$ref": "#/components/schemas/GitResourceStatus"
               }
             ]
+          }
+        }
+      },
+      "BackupStorageCredentials": {
+        "required": ["secret", "accessKeyIdKey", "secretAccessKeyKey"],
+        "type": "object",
+        "properties": {
+          "secret": {
+            "type": "string"
+          },
+          "accessKeyIdKey": {
+            "type": "string"
+          },
+          "secretAccessKeyKey": {
+            "type": "string"
           }
         }
       },
@@ -20008,6 +20039,20 @@
           }
         }
       },
+      "SavedBackupResponse": {
+        "required": ["id", "revision"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          }
+        }
+      },
       "SavedSecretResponse": {
         "required": ["id", "revision"],
         "type": "object",
@@ -22274,29 +22319,9 @@
         "enum": ["Skip", "FireOnce"]
       },
       "UpdateBackupDestinationBody": {
-        "required": [
-          "name",
-          "resourceGroupId",
-          "isolationScopeId",
-          "endpoint",
-          "bucket",
-          "prefix",
-          "credentialSecretId",
-          "accessKeyIdKey",
-          "secretAccessKeyKey",
-          "expectedRevision"
-        ],
+        "required": ["endpoint", "bucket", "prefix", "credentials"],
         "type": "object",
         "properties": {
-          "name": {
-            "type": "string"
-          },
-          "resourceGroupId": {
-            "type": "string"
-          },
-          "isolationScopeId": {
-            "type": "string"
-          },
           "endpoint": {
             "type": "string"
           },
@@ -22306,64 +22331,33 @@
           "prefix": {
             "type": "string"
           },
-          "credentialSecretId": {
-            "type": "string"
-          },
-          "accessKeyIdKey": {
-            "type": "string"
-          },
-          "secretAccessKeyKey": {
-            "type": "string"
-          },
-          "expectedRevision": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["integer", "string"],
-            "format": "int64"
+          "credentials": {
+            "$ref": "#/components/schemas/BackupStorageCredentials"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "UpdateBackupPolicyBody": {
-        "required": [
-          "name",
-          "resourceType",
-          "resourceId",
-          "destinationId",
-          "schedule",
-          "suspended",
-          "retentionDays",
-          "expectedRevision"
-        ],
+        "required": ["destination", "schedule", "retentionDays"],
         "type": "object",
         "properties": {
-          "name": {
-            "type": "string"
-          },
-          "resourceType": {
-            "type": "string"
-          },
-          "resourceId": {
-            "type": "string"
-          },
-          "destinationId": {
+          "destination": {
             "type": "string"
           },
           "schedule": {
             "type": "string"
-          },
-          "suspended": {
-            "type": "boolean"
           },
           "retentionDays": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": ["integer", "string"],
             "format": "int32"
           },
-          "expectedRevision": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["integer", "string"],
-            "format": "int64"
+          "suspended": {
+            "type": "boolean",
+            "default": false
           }
-        }
+        },
+        "additionalProperties": false
       },
       "UpdateComputeProfileRequestBody": {
         "required": [

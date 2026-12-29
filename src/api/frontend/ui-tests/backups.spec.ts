@@ -25,7 +25,7 @@ import { ada, alpha, beta, memberOf, page as pageOf } from './support/world'
 const root = '/api/v1/backups'
 const orders = resourceGroup('group-orders', { name: 'Orders' })
 const s3 = backupDestination('dest-s3', {
-  name: 'Offsite S3',
+  name: 'offsite-s3',
   resourceGroupId: orders.id,
   isolationScopeId: orders.defaultIsolationScopeId,
 })
@@ -226,7 +226,7 @@ test('stopping backups is asked first, and Escape cancels it', async ({ page, ap
   await expect(page.getByTestId('backup-copy-copy-new')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Set up backups' })).toBeVisible()
   const [request] = api.requestsTo('DELETE', `${root}/policies/nightly`)
-  expect(request.query.get('expectedRevision')).toBe('1')
+  expect(request.headers['if-match']).toBe('"nightly.1"')
 })
 
 test('restoring asks for another profile when the original one is gone', async ({ page, api }) => {
@@ -322,21 +322,21 @@ test('disconnecting storage is confirmed and sent with the reviewed revision', a
 }) => {
   memberOf(api, alpha)
   const state = world(api, { policies: [], archives: [] })
-  api.on('DELETE', `${root}/destinations/${s3.id}`, () => {
+  api.on('DELETE', `${root}/destinations/${s3.name}`, () => {
     state.destinations = []
     return { status: 204 }
   })
 
   await page.goto(`/backups/storage/${s3.id}`)
   await page.getByRole('button', { name: 'Disconnect' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Disconnect Offsite S3?' })
+  const dialog = page.getByRole('dialog', { name: 'Disconnect offsite-s3?' })
   await expect(dialog).toContainText('The bucket, its files and the secret stay.')
   await dialog.getByRole('button', { name: 'Disconnect storage' }).click()
 
   await expect(page).toHaveURL('/backups/storage')
   await expect(page.getByText('No storages yet')).toBeVisible()
-  const [request] = api.requestsTo('DELETE', `${root}/destinations/${s3.id}`)
-  expect(request.query.get('expectedRevision')).toBe(String(s3.revision))
+  const [request] = api.requestsTo('DELETE', `${root}/destinations/${s3.name}`)
+  expect(request.headers['if-match']).toBe(`"${s3.id}.${s3.revision}"`)
 })
 
 test.describe('every Backups page fits desktop and phone', () => {

@@ -22,8 +22,9 @@ The API, the console and manifests accept the same names. A name is unique in it
 `ConfigureBackupDestination`, `DeleteBackupDestination`, `CreateBackupPolicy`, `ConfigureBackupPolicy` and
 `DeleteBackupPolicy`. A command names its resources; the Mediator authorizes those names, and the handler changes exactly
 the resources that were authorized. It never looks a name up again. GitOps sends the commands with the actor of its
-operation and the IDs of its accepted plan. The endpoints below still use their own entry points and move to the commands
-next ([#351](https://github.com/vpole-cloud/vpole/issues/351)); both share the same writes.
+operation and the IDs of its accepted plan. The API sends the same commands to change and delete; its two creation
+endpoints still use their own entry points and move to the commands next
+([#351](https://github.com/vpole-cloud/vpole/issues/351)). Both share the same writes.
 
 - **A destination and the binding of its keys are created together.** A user needs `pole/backups.write` in the group and
   `pole/secrets.write` for the Secret. Keys without a value are refused by their names. A command from Git binds nothing,
@@ -116,20 +117,27 @@ redundant `CreatedAt` upper bound in the cursor filter, every later page rescann
 operation (101 for the second page of all groups). Policy and archive lists are unpaged per-tenant
 lists filtered by group after the tenant prefix and need no group index.
 
-| Method           | Route                             | Result                                                                                                           |
-| ---------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| GET, POST        | `/destinations`                   | List or connect destinations                                                                                     |
-| GET, PUT, DELETE | `/destinations/{id}`              | Inspect a destination or apply a revision-checked request. Use a new destination to change its storage identity. |
-| GET, POST        | `/policies`                       | List or create policies                                                                                          |
-| GET, PUT, DELETE | `/policies/{id}`                  | Inspect or update a policy, or stop it with a revision precondition                                              |
-| GET              | `/archives`                       | Discover current and retained archive identities for the selected tenant                                         |
-| DELETE           | `/archives/{id}?confirmed=true`   | Forget a retired archive and release its credential placement                                                    |
-| GET              | `/archives/{id}/backups`          | Fetch completed provider backup IDs and completion times directly from the catalog                               |
-| POST             | `/policies/{id}/runs`             | Request a manual backup                                                                                          |
-| POST             | `/archives/{id}/restores`         | Confirm a restore from a selected copy or to a timestamp                                                         |
-| GET              | `/operations`, `/operations/{id}` | Inspect durable execution history and progress                                                                   |
+| Method      | Route                             | Result                                                                             |
+| ----------- | --------------------------------- | ---------------------------------------------------------------------------------- |
+| GET, POST   | `/destinations`                   | List or connect destinations                                                       |
+| GET         | `/destinations/{id}`              | Inspect a destination                                                              |
+| PUT, DELETE | `/destinations/{name}`            | Confirm the values of a destination, which never change, or disconnect it          |
+| GET, POST   | `/policies`                       | List or create policies                                                            |
+| GET         | `/policies/{id}`                  | Inspect a policy                                                                   |
+| PUT, DELETE | `/policies/{name}`                | Change the destination, schedule and retention of a policy, or stop it             |
+| GET         | `/archives`                       | Discover current and retained archive identities for the selected tenant           |
+| DELETE      | `/archives/{id}?confirmed=true`   | Forget a retired archive and release its credential placement                      |
+| GET         | `/archives/{id}/backups`          | Fetch completed provider backup IDs and completion times directly from the catalog |
+| POST        | `/policies/{id}/runs`             | Request a manual backup                                                            |
+| POST        | `/archives/{id}/restores`         | Confirm a restore from a selected copy or to a timestamp                           |
+| GET         | `/operations`, `/operations/{id}` | Inspect durable execution history and progress                                     |
 
-Writes to existing configuration include `expectedRevision`, in the query string for deletes. Manual backup and restore commands include an `idempotencyKey`. Retrying the same command returns its original operation. Reusing a key with different parameters produces a conflict. Runtime history and manual operations do not participate in GitOps drift detection.
+A read by ID returns an `ETag`. A change or a deletion sends it as `If-Match`, and another current version answers 412
+`backups.version-changed`; without the header the current version changes. A change answers the ID and the new revision.
+A field that the resource cannot change is refused: 400 when the request does not know it, and 422
+`backups.destination-field-fixed` with its name for another value of a destination.
+
+Manual backup and restore commands include an `idempotencyKey`. Retrying the same command returns its original operation. Reusing a key with different parameters produces a conflict. Runtime history and manual operations do not participate in GitOps drift detection.
 The operations list returns `items` and `nextCursor`, ordered newest first by creation time and ID.
 Use `after` for the next page and `pageSize` (default50, maximum200). Each page remains tenant-scoped;
 new operations do not shift older pages. The console distinguishes last successful base-backup time, WAL archiving health and the next scheduled execution.

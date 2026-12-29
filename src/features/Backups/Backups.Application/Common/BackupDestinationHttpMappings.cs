@@ -34,16 +34,6 @@ public static class BackupDestinationHttpMappings
         "backups.credential-grant-denied",
         "Access to the selected credential keys is unavailable");
 
-    public static HttpProblem MapDestinationRevisionConflict(BackupDestinationRevisionConflict _) => Problem(
-        409,
-        "backups.revision-conflict",
-        "Backup destination changed");
-
-    public static HttpProblem MapDestinationIdentityImmutable(BackupDestinationIdentityImmutable _) => Problem(
-        409,
-        "backups.destination-identity-immutable",
-        "Backup destination identity cannot change");
-
     public static HttpProblem MapDestinationGitOwned(BackupDestinationGitOwned _) => Problem(
         409,
         "backups.git-owned",

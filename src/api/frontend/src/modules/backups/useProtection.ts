@@ -10,7 +10,8 @@ import { backupApi, fetchBackupClusterChoices } from './api'
 import { postgresPermissions } from '../postgres/permissions'
 import { backupPermissions } from './permissions'
 import { protectedDatabases } from './protection'
-import type { BackupArchive } from './types'
+import type { BackupConfigurationVersion } from './configurationModel'
+import type { BackupArchive, BackupDestination, BackupPolicyInput } from './types'
 
 /** The requests of the module in the scope of the signed-in user and the active tenant. */
 export function useBackupClient() {
@@ -32,6 +33,24 @@ export function useDestinations() {
     interval: 60000,
     load: client.destinations,
   })
+}
+
+/** Changes a policy. A page knows its storage by ID, and a change names it. */
+export function useChangePolicy() {
+  const { client } = useBackupClient()
+  const destinations = useDestinations()
+  return async (
+    policy: BackupConfigurationVersion,
+    { destinationId, schedule, retentionDays, suspended }: BackupPolicyInput,
+    signal: AbortSignal,
+  ) => {
+    const chosen = (items: readonly BackupDestination[] | null) =>
+      items?.find((item) => item.id === destinationId)
+    const storage = chosen(destinations.resource) ?? chosen(await client.destinations(signal))
+    if (!storage) throw new Error('The storage was not found. Select another one.')
+    const change = { destination: storage.name, schedule, retentionDays, suspended }
+    return client.changePolicy(policy, change, signal)
+  }
 }
 
 const answered = (read: { resource: unknown; failure: string }) =>

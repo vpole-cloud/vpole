@@ -8,7 +8,9 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Backups.Application;
+using Pole.Features.Backups.Application.Common;
 using Pole.Features.Backups.Application.Configuration;
+using Pole.Features.Backups.Application.Endpoints.Destinations;
 using Pole.Features.Backups.Application.Destinations;
 using Pole.Features.Backups.Domain;
 using Pole.Features.Outbox.Domain;
@@ -74,7 +76,7 @@ public sealed class BackupDestinationWriteTests(
     }
 
     [Fact]
-    public async Task Noop_preserves_revision_and_fences_while_stale_or_changed_identity_has_a_specific_conflict()
+    public async Task The_same_values_change_nothing_and_another_value_is_refused_with_its_field()
     {
         await using var host = await setup.StartAsync();
         using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
@@ -82,24 +84,66 @@ public sealed class BackupDestinationWriteTests(
         using var created = await client.PostAsJsonAsync(Route, input);
         created.EnsureSuccessStatusCode();
         var destination = (await created.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
-        await using var scope = host.Services.CreateAsyncScope();
-        var writes = scope.ServiceProvider.GetRequiredService<BackupDestinationWrites>();
         var documents = mongo.Database.GetCollection<BackupDestination>("BackupDestinations");
         var before = await documents.Find(d => d.Id == destination.Id).SingleAsync();
         var outbox = mongo.Database.GetCollection<OutboxMessage>("OutboxMessages");
         var baseline = await outbox.CountDocumentsAsync(_ => true);
-        var command = new UpdateBackupDestinationCommand(
-            TestPlatformDefaults.TenantId,
-            destination.Id,
-            destination.Revision,
-            input);
-        Assert.Equal(before, Assert.IsType<BackupDestination>((await writes.UpdateAsync(command, default)).Value));
-        Assert.IsType<BackupDestinationRevisionConflict>(
-            (await writes.UpdateAsync(command with { ExpectedRevision = 2 }, default)).Value);
-        Assert.IsType<BackupDestinationIdentityImmutable>(
-            (await writes.UpdateAsync(command with { Input = input with { Bucket = "other-bucket" } }, default)).Value);
+        var same = new UpdateBackupDestinationBody(
+            input.Endpoint,
+            input.Bucket,
+            input.Prefix,
+            new("storage", input.AccessKeyIdKey, input.SecretAccessKeyKey));
+
+        Task<HttpResponseMessage> Put(UpdateBackupDestinationBody body, long revision = 1) => client.SendVersionAsync(
+            HttpMethod.Put,
+            $"destinations/{destination.Name}",
+            BackupRequests.ETagOf(destination.Id, revision),
+            body);
+
+        using var unchanged = await Put(same);
+        Assert.Equal(HttpStatusCode.OK, unchanged.StatusCode);
+        Assert.Equal(
+            new SavedBackupResponse(destination.Id, destination.Revision),
+            await unchanged.Content.ReadFromJsonAsync<SavedBackupResponse>());
+        using var stale = await Put(same, 2);
+        await AssertProblemAsync(stale, HttpStatusCode.PreconditionFailed, "backups.version-changed");
+        foreach (var (body, field) in new[]
+                 {
+                     (same with { Endpoint = "https://other.example" }, "endpoint"),
+                     (same with { Bucket = "other-bucket" }, "bucket"),
+                     (same with { Prefix = "other" }, "prefix"),
+                     (same with { Credentials = same.Credentials with { AccessKeyIdKey = "other" } },
+                         "credentials.accessKeyIdKey"),
+                 })
+        {
+            using var refused = await Put(body);
+            var problem = await AssertProblemAsync(
+                refused,
+                HttpStatusCode.UnprocessableEntity,
+                "backups.destination-field-fixed");
+            Assert.Equal(field, problem.GetProperty("field").GetString());
+        }
+
+        // A field that a destination keeps, but the request cannot name, must not look accepted.
+        using var unknown = await client.SendVersionAsync(
+            HttpMethod.Put,
+            $"destinations/{destination.Name}",
+            null,
+            new { same.Endpoint, same.Bucket, same.Prefix, same.Credentials, resourceGroup = "other" });
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
         Assert.Equal(before, await documents.Find(d => d.Id == destination.Id).SingleAsync());
         Assert.Equal(baseline, await outbox.CountDocumentsAsync(_ => true));
+    }
+
+    private static async Task<JsonElement> AssertProblemAsync(
+        HttpResponseMessage response,
+        HttpStatusCode status,
+        string code)
+    {
+        Assert.Equal(status, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(code, problem.GetProperty("code").GetString());
+        return problem;
     }
 
     [Fact]

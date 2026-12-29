@@ -53,7 +53,7 @@ public static class GetBackupDestinationEndpoint
                     IMediator mediator, [AsParameters] GetBackupDestinationRequest request,
                     CancellationToken ct) => (await mediator.Send(request, ct)).ToHttpResult(outcome => outcome switch
                 {
-                    BackupDestinationDto item => Results.Ok(item),
+                    BackupDestinationDto item => Results.Ok(item).WithETag(new ResourceVersion(item.Id, item.Revision)),
                     BackupDestinationMissing error => MapDestinationMissing(error)
                 }))
             .WithName("Backups.GetBackupDestination")

@@ -183,8 +183,8 @@ export function blockedPlanNextStep(code: string, context: BlockedPlanContext): 
   // The same commit would be read from the stored copy again.
   if (code === unreadableSnapshot && context !== 'closed-run')
     return 'Push a new commit to the branch. If a manifest has a field that vPole no longer supports, the next run names it.'
-  // The same commit is refused again in every context.
-  if (code === 'destination-not-created')
+  // The same commit is refused again. A closed source takes no other commit.
+  if (code === 'destination-not-created' && context !== 'closed-run')
     return 'First commit only the destination and apply it. Then adopt the policy with a second commit.'
   switch (context) {
     case 'preview':

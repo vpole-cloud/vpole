@@ -25,11 +25,9 @@ public sealed class BackupSourceLifecycle(
                 var policy = await policies.Find(tx.Session, filter).SingleOrDefaultAsync(token);
                 if (policy is null)
                     return tx.Abort(false);
-                var result = await deletion.ExecuteAcceptedAsync(
-                    new(tenant, policy.Id, policy.Revision),
-                    tx.Session,
-                    token);
-                return result is BackupPolicyDeletionRequested ? tx.Commit(true) : tx.Abort(false);
+
+                // The database is gone already, so nobody asked for this and the audit log has no record of it.
+                return await deletion.StopAsync(policy, tx.Session, token) is null ? tx.Abort(false) : tx.Commit(true);
             },
             ct);
 }

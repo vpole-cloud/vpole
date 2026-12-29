@@ -57,15 +57,13 @@ public sealed class BackupAuditTests(
             .Find(item => item.Id == policy.ArchiveId)
             .SingleAsync();
 
-        using var unchanged = await client.PutAsJsonAsync(
-            Route + "/policies/" + policy.Id,
-            Body(input, policy.Revision));
+        using var unchanged = await client.PutPolicyAsync(policy, policy.Update(destination.Name));
         Assert.Equal(HttpStatusCode.OK, unchanged.StatusCode);
-        using var changed = await client.PutAsJsonAsync(
-            Route + "/policies/" + policy.Id,
-            Body(input with { Schedule = "0 3 * * *", RetentionDays = 14 }, policy.Revision));
+        using var changed = await client.PutPolicyAsync(
+            policy,
+            policy.Update(destination.Name) with { Schedule = "0 3 * * *", RetentionDays = 14 });
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
-        var updated = (await changed.Content.ReadFromJsonAsync<BackupPolicyDto>())!;
+        var updated = await client.PolicyAsync(policy.Id);
 
         for (var attempt = 0; attempt < 2; attempt++)
         {
@@ -97,15 +95,13 @@ public sealed class BackupAuditTests(
             .ToListAsync();
         var target = Assert.Single(operations.Select(item => item.Work).OfType<RestoreBackupWork>()).Resource;
 
-        using var stale = await client.DeleteAsync(Route + "/policies/" + policy.Id + "?expectedRevision=1");
-        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
-        using var deleted = await client.DeleteAsync(
-            Route + "/policies/" + policy.Id + "?expectedRevision=" + updated.Revision);
+        using var stale = await client.DeletePolicyAsync(policy);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        using var deleted = await client.DeletePolicyAsync(updated);
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
-        var stopping = (await client.GetFromJsonAsync<BackupPolicyDto>(Route + "/policies/" + policy.Id))!;
+        var stopping = await client.PolicyAsync(policy.Id);
         Assert.True(stopping.Deleting);
-        using var repeated = await client.DeleteAsync(
-            Route + "/policies/" + policy.Id + "?expectedRevision=" + stopping.Revision);
+        using var repeated = await client.DeletePolicyAsync(stopping);
         Assert.Equal(HttpStatusCode.NoContent, repeated.StatusCode);
 
         var group = storage.ResourceGroupId;
@@ -208,19 +204,19 @@ public sealed class BackupAuditTests(
         var destination = (await created.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
         using var duplicate = await client.PostAsJsonAsync(Route + "/destinations", storage);
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
-        using var update = await client.PutAsJsonAsync(
-            Route + "/destinations/" + destination.Id,
+        using var update = await client.SendVersionAsync(
+            HttpMethod.Put,
+            $"destinations/{destination.Name}",
+            BackupRequests.ETagOf(destination.Id, destination.Revision),
             new
             {
-                storage.Name, storage.ResourceGroupId, storage.IsolationScopeId, storage.Endpoint, storage.Bucket,
-                storage.Prefix, storage.CredentialSecretId, storage.AccessKeyIdKey, storage.SecretAccessKeyKey,
-                expectedRevision = destination.Revision,
+                storage.Endpoint, storage.Bucket, storage.Prefix,
+                credentials = new { secret = "storage", storage.AccessKeyIdKey, storage.SecretAccessKeyKey },
             });
         Assert.Equal(HttpStatusCode.OK, update.StatusCode);
-        using var stale = await client.DeleteAsync(Route + "/destinations/" + destination.Id + "?expectedRevision=9");
-        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
-        using var deleted = await client.DeleteAsync(
-            Route + "/destinations/" + destination.Id + "?expectedRevision=" + destination.Revision);
+        using var stale = await client.DeleteDestinationAsync(destination with { Revision = 9 });
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        using var deleted = await client.DeleteDestinationAsync(destination);
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
 
         var subject = new AuditSubjectRecord(
@@ -238,16 +234,6 @@ public sealed class BackupAuditTests(
         Assert.Equal(["endpoint", "bucket", "credentials"], records[0].Changes.Select(change => change.Field));
         Assert.Empty(records[1].Changes);
     }
-
-    private static UpdateBackupPolicyBody Body(BackupPolicyInput input, long revision) => new(
-        input.Name,
-        input.ResourceType,
-        input.ResourceId,
-        input.DestinationId,
-        input.Schedule,
-        input.Suspended,
-        input.RetentionDays,
-        revision);
 
     // Backup records only; resource group and secret records are written by their own features.
     private async Task<List<TenantAuditRecord>> RecordsAsync() =>
