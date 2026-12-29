@@ -288,8 +288,6 @@ if (realtimeEnabled)
             builder.AddParameter("realtime-key-protection-certificate-password", secret: true));
 }
 
-var blog = builder.AddProject<Blog>("blog").WithReference(api).WaitFor(api).WithExplicitStart();
-
 var frontend = builder.AddViteApp("frontend", "../frontend")
     .WithEndpoint("http", endpointAnnotation => { endpointAnnotation.Port = e2eEnabled ? null : 5173; })
     .WithReference(api)

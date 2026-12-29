@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Text.Json.Serialization;
 using Pole.Actors;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
@@ -15,17 +16,20 @@ using Pole.Features.StorageProfiles.Contracts;
 namespace Pole.Features.SeaweedFS.Application.Commands;
 
 /// <summary>Where a new instance runs. A name that is not given means the default.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SeaweedFSPlacementSpec(
     string? ComputeProfile = null,
     string? IsolationScope = null
 );
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SeaweedFSStorageSpec(
     int SizeGb,
     string Profile
 );
 
 /// <summary>An existing cluster for the filer metadata of a replicated instance. Without it, the instance gets its own.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SeaweedFSMetadataSpec(
     string? PostgresCluster = null
 );

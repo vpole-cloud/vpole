@@ -6,3 +6,5 @@ global using Pole.Features.StorageProfiles.Primitives;
 global using Pole.Features.Outbox.Domain;
 global using Pole.Features.Outbox.Contracts;
 global using Pole.Workloads;
+// Only the probe: the namespace also has a fixture whose name exists here too.
+global using SecretLeakProbe = Pole.Testing.SecretLeakProbe;

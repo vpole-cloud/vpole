@@ -56,6 +56,7 @@ public sealed record CreateSeaweedFSServiceRequest(
         Body.Metadata?.PostgresCluster);
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CreateSeaweedFSServiceRequestBody(
     string Name,
     string ResourceGroup,

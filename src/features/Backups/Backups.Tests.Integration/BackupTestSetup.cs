@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -145,7 +146,8 @@ internal sealed class BackupTestSetup(
         bool failOperation = false,
         bool failPolicy = false,
         Func<bool>? failHistoryContinuation = null,
-        IGitOwnership? ownership = null)
+        IGitOwnership? ownership = null,
+        SecretLeakProbe? leaks = null)
     {
         var host = await FeatureTestHost.StartAsync(
             new ConfigurationBuilder().Build(),
@@ -155,6 +157,9 @@ internal sealed class BackupTestSetup(
             endpoints => endpoints.MapBackupsEndpoints(),
             configureServices: services =>
             {
+                if (leaks is not null)
+                    services.AddLogging(builder =>
+                        builder.AddProvider(leaks).AddFilter<SecretLeakProbe>(null, LogLevel.Trace));
                 services.AddTestDeploymentTargets();
                 services.AddSingleton<DiscoverKubernetesStorageClassNames>(
                     new TestStorageDiscoveryService("standard").GetStorageClassNamesAsync);

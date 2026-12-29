@@ -6,9 +6,6 @@
         <Project Path="src/api/Pole.Server/Pole.Server.csproj"/>
         <Project Path="src/api/ServiceDefaults/ServiceDefaults.csproj"/>
     </Folder>
-    <Folder Name="/examples/">
-        <Project Path="src/examples/Blog/Blog.csproj"/>
-    </Folder>
     <Folder Name="/shared/">
         <Project Path="src/shared/Actors/Actors.csproj"/>
         <Project Path="src/shared/Architecture/Architecture.csproj"/>

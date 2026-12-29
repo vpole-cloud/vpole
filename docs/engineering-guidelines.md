@@ -173,8 +173,10 @@ Keep each Minimal API endpoint with its application boundary in one file: the ro
 A command that REST and GitOps share (`ITenantResourceCommand`) is the exception. The command, its validator, outcome and
 handler live in the feature's `Commands` folder. The endpoint file keeps the route, the HTTP request with its binding
 attributes, and the mapping to the command and from its outcome. The endpoint declares the command with
-`.Sends<TCommand>()`, so startup checks its access declarations as for a bound request. The Git adapter only maps a
-planned operation to the same command. [`RedisServices`](../src/features/RedisServices/README.md#shared-commands) is the reference.
+`.Sends<TCommand>()`, so startup checks its access declarations as for a bound request. Its body and every record in it
+refuse unknown fields with `[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]`, because an ignored field
+would look accepted; `CommandRequestBodyTests` checks this. The Git adapter only maps a planned operation to the same
+command. [`RedisServices`](../src/features/RedisServices/README.md#shared-commands) is the reference.
 Compare both routes in tests with [`ResourceCommandParityTestBase`](../tests/Pole.Tests.Integration/GitOps/ResourceCommandParityTestBase.cs).
 
 What these commands have in common belongs to the feature that owns the rule. It publishes a contract, and each command calls

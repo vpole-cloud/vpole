@@ -5,11 +5,6 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
-using Microsoft.AspNetCore.Http.Json;
-using Microsoft.AspNetCore.Http.Metadata;
-using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using Pole.Features.DeploymentTargets.Application.Endpoints;
 using Pole.Features.Functions.Application.Endpoints;
 using Pole.Features.GitOps.Application.Endpoints.Sources.Previews;
@@ -84,14 +79,11 @@ public sealed class PolymorphicRequestBodyTests(
     [Fact]
     public void Every_abstract_type_of_a_request_body_reports_a_missing_discriminator_as_unreadable_JSON()
     {
-        var options = ApiServices.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions;
+        var options = RequestBodyTypes.Json(ApiServices);
         var found = new SortedDictionary<string, Type>(StringComparer.Ordinal);
-        foreach (var endpoint in ApiServices.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>())
-            if (endpoint.Metadata.GetMetadata<IAcceptsMetadata>()?.RequestType is { } body)
-            {
-                var method = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.FirstOrDefault();
-                FindAbstractTypes(options, body, $"{method} {endpoint.RoutePattern.RawText} body", [], found);
-            }
+        foreach (var (_, path, type) in RequestBodyTypes.Find(ApiServices))
+            if (type.Kind == JsonTypeInfoKind.Object && type.Type.IsAbstract)
+                found[path] = type.Type;
 
         var list = string.Join(Environment.NewLine, found.Select(item => $"{item.Key}: {item.Value.FullName}"));
         Type[] known =
@@ -121,28 +113,4 @@ public sealed class PolymorphicRequestBodyTests(
 
     private static Exception? Read(JsonSerializerOptions options, Type type) =>
         Record.Exception(() => JsonSerializer.Deserialize("{}", type, options));
-
-    private static void FindAbstractTypes(
-        JsonSerializerOptions options,
-        Type type,
-        string path,
-        HashSet<Type> visited,
-        SortedDictionary<string, Type> found)
-    {
-        if (!visited.Add(type))
-            return;
-        var info = options.GetTypeInfo(type);
-        if (info.Kind == JsonTypeInfoKind.Object && type.IsAbstract)
-            found[path] = type;
-        foreach (var property in info.Properties)
-            FindAbstractTypes(options, property.PropertyType, $"{path}.{property.Name}", visited, found);
-        foreach (var derived in info.PolymorphismOptions?.DerivedTypes ?? [])
-            FindAbstractTypes(options, derived.DerivedType, $"{path}<{derived.TypeDiscriminator}>", visited, found);
-        if (info.ElementType is { } element)
-            FindAbstractTypes(options, element, $"{path}[]", visited, found);
-        // Nullable values and F# options hide their value behind a converter.
-        if (info.Kind == JsonTypeInfoKind.None && type.IsGenericType)
-            foreach (var argument in type.GetGenericArguments())
-                FindAbstractTypes(options, argument, path, visited, found);
-    }
 }

@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Text.Json.Serialization;
 using Pole.Actors;
 using Pole.Features.Backups.Application.Archives;
 using Pole.Features.Backups.Application.Destinations;
@@ -71,6 +72,7 @@ public union BackupCommandError(
 public union BackupCommandOutcome(BackupSaved, BackupCommandError);
 
 /// <summary>The two keys of a Secret that open a bucket, by the names of the Secret and its keys.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record BackupStorageCredentials(
     string Secret,
     string AccessKeyIdKey,

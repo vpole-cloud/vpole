@@ -11734,7 +11734,8 @@
           "secretAccessKeyKey": {
             "type": "string"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "BeginGitHubInstallationResponse": {
         "required": ["installUrl", "expiresAtUtc"],
@@ -11765,7 +11766,8 @@
               "type": "string"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "BlockedReferenceView": {
         "required": ["kind", "name"],
@@ -12844,7 +12846,8 @@
               }
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CreateRedisServiceResponse": {
         "required": ["redisId", "placement"],
@@ -13071,7 +13074,8 @@
           "endpoint": {
             "type": "string"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CreateResourceConnectionResponse": {
         "required": ["id", "name", "endpointId", "generation", "status"],
@@ -13165,7 +13169,8 @@
               }
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CreateSeaweedFSServiceResponse": {
         "required": ["seaweedFSId", "placement"],
@@ -13201,7 +13206,8 @@
           "isolationScope": {
             "type": ["null", "string"]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CreateSourceBuildConfigurationBody": {
         "required": ["technicalName", "sourceRepositoryId", "webServiceId", "recipe"],
@@ -18289,7 +18295,8 @@
           "isolationScope": {
             "type": ["null", "string"]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "RedisSpecDto": {
         "required": ["storage"],
@@ -18312,7 +18319,8 @@
           "profile": {
             "type": "string"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "RegistryCredentialRewrapSummary": {
         "required": ["examined", "rewrapped", "concurrentChanges"],
@@ -19741,7 +19749,8 @@
           "name": {
             "type": "string"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ResourceRegistrationDto": {
         "required": [
@@ -20272,7 +20281,8 @@
           "postgresCluster": {
             "type": ["null", "string"]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "SeaweedFSMode": {
         "enum": ["SingleNode", "Replicated"]
@@ -20286,7 +20296,8 @@
           "isolationScope": {
             "type": ["null", "string"]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "SeaweedFSServiceDto": {
         "required": [
@@ -20395,7 +20406,8 @@
           "profile": {
             "type": "string"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "SecretBindingDto": {
         "required": ["id", "name", "consumerType", "consumerId", "usage", "keyMappings"],
@@ -21319,7 +21331,8 @@
               "type": "string"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "SyncRepositorySourceBody": {
         "required": ["expectedRevision", "idempotencyKey"],
@@ -22659,7 +22672,8 @@
           "computeProfile": {
             "type": ["null", "string"]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "UpdateRedisServiceRequestBody": {
         "required": ["tags"],
@@ -22691,7 +22705,8 @@
               }
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "UpdateRedisServiceResponse": {
         "required": ["id", "placement"],
@@ -22746,7 +22761,8 @@
           "computeProfile": {
             "type": ["null", "string"]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "UpdateSeaweedFSServiceRequestBody": {
         "required": ["tags"],
@@ -22798,7 +22814,8 @@
               }
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "UpdateSeaweedFSServiceResponse": {
         "required": ["id", "placement"],
@@ -22825,7 +22842,8 @@
               "type": "string"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "UpdateSourceBuildConfigurationBody": {
         "required": ["recipe", "expectedRevision"],

@@ -100,7 +100,8 @@ public static class TestServiceProviderFactory
                 new Dictionary<string, string?>
                 {
                     ["kubernetes:NamespaceNamePrefix"] = "test",
-                    ["SeaweedFS:DeletionRetention"] = "00:00:01",
+                    // As in the product. The tests run on the system clock, so a short time would end during a slow one.
+                    ["SeaweedFS:DeletionRetention"] = "7.00:00:00",
                 })
             .Build();
         var services = new ServiceCollection();
