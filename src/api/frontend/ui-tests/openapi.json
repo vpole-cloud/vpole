@@ -12709,7 +12709,7 @@
         }
       },
       "CreateFunctionAppRequestBody": {
-        "required": ["name", "functionRoute", "resourceGroupId", "spec", "tags"],
+        "required": ["name", "functionRoute", "resourceGroup", "spec", "tags"],
         "type": "object",
         "properties": {
           "name": {
@@ -12718,11 +12718,11 @@
           "functionRoute": {
             "type": "string"
           },
-          "resourceGroupId": {
+          "resourceGroup": {
             "type": "string"
           },
           "spec": {
-            "$ref": "#/components/schemas/FunctionRevisionRequest"
+            "$ref": "#/components/schemas/FunctionAppSpec"
           },
           "tags": {
             "type": "array",
@@ -12730,20 +12730,18 @@
               "type": "string"
             }
           },
-          "computeProfileId": {
-            "type": ["null", "string"]
-          },
           "placement": {
             "oneOf": [
               {
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/FunctionPlacementRequest"
+                "$ref": "#/components/schemas/FunctionAppPlacementSpec"
               }
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CreateFunctionAppResponse": {
         "required": ["functionAppId", "revisionId", "revisionNumber", "placement"],
@@ -14787,6 +14785,18 @@
           }
         }
       },
+      "FunctionAppPlacementSpec": {
+        "type": "object",
+        "properties": {
+          "isolationScope": {
+            "type": ["null", "string"]
+          },
+          "computeProfile": {
+            "type": ["null", "string"]
+          }
+        },
+        "additionalProperties": false
+      },
       "FunctionAppSpec": {
         "required": ["image", "configuration", "resources", "scaling", "handlers"],
         "type": "object",
@@ -14818,24 +14828,6 @@
       },
       "FunctionAppStatus": {
         "enum": ["Provisioning", "Ready", "Updating", "Suspended", "Failed", "Deleting", "Prepared"]
-      },
-      "FunctionConfiguration": {
-        "required": ["environmentVariables", "secretReferences"],
-        "type": "object",
-        "properties": {
-          "environmentVariables": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            }
-          },
-          "secretReferences": {
-            "type": "object",
-            "additionalProperties": {
-              "$ref": "#/components/schemas/FunctionSecretReference"
-            }
-          }
-        }
       },
       "FunctionConfigurationDto": {
         "required": ["environmentVariables", "secretReferences"],
@@ -15089,15 +15081,6 @@
           }
         }
       },
-      "FunctionPlacementRequest": {
-        "required": ["isolationScopeId"],
-        "type": "object",
-        "properties": {
-          "isolationScopeId": {
-            "type": ["null", "string"]
-          }
-        }
-      },
       "FunctionQuotaAllocation": {
         "required": ["functionAppCount", "totalCpuMillis", "totalMemoryMi", "workloadInstances"],
         "type": "object",
@@ -15210,34 +15193,6 @@
           },
           "message": {
             "type": "string"
-          }
-        }
-      },
-      "FunctionRevisionRequest": {
-        "required": ["image", "configuration", "resources", "scaling", "handlers"],
-        "type": "object",
-        "properties": {
-          "image": {
-            "$ref": "#/components/schemas/FunctionImageRequest"
-          },
-          "configuration": {
-            "$ref": "#/components/schemas/FunctionConfiguration"
-          },
-          "resources": {
-            "$ref": "#/components/schemas/FunctionResources"
-          },
-          "scaling": {
-            "$ref": "#/components/schemas/FunctionScalingPolicy"
-          },
-          "handlers": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FunctionHandlerRequest"
-            }
-          },
-          "internetAccess": {
-            "type": "boolean",
-            "default": false
           }
         }
       },
@@ -15480,18 +15435,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "FunctionSecretReference": {
-        "required": ["secretId", "key"],
-        "type": "object",
-        "properties": {
-          "secretId": {
-            "type": "string"
-          },
-          "key": {
-            "type": "string"
-          }
-        }
       },
       "FunctionSecretReferenceDto": {
         "required": ["secretId", "secret", "key"],

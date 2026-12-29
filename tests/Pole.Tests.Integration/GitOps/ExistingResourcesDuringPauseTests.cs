@@ -245,11 +245,11 @@ public sealed class ExistingResourcesDuringPauseTests(
             .Value);
     }
 
-    private static FunctionRevisionRequest FunctionRevision(int change) => new(
+    private static FunctionAppSpec FunctionRevision(int change) => new(
         new FunctionImageRequest("registry.example", "team/functions", $"user-{change}"),
-        new FunctionConfiguration(
+        new FunctionAppConfiguration(
             ImmutableDictionary<string, string>.Empty,
-            ImmutableDictionary<string, FunctionSecretReference>.Empty),
+            ImmutableDictionary<string, FunctionSecretKey>.Empty),
         new FunctionResources(new FunctionResourceValues(100, 128), new FunctionResourceValues(500, 512)),
         new FunctionScalingPolicy(0, 5, 4, 8, 60, 30),
         [

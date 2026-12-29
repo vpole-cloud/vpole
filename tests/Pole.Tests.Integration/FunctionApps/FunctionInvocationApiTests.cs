@@ -21,6 +21,12 @@ public sealed class FunctionInvocationApiTests(
     MongoReplicaSetFixture fixture
 ) : MediatorIntegrationTestBase(fixture)
 {
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        Services.ActAs(Data.User);
+    }
+
     [Fact]
     public async Task History_and_manual_retry_are_tenant_scoped()
     {
@@ -235,15 +241,13 @@ public sealed class FunctionInvocationApiTests(
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = (await Mediator.Send(
-            new CreateFunctionAppRequest(
-                new CreateFunctionAppRequestBody(
-                    "timer-functions",
-                    $"timers-{Data.TenantId}",
-                    group.Id,
-                    RevisionRequest(),
-                    []),
+            new CreateFunctionApp(
                 Data.TenantId,
-                Data.User))).RequireSuccess();
+                "timer-functions",
+                $"timers-{Data.TenantId}",
+                group.Name,
+                RevisionRequest(),
+                []))).RequireCreated();
         var markReady = Services.GetRequiredService<MarkFunctionRevisionReady>();
         var promote = Services.GetRequiredService<PromoteFunctionRevision>();
         (await markReady(Data.TenantId, created.FunctionAppId, created.RevisionId)).RequireLifecycleSuccess();
@@ -254,11 +258,11 @@ public sealed class FunctionInvocationApiTests(
         return (created.FunctionAppId, created.RevisionId, timer);
     }
 
-    private static FunctionRevisionRequest RevisionRequest() => new(
+    private static FunctionAppSpec RevisionRequest() => new(
         new FunctionImageRequest("registry.example", "team/functions", "v1"),
-        new FunctionConfiguration(
+        new FunctionAppConfiguration(
             ImmutableDictionary<string, string>.Empty,
-            ImmutableDictionary<string, FunctionSecretReference>.Empty),
+            ImmutableDictionary<string, FunctionSecretKey>.Empty),
         new FunctionResources(new FunctionResourceValues(100, 128), new FunctionResourceValues(500, 512)),
         new FunctionScalingPolicy(0, 5, 4, 8, 60, 30),
         [

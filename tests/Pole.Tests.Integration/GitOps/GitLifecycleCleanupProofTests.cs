@@ -22,6 +22,7 @@ using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Application.ResourceGroups;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.ResourceGroups.Domain;
+using Pole.Mediator;
 using Pole.Tests.Integration.FunctionApps;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
@@ -308,35 +309,36 @@ public sealed class GitLifecycleCleanupProofTests(
                 IsolationScopeFactory.DefaultOptions);
         if (!defaultScope)
             await Scopes.InsertOneAsync(scope);
+        using var user = Services.CreateScope();
+        user.ServiceProvider.ActAs(Data.User);
+        var mediator = user.ServiceProvider.GetRequiredService<IMediator>();
         var children = new List<FunctionApp>();
         for (var i = 0; i < count; i++)
         {
             var name = "child-" + i;
-            var response = (await Mediator.Send(
-                new CreateFunctionAppRequest(
-                    new CreateFunctionAppRequestBody(
-                        name,
-                        name,
-                        group.Id,
-                        new FunctionRevisionRequest(
-                            new FunctionImageRequest("registry.example", "function", "v1"),
-                            new FunctionConfiguration(
-                                ImmutableDictionary<string, string>.Empty,
-                                ImmutableDictionary<string, FunctionSecretReference>.Empty),
-                            new FunctionResources(
-                                new FunctionResourceValues(100, 128),
-                                new FunctionResourceValues(500, 512)),
-                            new FunctionScalingPolicy(0, 1, 1, 2, 60, 30),
-                            [
-                                new FunctionHandlerRequest(
-                                    "http",
-                                    1,
-                                    new HttpFunctionTriggerRequest("hello", ["GET"], FunctionExposure.Internal)),
-                            ]),
-                        [],
-                        Placement: new FunctionPlacementRequest(scope.Id)),
+            var response = (await mediator.Send(
+                new CreateFunctionApp(
                     Data.TenantId,
-                    Data.User))).RequireSuccess();
+                    name,
+                    name,
+                    group.Name,
+                    new FunctionAppSpec(
+                        new FunctionImageRequest("registry.example", "function", "v1"),
+                        new FunctionAppConfiguration(
+                            ImmutableDictionary<string, string>.Empty,
+                            ImmutableDictionary<string, FunctionSecretKey>.Empty),
+                        new FunctionResources(
+                            new FunctionResourceValues(100, 128),
+                            new FunctionResourceValues(500, 512)),
+                        new FunctionScalingPolicy(0, 1, 1, 2, 60, 30),
+                        [
+                            new FunctionHandlerRequest(
+                                "http",
+                                1,
+                                new HttpFunctionTriggerRequest("hello", ["GET"], FunctionExposure.Internal)),
+                        ]),
+                    [],
+                    new FunctionAppPlacementSpec(scope.Name)))).RequireCreated();
             children.Add(await DbContext.FunctionApps.Find(item => item.Id == response.FunctionAppId).SingleAsync());
         }
 

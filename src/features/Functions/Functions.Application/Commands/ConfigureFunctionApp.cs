@@ -47,20 +47,7 @@ public sealed record ConfigureFunctionApp(
     ResourceCommandEffect ITenantResourceCommand.Effect => ResourceCommandEffect.Apply;
     string ITenantResourceByNameOperation.ResourceName => Name;
 
-    IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets => SecretNames.Select(SecretTarget);
-
-    internal IEnumerable<string> SecretNames =>
-        Spec?.Configuration
-            ?.SecretReferences
-            ?.Values
-            .Select(reference => reference?.Secret ?? "")
-            .Distinct(StringComparer.Ordinal) ?? [];
-
-    /// <summary>Reading a Secret is enough to name it. Its value still needs a binding for this app.</summary>
-    internal static ResourceTarget SecretTarget(string name) => ResourceTarget.KnownByName(
-        SecretResourceType.Id.Value,
-        name,
-        ResourceAccess.Read);
+    IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets => NamedFunctionSecrets.TargetsOf(Spec);
 }
 
 public sealed class ConfigureFunctionAppValidator : AbstractValidator<ConfigureFunctionApp>
@@ -163,7 +150,11 @@ internal sealed class ConfigureFunctionAppHandler(
                         command.Tags,
                         quota,
                         PreviousSecrets(revisions),
-                        placement,
+                        new FunctionPlacementVersion(
+                            placement.DeploymentId,
+                            placement.Revision,
+                            placement.IsolationScopeId,
+                            placement.Compute.ComputeProfileId),
                         compute),
                     session,
                     token);
@@ -195,10 +186,7 @@ internal sealed class ConfigureFunctionAppHandler(
                 ByUser: true,
                 appId,
                 null,
-                command.SecretNames.ToImmutableDictionary(
-                    name => name,
-                    name => authorizedNames.TargetIdOf(command, ConfigureFunctionApp.SecretTarget(name), actor)!,
-                    StringComparer.Ordinal));
+                NamedFunctionSecrets.IdsOf(command.Spec, command, authorizedNames, actor));
 
         var accepted = command.Accepted ?? throw new InvalidOperationException(
             "An automation actor configures only an app that it accepted.");

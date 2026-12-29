@@ -14,21 +14,8 @@ internal static class FunctionAppWrites
     public static ConfigureFunctionApp Change(
         this IntegrationTestData data,
         string name,
-        FunctionRevisionRequest spec,
-        ImmutableHashSet<string>? tags = null) => new(data.TenantId, name, spec.WithoutSecrets(), tags ?? []);
+        FunctionAppSpec spec,
+        ImmutableHashSet<string>? tags = null) => new(data.TenantId, name, spec, tags ?? []);
 
     public static DeleteFunctionApp Deletion(this IntegrationTestData data, string name) => new(data.TenantId, name);
-
-    /// <summary>The creation still names Secrets by ID, so these values must have none.</summary>
-    public static FunctionAppSpec WithoutSecrets(this FunctionRevisionRequest spec) => new(
-        spec.Image,
-        new FunctionAppConfiguration(
-            spec.Configuration.EnvironmentVariables,
-            spec.Configuration.SecretReferences.IsEmpty
-                ? ImmutableDictionary<string, FunctionSecretKey>.Empty
-                : throw new ArgumentException("These values name a Secret by its ID.", nameof(spec))),
-        spec.Resources,
-        spec.Scaling,
-        spec.Handlers,
-        spec.InternetAccess);
 }

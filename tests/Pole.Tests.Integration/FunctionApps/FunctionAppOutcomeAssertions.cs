@@ -14,12 +14,16 @@ namespace Pole.Tests.Integration.FunctionApps;
 
 internal static class FunctionAppOutcomeAssertions
 {
-    public static CreateFunctionAppResponse RequireSuccess(this MediatorResult<CreateFunctionAppOutcome> result) =>
-        result.HandlerOutcome() switch
-        {
-            CreateFunctionAppResponse response => response,
-            CreateFunctionAppError error => throw UnexpectedFailure(error),
-        };
+    /// <summary>What the API answers for a created app: it always has a first revision and a placement.</summary>
+    public static CreateFunctionAppResponse RequireCreated(this MediatorResult<FunctionCommandOutcome> result)
+    {
+        var saved = result.RequireSuccess();
+        return new CreateFunctionAppResponse(
+            saved.FunctionAppId,
+            saved.RevisionId!,
+            saved.RevisionNumber,
+            saved.Placement!);
+    }
 
     public static FunctionAppSaved RequireSuccess(this MediatorResult<FunctionCommandOutcome> result) =>
         result.HandlerOutcome() switch

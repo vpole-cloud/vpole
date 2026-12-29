@@ -23,6 +23,10 @@ public sealed class FunctionCommandParityTests(
     MongoReplicaSetFixture fixture
 ) : FunctionCommandTestBase(fixture)
 {
+    /// <summary>
+    ///     A user creates an app in one step and Git in two, so Git also records its configuration. Everything else is
+    ///     the same.
+    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -32,12 +36,22 @@ public sealed class FunctionCommandParityTests(
         if (ingress)
             await UseIngressAsync();
         var before = await UsageAsync();
-        await ApplyFilesAsync(Declaration(), "created");
+        await ApplyFilesAsync(Declaration(secret: false), "created");
         var declared = await UsageAsync();
 
-        await CreateAsync();
+        Saved(await SendAsync(Creation()));
 
-        await AssertSameStateAsync();
+        await AssertSameStateAsync(different: "Audit");
+        Assert.Equal(
+            [
+                "pole/function-app.created computeProfile",
+                "pole/function-app.updated image.tag, scaling.minInstances, scaling.maxInstances, " +
+                "environmentVariables, handlers, tags",
+            ],
+            await RecordsAsync(Declared));
+        Assert.Equal(
+            ["pole/function-app.created image.tag, computeProfile, scaling.minInstances, scaling.maxInstances"],
+            await RecordsAsync(Requested));
         Assert.True(declared[CpuQuota.QuotaKey.Value] > before[CpuQuota.QuotaKey.Value]);
         Assert.Equal(Growth(before, declared), Growth(declared, await UsageAsync()));
         // The public address of a function is the gateway's, so its placement has none.
@@ -121,6 +135,9 @@ public sealed class FunctionCommandParityTests(
         Assert.Equal(
             new FunctionAppNameTaken(Declared),
             Refused(await SendAsync(await PreparationAsync(Declared, RouteOf(Requested)))));
+        Assert.Equal(
+            new FunctionAppNameTaken(Declared),
+            Refused(await SendAsync(Creation(Declared, RouteOf(Requested)))));
         await AssertBlockedAsync(await Apply(Declaration()), nameof(DeclarationAdoptionRequired));
 
         Assert.Equal(before, await CountsAsync());
@@ -137,6 +154,7 @@ public sealed class FunctionCommandParityTests(
         var usage = await UsageAsync();
 
         Assert.Equal(new FunctionRouteTaken(route), Refused(await SendAsync(await PreparationAsync(route: route))));
+        Assert.Equal(new FunctionRouteTaken(route), Refused(await SendAsync(Creation(route: route))));
         Assert.Equal(RepositoryPipelineStatus.Blocked, (await Apply(Declaration(route: route))).Status);
 
         Assert.Equal(before, await CountsAsync());
@@ -176,6 +194,7 @@ public sealed class FunctionCommandParityTests(
                     {
                         Spec = change.Spec with { Scaling = change.Spec.Scaling with { MaxInstances = 4 } },
                     })));
+        Assert.IsType<QuotaExecutionError>(Refused(await SendAsync(Creation("another-app"))));
 
         Assert.Equal(before, await CountsAsync());
         Assert.Equal(usage, await UsageAsync());
@@ -201,6 +220,9 @@ public sealed class FunctionCommandParityTests(
             new FunctionReferenceUnavailable(FunctionReference.ComputeProfile, "large"),
             Refused(await SendAsync(Change("two", compute: "large"))));
         Assert.Equal(
+            new FunctionReferenceUnavailable(FunctionReference.ComputeProfile, "small"),
+            Refused(await SendAsync(Creation("another-app"))));
+        Assert.Equal(
             RepositoryPipelineStatus.Blocked,
             (await Apply(Declaration("two", compute: "large"), commit: "large")).Status);
         Assert.Equal(before, await CountsAsync());
@@ -209,6 +231,11 @@ public sealed class FunctionCommandParityTests(
         Saved(await SendAsync(Change("two", compute: "small")));
         await AssertSameStateAsync();
     }
+
+    private async Task<string[]> RecordsAsync(string name) =>
+        (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, (await AppAsync(name)).Id)).Select(record =>
+            $"{record.ActionId} {string.Join(", ", record.Changes.Select(change => change.Field))}")
+        .ToArray();
 
     private async Task<string[]> TriggersAsync(int revisionNumber)
     {

@@ -86,11 +86,9 @@ public sealed class FunctionsReadScopeContractTests(
         $"{Route}/{_names[resourceId]}",
         FunctionsPermissions.Write,
         TenantRole.Member,
-        Json(
-            new UpdateFunctionAppRequestBody(
-                RevisionRequest().WithoutSecrets(),
-                [],
-                new UpdateFunctionAppPlacement("another"))));
+        Json(new UpdateFunctionAppRequestBody(RevisionRequest(), [], new UpdateFunctionAppPlacement("another"))));
+
+    protected override bool CreatesByGroupName => true;
 
     protected override GuardedAction Create(string resourceGroupId) => new(
         "create",
@@ -102,7 +100,7 @@ public sealed class FunctionsReadScopeContractTests(
             new CreateFunctionAppRequestBody(
                 "scoped-create",
                 "scoped-create",
-                resourceGroupId,
+                new[] { VisibleA, Hidden }.Single(group => group.Id == resourceGroupId).Name,
                 RevisionRequest(),
                 [])));
 
@@ -111,11 +109,11 @@ public sealed class FunctionsReadScopeContractTests(
         body,
         new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } });
 
-    private static FunctionRevisionRequest RevisionRequest() => new(
+    private static FunctionAppSpec RevisionRequest() => new(
         new FunctionImageRequest("registry.example", "team/functions", "v1"),
-        new FunctionConfiguration(
+        new FunctionAppConfiguration(
             ImmutableDictionary<string, string>.Empty,
-            ImmutableDictionary<string, FunctionSecretReference>.Empty),
+            ImmutableDictionary<string, FunctionSecretKey>.Empty),
         new FunctionResources(new FunctionResourceValues(100, 128), new FunctionResourceValues(500, 512)),
         new FunctionScalingPolicy(0, 5, 4, 8, 60, 30),
         [

@@ -105,15 +105,13 @@ public sealed class FunctionServingDuringDeploymentTests(
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = (await Mediator.Send(
-            new CreateFunctionAppRequest(
-                new CreateFunctionAppRequestBody(
-                    "serving",
-                    $"serving-{Data.TenantId}",
-                    group.Id,
-                    RevisionRequest(),
-                    []),
+            new CreateFunctionApp(
                 Data.TenantId,
-                Data.User))).RequireSuccess();
+                "serving",
+                $"serving-{Data.TenantId}",
+                group.Name,
+                RevisionRequest(),
+                []))).RequireCreated();
         await ChangeDeploymentAsync(created, Applied);
         (await Services.GetRequiredService<MarkFunctionRevisionReady>()(
             Data.TenantId,
@@ -139,11 +137,11 @@ public sealed class FunctionServingDuringDeploymentTests(
     private Task<FunctionApp> AppAsync(CreateFunctionAppResponse created) =>
         DbContext.FunctionApps.Find(item => item.Id == created.FunctionAppId).SingleAsync();
 
-    private static FunctionRevisionRequest RevisionRequest() => new(
+    private static FunctionAppSpec RevisionRequest() => new(
         new FunctionImageRequest("registry.example", "team/functions", "v1"),
-        new FunctionConfiguration(
+        new FunctionAppConfiguration(
             ImmutableDictionary<string, string>.Empty,
-            ImmutableDictionary<string, FunctionSecretReference>.Empty),
+            ImmutableDictionary<string, FunctionSecretKey>.Empty),
         new FunctionResources(new FunctionResourceValues(100, 128), new FunctionResourceValues(500, 512)),
         new FunctionScalingPolicy(0, 5, 4, 8, 60, 30),
         [

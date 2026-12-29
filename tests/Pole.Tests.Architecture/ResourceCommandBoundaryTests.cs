@@ -18,22 +18,23 @@ public sealed class ResourceCommandBoundaryTests
 {
     /// <summary>Features whose REST and GitOps mutations are already shared.</summary>
     private static readonly string[] Features =
-        ["RedisServices", "SeaweedFS", "ResourceConnections", "Secrets", "Backups"];
+        ["RedisServices", "SeaweedFS", "ResourceConnections", "Secrets", "Backups", "Functions"];
 
     /// <summary>
-    ///     Features whose declarations already send the shared commands while their endpoints do not yet (#347, #348).
+    ///     Features whose declarations already send the shared commands while their endpoints do not yet (#347).
     /// </summary>
-    private static readonly string[] FeaturesOfDeclarations = ["Functions", "WebServices"];
+    private static readonly string[] FeaturesOfDeclarations = ["WebServices"];
 
     /// <summary>
     ///     Endpoints of operations that only a user has: Git declares neither buckets nor credentials, and it neither makes
-    ///     nor restores a copy, nor forgets the archive of a stopped policy.
+    ///     nor restores a copy, nor forgets the archive of a stopped policy, nor repeats a failed run of a function.
     /// </summary>
     private static readonly string[] UserOnlyEndpoints =
     [
         "src/features/Backups/Backups.Application/Endpoints/Archives/ForgetBackupArchive.cs",
         "src/features/Backups/Backups.Application/Endpoints/Operations/RestoreBackup.cs",
         "src/features/Backups/Backups.Application/Endpoints/Operations/RunBackup.cs",
+        "src/features/Functions/Functions.Application/Endpoints/RetryFunctionInvocation.cs",
         "src/features/SeaweedFS/SeaweedFS.Application/Endpoints/Buckets/",
         "src/features/SeaweedFS/SeaweedFS.Application/Endpoints/Services/GetSeaweedFSCredentials.cs",
     ];
@@ -48,7 +49,7 @@ public sealed class ResourceCommandBoundaryTests
     ///     write: they are steps inside the transaction of an adoption, and no user can send them.
     /// </summary>
     private const string AllowedService
-        = @"^((Load|Find|Resolve|Select|Fence)[A-Z]\w*|IMongoCollection<\w+>|IMediator|IActorContext|SeaweedFSQueries|Backup(Archive|Destination|Policy)Queries|AuthorizedNames|ITenantPermissionEvaluator|IGitOpsMutations|IGitOperationCommands|IGitLifecyclePlanGuard|MongoRunTransaction|ResourceGroupLocators|ResourceConnectionEndpointCatalog|ResourceConnectionTopologyAdmission|SecretBindingConsumerCatalog|SecretPlanningFence|NameAdoptedSecretBinding|BindAdoptedWebServicePlacement|TimeProvider)$";
+        = @"^((Load|Find|Resolve|Select|Fence)[A-Z]\w*|IMongoCollection<\w+>|IMediator|IActorContext|SeaweedFSQueries|DescribeFunctionRevisions|FunctionPublicAddress|Backup(Archive|Destination|Policy)Queries|AuthorizedNames|ITenantPermissionEvaluator|IGitOpsMutations|IGitOperationCommands|IGitLifecyclePlanGuard|MongoRunTransaction|ResourceGroupLocators|ResourceConnectionEndpointCatalog|ResourceConnectionTopologyAdmission|SecretBindingConsumerCatalog|SecretPlanningFence|NameAdoptedSecretBinding|BindAdoptedWebServicePlacement|TimeProvider)$";
 
     [Fact]
     public void Entries_change_resources_only_through_commands()

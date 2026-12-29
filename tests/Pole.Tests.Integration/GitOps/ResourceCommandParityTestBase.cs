@@ -213,10 +213,13 @@ public abstract class ResourceCommandParityTestBase(
         return (await sources.RunAsync(owner.TenantId, owner.Id, scheduled.RunId, default))!;
     }
 
-    private protected async Task AssertSameStateAsync()
+    /// <param name="different">A part that differs on purpose. The test states both values of it.</param>
+    private protected async Task AssertSameStateAsync(string? different = null)
     {
         var declared = await StateAsync(Declared);
         var requested = await StateAsync(Requested);
+        if (different is not null)
+            Assert.True(declared.Remove(different) && requested.Remove(different));
 
         Assert.Equal(declared.Keys, requested.Keys);
         foreach (var (part, state) in declared)

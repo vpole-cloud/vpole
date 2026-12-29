@@ -60,20 +60,20 @@ public sealed class FunctionNameRuleTests(
     [Fact]
     public void Api_follows_the_rules()
     {
-        var validator = new CreateFunctionAppRequestBodyValidator();
+        var validator = new CreateFunctionAppValidator();
 
         foreach (var (name, valid) in Names)
-            AssertRefused(name, valid, Body(name, "orders"), nameof(CreateFunctionAppRequestBody.Name));
+            AssertRefused(name, valid, Creation(name, "orders"), nameof(CreateFunctionApp.Name));
         foreach (var (route, valid) in Routes)
-            AssertRefused(route, valid, Body("orders", route), nameof(CreateFunctionAppRequestBody.FunctionRoute));
+            AssertRefused(route, valid, Creation("orders", route), nameof(CreateFunctionApp.FunctionRoute));
 
         void AssertRefused(
             string value,
             bool valid,
-            CreateFunctionAppRequestBody body,
+            CreateFunctionApp command,
             string field)
         {
-            var fields = validator.Validate(body).Errors.Select(error => error.PropertyName).ToArray();
+            var fields = validator.Validate(command).Errors.Select(error => error.PropertyName).ToArray();
             Assert.True(fields.SequenceEqual(valid ? [] : [field]), $"'{value}': {string.Join(", ", fields)}");
         }
     }
@@ -103,15 +103,16 @@ public sealed class FunctionNameRuleTests(
         }
     }
 
-    private static CreateFunctionAppRequestBody Body(string name, string route) => new(
+    private static CreateFunctionApp Creation(string name, string route) => new(
+        "tenant",
         name,
         route,
-        "507f1f77bcf86cd799439011",
-        new FunctionRevisionRequest(
+        "demo",
+        new FunctionAppSpec(
             new FunctionImageRequest("registry.example", "team/functions", "v1"),
-            new FunctionConfiguration(
+            new FunctionAppConfiguration(
                 ImmutableDictionary<string, string>.Empty,
-                ImmutableDictionary<string, FunctionSecretReference>.Empty),
+                ImmutableDictionary<string, FunctionSecretKey>.Empty),
             new FunctionResources(new FunctionResourceValues(100, 128), new FunctionResourceValues(500, 512)),
             new FunctionScalingPolicy(0, 5, 4, 8, 60, 30),
             [

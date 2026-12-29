@@ -135,9 +135,11 @@ public sealed class FunctionDriftTests(
         var detail = await ActivatorUtilities.CreateInstance<GetFunctionAppByIdHandler>(Services)
             .HandleAsync(new GetFunctionAppByIdRequest(original.Id, original.TenantId));
         Assert.NotNull(Assert.IsType<FunctionAppDetailsDto>(detail.Value).FunctionApp.GitOps);
-        var manualSpec = new FunctionRevisionRequest(
+        var manualSpec = new FunctionAppSpec(
             new FunctionImageRequest("example.test", "function", "manual"),
-            second.Spec.Configuration,
+            new FunctionAppConfiguration(
+                second.Spec.Configuration.EnvironmentVariables,
+                ImmutableDictionary<string, FunctionSecretKey>.Empty),
             second.Spec.Resources,
             second.Spec.Scaling,
             [

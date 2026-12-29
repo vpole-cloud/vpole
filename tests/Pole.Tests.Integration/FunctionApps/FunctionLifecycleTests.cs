@@ -401,16 +401,13 @@ public sealed class FunctionLifecycleTests(
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var result = (await Mediator.Send(
-            new CreateFunctionAppRequest(
-                new CreateFunctionAppRequestBody(
-                    "reviewed-functions",
-                    "reviewed-functions",
-                    group.Id,
-                    Revision(),
-                    [],
-                    Placement: new FunctionPlacementRequest(null)),
+            new CreateFunctionApp(
                 Data.TenantId,
-                Data.User))).RequireSuccess();
+                "reviewed-functions",
+                "reviewed-functions",
+                group.Name,
+                Revision(),
+                []))).RequireCreated();
         return await Load(result.FunctionAppId);
     }
 
@@ -450,11 +447,11 @@ public sealed class FunctionLifecycleTests(
         return string.Join("\n", result);
     }
 
-    private static FunctionRevisionRequest Revision() => new(
+    private static FunctionAppSpec Revision() => new(
         new FunctionImageRequest("registry.example", "team/functions", "v1"),
-        new FunctionConfiguration(
+        new FunctionAppConfiguration(
             ImmutableDictionary<string, string>.Empty,
-            ImmutableDictionary<string, FunctionSecretReference>.Empty),
+            ImmutableDictionary<string, FunctionSecretKey>.Empty),
         new FunctionResources(new FunctionResourceValues(100, 128), new FunctionResourceValues(500, 512)),
         new FunctionScalingPolicy(0, 5, 4, 8, 60, 30),
         [

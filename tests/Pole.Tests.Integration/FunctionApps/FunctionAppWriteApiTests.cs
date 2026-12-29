@@ -164,6 +164,51 @@ public sealed class FunctionAppWriteApiTests(
     }
 
     [Fact]
+    public async Task A_creation_that_nobody_can_use_is_refused()
+    {
+        var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
+        var taken = Creation(group.Name, "taken");
+        await AssertAcceptedAsync(await PostAsync(taken));
+
+        var name = Creation(group.Name, "taken");
+        name["functionRoute"] = "another-route";
+        await AssertProblemAsync(await PostAsync(name), HttpStatusCode.Conflict, "function-apps.name-already-exists");
+        var route = Creation(group.Name, App);
+        route["functionRoute"] = taken["functionRoute"]!.DeepClone();
+        await AssertProblemAsync(await PostAsync(route), HttpStatusCode.Conflict, "function-apps.route-already-exists");
+        await AssertProblemAsync(
+            await PostAsync(Creation("absent", App)),
+            HttpStatusCode.NotFound,
+            "resource-groups.not-found");
+        var secret = Creation(group.Name, App);
+        secret["spec"]!["configuration"]!["secretReferences"]!["TOKEN"] = Reference("absent");
+        await AssertProblemAsync(await PostAsync(secret), HttpStatusCode.NotFound, "secrets.not-found");
+        foreach (var field in new[] { "isolationScope", "computeProfile" })
+        {
+            var placement = Creation(group.Name, App);
+            placement["placement"] = new JsonObject { [field] = "absent" };
+            var problem = await AssertProblemAsync(
+                await PostAsync(placement),
+                HttpStatusCode.UnprocessableEntity,
+                "function-apps.reference-unavailable");
+            Assert.Equal(
+                ($"placement.{field}", "absent"),
+                (problem["field"]!.GetValue<string>(), problem["name"]!.GetValue<string>()));
+        }
+
+        foreach (var (field, value) in new[]
+                     { ("name", "Orders"), ("functionRoute", "api"), ("resourceGroupId", group.Id) })
+        {
+            var invalid = Creation(group.Name, App);
+            invalid[field] = value;
+            using var refused = await PostAsync(invalid);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        }
+
+        await AssertAcceptedAsync(await PostAsync(Creation(group.Name, App)));
+    }
+
+    [Fact]
     public async Task A_deletion_confirms_the_connections_that_it_removes()
     {
         var id = await CreateAsync();
@@ -192,14 +237,20 @@ public sealed class FunctionAppWriteApiTests(
     private async Task<string> CreateAsync()
     {
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var body = Body("v1");
-        body["name"] = App;
-        body["functionRoute"] = $"{App}-{Data.TenantId}";
-        body["resourceGroupId"] = group.Id;
-        using var response = await Client.PostAsJsonAsync($"{Route}/", body);
-        var created = await AssertAcceptedAsync(response);
+        var created = await AssertAcceptedAsync(await PostAsync(Creation(group.Name, App)));
         return created["functionAppId"]!.GetValue<string>();
     }
+
+    private JsonObject Creation(string group, string name)
+    {
+        var body = Body("v1");
+        body["name"] = name;
+        body["functionRoute"] = $"{name}-{Data.TenantId}";
+        body["resourceGroup"] = group;
+        return body;
+    }
+
+    private Task<HttpResponseMessage> PostAsync(JsonNode body) => Client.PostAsJsonAsync($"{Route}/", body);
 
     private async Task BindTokenAsync()
     {

@@ -42,7 +42,7 @@ public sealed class FunctionAppIntegrationTests(
     public async Task Latest_accepted_configuration_survives_failed_runtime_and_cleared_pointers()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = await CreateAsync(group.Id);
+        var created = await CreateAsync(group.Name);
         (await Services.GetRequiredService<FailFunctionRevision>()(
             Data.TenantId,
             created.FunctionAppId,
@@ -60,50 +60,6 @@ public sealed class FunctionAppIntegrationTests(
     }
 
     [Fact]
-    public async Task Missing_logical_secret_rolls_back_create_and_all_revision_events()
-    {
-        var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var spec = RevisionRequest("*/5 * * * *") with
-        {
-            Configuration = new FunctionConfiguration(
-                ImmutableDictionary<string, string>.Empty,
-                ImmutableDictionary<string, FunctionSecretReference>.Empty.Add(
-                    "TOKEN",
-                    new FunctionSecretReference("507f1f77bcf86cd799439099", "token"))),
-        };
-        var result = (await Mediator.Send(
-            new CreateFunctionAppRequest(
-                new CreateFunctionAppRequestBody(
-                    "secret-functions",
-                    $"secret-functions-{Data.TenantId}",
-                    group.Id,
-                    spec,
-                    []),
-                Data.TenantId,
-                Data.User))).HandlerOutcome();
-        var error = Assert.IsAssignableFrom<CreateFunctionAppError>(result.Value);
-        Assert.IsType<FunctionSecretReferenceRejected>(error.Value);
-        Assert.Equal(
-            0,
-            await DbContext.FunctionApps.CountDocumentsAsync(
-                Builders<FunctionApp>.Filter.Eq(item => item.TenantId, Data.TenantId)));
-        Assert.Equal(
-            0,
-            await DbContext.FunctionRevisions.CountDocumentsAsync(
-                Builders<FunctionRevision>.Filter.Eq(item => item.TenantId, Data.TenantId)));
-        Assert.Equal(
-            0,
-            await DbContext.ResourceDeployments.CountDocumentsAsync(item =>
-                item.TenantId == Data.TenantId && item.ResourceType == FunctionResourceDeployment.ResourceType.Value));
-        Assert.Equal(
-            0,
-            await DbContext.CountOutboxMessagesAsync(Data.TenantId, "pole.functions/v1/function-app-created"));
-        Assert.Equal(
-            0,
-            await DbContext.CountOutboxMessagesAsync(Data.TenantId, "pole.functions/v1/function-revision-created"));
-    }
-
-    [Fact]
     public async Task Create_uses_explicit_named_scope_placement()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
@@ -114,16 +70,14 @@ public sealed class FunctionAppIntegrationTests(
             IsolationScopeFactory.DefaultOptions);
         await Fixture.Database.GetCollection<IsolationScope>("IsolationScopes").InsertOneAsync(scope);
         var created = (await Mediator.Send(
-            new CreateFunctionAppRequest(
-                new CreateFunctionAppRequestBody(
-                    "scoped-functions",
-                    $"scoped-functions-{Data.TenantId}",
-                    group.Id,
-                    RevisionRequest("*/5 * * * *"),
-                    [],
-                    Placement: new FunctionPlacementRequest(scope.Id)),
+            new CreateFunctionApp(
                 Data.TenantId,
-                Data.User))).RequireSuccess();
+                "scoped-functions",
+                $"scoped-functions-{Data.TenantId}",
+                group.Name,
+                RevisionRequest("*/5 * * * *"),
+                [],
+                new FunctionAppPlacementSpec(scope.Name)))).RequireCreated();
         var placement = await DbContext.ResourceDeployments
             .Find(item => item.ResourceId == created.FunctionAppId)
             .SingleAsync();
@@ -132,41 +86,10 @@ public sealed class FunctionAppIntegrationTests(
     }
 
     [Fact]
-    public async Task Create_maps_resource_group_not_found_from_registration_to_function_outcome()
-    {
-        var result = await Mediator.Send(
-            new CreateFunctionAppRequest(
-                new CreateFunctionAppRequestBody(
-                    "missing-group-functions",
-                    $"missing-group-functions-{Data.TenantId}",
-                    "507f1f77bcf86cd799439013",
-                    RevisionRequest("*/5 * * * *"),
-                    []),
-                Data.TenantId,
-                Data.User));
-
-        Assert.IsType<ResourceRegistrationResourceGroupNotFound>(
-            result.HandlerOutcome() switch
-            {
-                CreateFunctionAppError error => error switch
-                {
-                    ResourceRegistrationMutationError registrationError => registrationError switch
-                    {
-                        ResourceRegistrationResourceGroupNotFound notFound => notFound,
-                        _ => throw new InvalidOperationException(
-                            "Expected a Resource Group not-found registration outcome."),
-                    },
-                    _ => throw new InvalidOperationException("Expected a Resource Group not-found outcome."),
-                },
-                _ => throw new InvalidOperationException("Expected a Function App creation failure outcome."),
-            });
-    }
-
-    [Fact]
     public async Task Promotion_requires_and_preserves_a_durable_ready_boundary()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = await CreateAsync(group.Id);
+        var created = await CreateAsync(group.Name);
         var markReady = Services.GetRequiredService<MarkFunctionRevisionReady>();
         var promote = Services.GetRequiredService<PromoteFunctionRevision>();
         var retire = Services.GetRequiredService<RetireFunctionRevision>();
@@ -196,7 +119,7 @@ public sealed class FunctionAppIntegrationTests(
     public async Task Promotion_is_idempotent_when_another_promotion_commits_between_lifecycle_reads()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = await CreateAsync(group.Id);
+        var created = await CreateAsync(group.Name);
         (await Services.GetRequiredService<MarkFunctionRevisionReady>()(
             Data.TenantId,
             created.FunctionAppId,
@@ -248,7 +171,7 @@ public sealed class FunctionAppIntegrationTests(
     public async Task Create_and_promote_atomically_publish_revision_and_routes()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = await CreateAsync(group.Id);
+        var created = await CreateAsync(group.Name);
         var markReady = Services.GetRequiredService<MarkFunctionRevisionReady>();
         var promote = Services.GetRequiredService<PromoteFunctionRevision>();
 
@@ -302,7 +225,7 @@ public sealed class FunctionAppIntegrationTests(
     public async Task Update_creates_immutable_revision_and_reconciles_trigger_identity()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = await CreateAsync(group.Id);
+        var created = await CreateAsync(group.Name);
         var markReady = Services.GetRequiredService<MarkFunctionRevisionReady>();
         var promote = Services.GetRequiredService<PromoteFunctionRevision>();
         (await MarkReadyAndPromoteAsync(markReady, promote, Data.TenantId, created.FunctionAppId, created.RevisionId))
@@ -369,7 +292,7 @@ public sealed class FunctionAppIntegrationTests(
     public async Task Promotion_repins_unchanged_timer_without_resetting_next_occurrence()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = await CreateAsync(group.Id);
+        var created = await CreateAsync(group.Name);
         var markReady = Services.GetRequiredService<MarkFunctionRevisionReady>();
         var promote = Services.GetRequiredService<PromoteFunctionRevision>();
         (await MarkReadyAndPromoteAsync(markReady, promote, Data.TenantId, created.FunctionAppId, created.RevisionId))
@@ -398,7 +321,7 @@ public sealed class FunctionAppIntegrationTests(
     public async Task Retire_transitions_only_draining_revision_and_publishes_event_once()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = await CreateAsync(group.Id);
+        var created = await CreateAsync(group.Name);
         var markReady = Services.GetRequiredService<MarkFunctionRevisionReady>();
         var promote = Services.GetRequiredService<PromoteFunctionRevision>();
         var retire = Services.GetRequiredService<RetireFunctionRevision>();
@@ -430,7 +353,7 @@ public sealed class FunctionAppIntegrationTests(
     public async Task Retire_is_blocked_while_revision_has_durable_work()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = await CreateAsync(group.Id);
+        var created = await CreateAsync(group.Name);
         var markReady = Services.GetRequiredService<MarkFunctionRevisionReady>();
         var promote = Services.GetRequiredService<PromoteFunctionRevision>();
         var retire = Services.GetRequiredService<RetireFunctionRevision>();
@@ -474,7 +397,7 @@ public sealed class FunctionAppIntegrationTests(
     public async Task Runtime_route_resolution_uses_binding_owned_tenant_and_active_revision()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = await CreateAsync(group.Id);
+        var created = await CreateAsync(group.Name);
         var markReady = Services.GetRequiredService<MarkFunctionRevisionReady>();
         var promote = Services.GetRequiredService<PromoteFunctionRevision>();
         (await MarkReadyAndPromoteAsync(markReady, promote, Data.TenantId, created.FunctionAppId, created.RevisionId))
@@ -507,7 +430,7 @@ public sealed class FunctionAppIntegrationTests(
     public async Task Failed_update_keeps_active_revision_and_releases_candidate_capacity()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = await CreateAsync(group.Id);
+        var created = await CreateAsync(group.Name);
         var markReady = Services.GetRequiredService<MarkFunctionRevisionReady>();
         var promote = Services.GetRequiredService<PromoteFunctionRevision>();
         var fail = Services.GetRequiredService<FailFunctionRevision>();
@@ -550,7 +473,7 @@ public sealed class FunctionAppIntegrationTests(
     public async Task Tenant_scoping_hides_apps_from_other_tenants()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = await CreateAsync(group.Id);
+        var created = await CreateAsync(group.Name);
 
         var otherCaller = OtherCaller();
         var get = await otherCaller.Send(
@@ -576,7 +499,7 @@ public sealed class FunctionAppIntegrationTests(
     public async Task Delete_disables_route_but_keeps_quota_until_runtime_cleanup()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = await CreateAsync(group.Id);
+        var created = await CreateAsync(group.Name);
         var markReady = Services.GetRequiredService<MarkFunctionRevisionReady>();
         var promote = Services.GetRequiredService<PromoteFunctionRevision>();
         (await MarkReadyAndPromoteAsync(markReady, promote, Data.TenantId, created.FunctionAppId, created.RevisionId))
@@ -605,7 +528,7 @@ public sealed class FunctionAppIntegrationTests(
     public async Task FinalizeDeletion_IsTenantScopedAndIdempotentlyPurgesOwnedState()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = await CreateAsync(group.Id);
+        var created = await CreateAsync(group.Name);
         (await Mediator.Send(Data.Deletion(Name))).RequireSuccess();
         var deployment = await DbContext.ResourceDeployments
             .Find(item => item.Id == created.Placement.DeploymentId)
@@ -661,7 +584,7 @@ public sealed class FunctionAppIntegrationTests(
     {
         const string EnvironmentValue = "audit-environment-value-7c1d";
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = await CreateAsync(group.Id);
+        var created = await CreateAsync(group.Name);
         var pending = (await Mediator.Send(Data.Change(Name, RevisionRequest("*/5 * * * *", "v9")))).HandlerOutcome();
         Assert.IsType<FunctionAppHasPendingRevision>(
             Assert.IsAssignableFrom<FunctionCommandError>(pending.Value).Value);
@@ -673,9 +596,9 @@ public sealed class FunctionAppIntegrationTests(
             created.RevisionId)).RequireLifecycleSuccess();
         var changed = RevisionRequest("*/10 * * * *", "v2") with
         {
-            Configuration = new FunctionConfiguration(
+            Configuration = new FunctionAppConfiguration(
                 ImmutableDictionary<string, string>.Empty.Add("AUDIT_SETTING", EnvironmentValue),
-                ImmutableDictionary<string, FunctionSecretReference>.Empty),
+                ImmutableDictionary<string, FunctionSecretKey>.Empty),
             Scaling = new FunctionScalingPolicy(0, 7, 4, 8, 60, 30),
             InternetAccess = true,
         };
@@ -723,7 +646,7 @@ public sealed class FunctionAppIntegrationTests(
     public async Task A_revision_stored_before_internet_access_reads_as_closed()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = await CreateAsync(group.Id);
+        var created = await CreateAsync(group.Name);
         var revisions = Fixture.Database.GetCollection<FunctionRevision>("FunctionRevisions");
         var removed = await revisions.UpdateOneAsync(
             revision => revision.Id == created.RevisionId,
@@ -748,26 +671,24 @@ public sealed class FunctionAppIntegrationTests(
             : await promote(tenantId, functionAppId, revisionId);
     }
 
-    private async Task<CreateFunctionAppResponse> CreateAsync(string resourceGroupId)
+    private async Task<CreateFunctionAppResponse> CreateAsync(string resourceGroup)
     {
         var response = (await Mediator.Send(
-            new CreateFunctionAppRequest(
-                new CreateFunctionAppRequestBody(
-                    Name,
-                    $"orders-{Data.TenantId}",
-                    resourceGroupId,
-                    RevisionRequest("*/5 * * * *"),
-                    []),
+            new CreateFunctionApp(
                 Data.TenantId,
-                Data.User))).RequireSuccess();
+                Name,
+                $"orders-{Data.TenantId}",
+                resourceGroup,
+                RevisionRequest("*/5 * * * *"),
+                []))).RequireCreated();
         return response;
     }
 
-    private static FunctionRevisionRequest RevisionRequest(string cron, string imageTag = "v1") => new(
+    private static FunctionAppSpec RevisionRequest(string cron, string imageTag = "v1") => new(
         new FunctionImageRequest("registry.example", "team/functions", imageTag),
-        new FunctionConfiguration(
+        new FunctionAppConfiguration(
             ImmutableDictionary<string, string>.Empty,
-            ImmutableDictionary<string, FunctionSecretReference>.Empty),
+            ImmutableDictionary<string, FunctionSecretKey>.Empty),
         new FunctionResources(new FunctionResourceValues(100, 128), new FunctionResourceValues(500, 512)),
         new FunctionScalingPolicy(0, 5, 4, 8, 60, 30),
         [

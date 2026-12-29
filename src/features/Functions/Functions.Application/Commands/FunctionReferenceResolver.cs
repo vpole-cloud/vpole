@@ -6,6 +6,8 @@ using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.ResourceGroups.Contracts;
+using Pole.Workloads;
 
 namespace Pole.Features.Functions.Application.Commands;
 
@@ -29,22 +31,64 @@ internal sealed record FunctionComputeSelection(
 internal union SelectFunctionComputeOutcome(ResourceDeploymentComputeConfiguration, FunctionCommandError);
 
 internal sealed class FunctionReferenceResolver(
+    ResolveNamedIsolationScope resolveScope,
     AdmitDeploymentTargetForNewWorkload admitTarget,
     ChooseComputeProfile chooseCompute,
     ChangeComputeProfile changeCompute
 )
 {
-    public async Task<ResolveFunctionReferencesOutcome> ResolveAcceptedAsync(
+    public async Task<ResolveFunctionReferencesOutcome> ResolveAsync(
+        string tenantId,
+        string resourceGroupId,
+        FunctionAppPlacementSpec placement,
+        CancellationToken cancellationToken)
+    {
+        string? scopeId = null;
+        if (placement.IsolationScope is { } scopeName)
+        {
+            if (!ResourceTechnicalName.IsValid(scopeName) || await resolveScope(
+                    new NamedIsolationScopeRequest(tenantId, resourceGroupId, scopeName),
+                    cancellationToken) is not IsolationScopePlanningSnapshot scope)
+                return Unavailable(FunctionReference.IsolationScope, scopeName);
+            scopeId = scope.IsolationScopeId;
+        }
+
+        return await SelectAsync(
+            new FunctionReferenceIds(
+                tenantId,
+                resourceGroupId,
+                scopeId,
+                null,
+                ChooseCompute(null, placement.ComputeProfile)),
+            cancellationToken);
+    }
+
+    public Task<ResolveFunctionReferencesOutcome> ResolveAcceptedAsync(
         string tenantId,
         AcceptedFunctionReferences accepted,
+        CancellationToken cancellationToken) => SelectAsync(
+        new FunctionReferenceIds(
+            tenantId,
+            accepted.ResourceGroupId,
+            accepted.IsolationScopeId,
+            accepted.DeploymentTargetId,
+            new AcceptedComputeProfile(accepted.ComputeProfileId)),
+        cancellationToken);
+
+    /// <summary>
+    ///     Finishes the target before it looks at the profile. Otherwise a refused target would tell whether the named
+    ///     profile exists.
+    /// </summary>
+    private async Task<ResolveFunctionReferencesOutcome> SelectAsync(
+        FunctionReferenceIds ids,
         CancellationToken cancellationToken)
     {
         var admitted = await admitTarget(
             new DeploymentTargetAdmissionRequest(
-                tenantId,
+                ids.TenantId,
                 FunctionResourceDeployment.ResourceType,
-                accepted.IsolationScopeId,
-                accepted.DeploymentTargetId,
+                ids.IsolationScopeId,
+                ids.DeploymentTargetId,
                 DeploymentTargetRequiredCapabilities.None,
                 FunctionResourceDeployment.GatewaySourceName),
             cancellationToken);
@@ -54,18 +98,20 @@ internal sealed class FunctionReferenceResolver(
 
         return await chooseCompute(
                 new ChooseComputeProfileRequest(
-                    new AcceptedComputeProfile(accepted.ComputeProfileId),
+                    ids.Compute,
                     target.Id,
-                    tenantId,
+                    ids.TenantId,
                     FunctionResourceDeployment.ResourceType),
                 cancellationToken) switch
             {
                 ResolvedComputeProfile compute => new SelectedFunctionReferences(
-                    accepted.ResourceGroupId,
-                    accepted.IsolationScopeId,
+                    ids.ResourceGroupId,
+                    ids.IsolationScopeId,
                     target,
                     compute),
-                NamedComputeProfileUnavailable unavailable => Unavailable(unavailable.TechnicalName),
+                NamedComputeProfileUnavailable unavailable => Unavailable(
+                    FunctionReference.ComputeProfile,
+                    unavailable.TechnicalName),
                 ComputeProfileResolutionError error => new FunctionCommandError(error),
             };
     }
@@ -91,7 +137,9 @@ internal sealed class FunctionReferenceResolver(
                 ComputeProfileKept => current.Compute.WithFunctionResources(selection.Resources),
                 ResolvedComputeProfile compute => compute.ToFunctionResourceDeploymentConfiguration(
                     selection.Resources),
-                NamedComputeProfileUnavailable unavailable => Unavailable(unavailable.TechnicalName),
+                NamedComputeProfileUnavailable unavailable => Unavailable(
+                    FunctionReference.ComputeProfile,
+                    unavailable.TechnicalName),
                 ComputeProfileResolutionError error => new FunctionCommandError(error),
             };
     }
@@ -104,6 +152,14 @@ internal sealed class FunctionReferenceResolver(
         (null, null) => new DefaultComputeProfile(),
     };
 
-    private static FunctionCommandError Unavailable(string name) =>
-        new(new FunctionReferenceUnavailable(FunctionReference.ComputeProfile, name));
+    private static FunctionCommandError Unavailable(FunctionReference reference, string name) =>
+        new(new FunctionReferenceUnavailable(reference, name));
+
+    private sealed record FunctionReferenceIds(
+        string TenantId,
+        string ResourceGroupId,
+        string? IsolationScopeId,
+        string? DeploymentTargetId,
+        ComputeProfileChoice Compute
+    );
 }
