@@ -57,6 +57,7 @@ internal static class WebServicesTestHost
         services.AddAuditFeature(new ConfigurationBuilder().Build());
         services.AddSingleton(WebServiceAudit.Actions);
         services.AddSingleton<IGitOpsMutations, UnmanagedGitOps>();
+        services.AddSingleton<IGitOwnership, UnmanagedGitOps>();
         services
             .AddScoped<IMediatorOutcomeHandler<UpdateWebServiceRequest, UpdateWebServiceOutcome>,
                 UpdateWebServiceHandler>();

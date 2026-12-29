@@ -103,6 +103,12 @@ internal static class WebServiceAudit
     public static AuditActor DeploymentToken(string tokenId, string tokenName) =>
         new AuditCredentialActor(DeploymentTokenType, tokenId, tokenName);
 
+    /// <summary>A record whose actor the command's scope supplies through <see cref="IActorTransaction" />.</summary>
+    public static ActorAuditEntry Entry(
+        WebService service,
+        string actionId,
+        IReadOnlyList<AuditChange>? changes = null) => new(actionId, [Subject(service)], changes ?? []);
+
     public static AppendTenantAuditRecordRequest Record(
         WebService service,
         string actionId,

@@ -510,6 +510,7 @@ public sealed class DeclarativePipelineCoreTests(
             Builders<OutboxMessage>.Filter.Eq(item => item.TenantId, Data.TenantId) & Builders<OutboxMessage>.Filter.Ne(
                 item => item.EventType,
                 "pole.gitops/v1/source-work-requested"));
+        Services.ActAs(Data.User);
         var result = await Mediator.Send(
             new UpdateWebServiceRequest(
                 current.Id,
@@ -590,6 +591,7 @@ public sealed class DeclarativePipelineCoreTests(
             Builders<OutboxMessage>.Filter.Eq(item => item.TenantId, Data.TenantId) & Builders<OutboxMessage>.Filter.Ne(
                 item => item.EventType,
                 "pole.gitops/v1/source-work-requested"));
+        Services.ActAs(Data.User);
         var build = await Services.GetRequiredService<DeploySourceBuildWebService>()(
             new SourceBuildDeploymentRequest(
                 current.TenantId,
@@ -981,6 +983,7 @@ public sealed class DeclarativePipelineCoreTests(
         var resumed = await Pipeline.ResumeAsync(initial.Context);
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, resumed.Status);
         var current = await Service();
+        Services.ActAs(Data.User);
         var result = await Mediator.Send(
             new UpdateWebServiceRequest(
                 service.Id,

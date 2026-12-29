@@ -221,7 +221,7 @@ internal sealed class WebServiceDeclarationPlanner(
             spec.Exposure,
             new PlanningPlacement(groupId, scope.IsolationScopeId, targetId),
             new PlanningCompute(profileId, spec.FixedReplicas, ComputeProjection(compute)),
-            DesiredIngress(spec, targetSnapshot.Target));
+            DesiredIngress(spec, targetSnapshot.Target, placement));
     }
 
     private async Task<ReadCurrentDeclarationOutcome> ReadAcceptedCurrentAsync(
@@ -330,7 +330,7 @@ internal sealed class WebServiceDeclarationPlanner(
                     dependencies.Compute.ComputeProfileId,
                     spec.FixedReplicas,
                     ComputeProjection(dependencies.Compute)),
-                DesiredIngress(spec, dependencies.Target.Target));
+                DesiredIngress(spec, dependencies.Target.Target, dependencies.Placements?.Items[0]));
         return projection with { Dependencies = new DeclarationVersionToken(DependencyVersions(dependencies)) };
     }
 }

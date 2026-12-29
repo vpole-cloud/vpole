@@ -34,6 +34,12 @@ public sealed class SourceBuildDeletionTests(
     MongoReplicaSetFixture fixture
 ) : MediatorIntegrationTestBase(fixture)
 {
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        Services.ActAs(Data.User);
+    }
+
     protected override void ConfigureServices(IServiceCollection services) =>
         services.AddGitProvidersFeature(new ConfigurationBuilder().Build());
 

@@ -8,6 +8,7 @@ using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.Secrets.Contracts;
+using Pole.Features.WebServices.Application.Commands;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Domain;
 using Pole.Workloads;
@@ -114,6 +115,8 @@ internal static class WebServiceDeclarations
             WebServiceDeclarationError.PlacementChanged => "PlacementChanged",
             WebServiceDeclarationError.SecretUnavailable => "SecretUnavailable",
             WebServiceDeclarationError.PublicIngressUnavailable => "PublicIngressUnavailable",
+            WebServiceDeclarationError.KeptConnectionConflict => "KeptConnectionConflict",
+            WebServiceDeclarationError.UnexpectedOperation => "UnexpectedOperation",
             _ => throw new ArgumentOutOfRangeException(nameof(failure)),
         },
         _ => throw new ArgumentException("The failure belongs to another declaration provider.", nameof(failure)),
@@ -180,7 +183,9 @@ internal static class WebServiceDeclarations
             DeclarationFieldPaths.PlacementIsolationScope);
         DeclarationJson.Require(value.Exposure is PrivateExposure or PublicExposure, "spec.exposure");
         DeclarationJson.Require(value.Replicas is null || value.Autoscaling is null, ReplicasField);
-        DeclarationJson.Require(value.Autoscaling is null || ValidAutoscaling(value.Autoscaling), "spec.autoscaling");
+        DeclarationJson.Require(
+            value.Autoscaling is null || WebServiceAutoscalingRules.IsValid(value.Autoscaling),
+            "spec.autoscaling");
         DeclarationJson.Require(
             value.FixedReplicas is >= DefaultReplicas and <= MaximumReplicas && value.Tags is not null &&
             value.Tags.All(tag => tag is
@@ -247,11 +252,6 @@ internal static class WebServiceDeclarations
                 Tags = value.Tags.Select(tag => tag.Trim()).Distinct().Order(StringComparer.Ordinal).ToArray(),
             });
     }
-
-    private static bool ValidAutoscaling(AutoscalingSpecDto value) =>
-        value.MinReplicas is >= DefaultReplicas and <= MaximumReplicas && value.MaxReplicas >= value.MinReplicas &&
-        value.MaxReplicas <= MaximumReplicas && value.Metric is
-            { Type: "cpu" or "memory", TargetAverageUtilization: >= 1 };
 
     private static bool ValidProbe(ProbeConfigDto? probe) => probe is not null &&
         probe.Path is { Length: > 0 and <= MaximumProbePathLength } && probe.Path.StartsWith('/') &&

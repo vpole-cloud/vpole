@@ -59,8 +59,7 @@ public delegate Task<PersistWebServiceUpdateResult> PersistUpdatedWebServiceOutc
     WebService current,
     WebService replacement,
     WebServiceUpdatedEvent updatedEvent,
-    CancellationToken cancellationToken = default,
-    GitMutationContext? mutation = null);
+    CancellationToken cancellationToken = default);
 
 internal sealed class MongoPersistUpdatedWebService(
     IMongoCollection<WebService> webServices,
@@ -69,7 +68,7 @@ internal sealed class MongoPersistUpdatedWebService(
     ReconcileConnectionsForResource reconcileConnections,
     AdmitResourceConnectionReferences admitConnectionReferences,
     AdmitConsumerSecretReferences admitSecretReferences,
-    IGitOpsMutations git,
+    IGitOwnership git,
     LoadHostnameBindingForPlanning loadHostnameBinding,
     LoadResourceDeploymentPlanningSnapshot loadPlacements,
     LoadHostnameBindingsForDeploymentInTransaction loadBindings,
@@ -81,8 +80,7 @@ internal sealed class MongoPersistUpdatedWebService(
         WebService current,
         WebService replacement,
         WebServiceUpdatedEvent updatedEvent,
-        CancellationToken cancellationToken = default,
-        GitMutationContext? mutation = null)
+        CancellationToken cancellationToken = default)
     {
         WebServicePersistenceGuards.EnsureTransaction(session, "Web service update");
         WebServicePersistenceGuards.EnsureSameIdentity(current, replacement);
@@ -93,23 +91,13 @@ internal sealed class MongoPersistUpdatedWebService(
             throw new InvalidOperationException(
                 "A web service update event must preserve tenant and resource identity.");
 
-        if (!await git.AuthorizeAsync(
-                new AuthorizeGitResourceMutationRequest(
-                    TenantId: current.TenantId,
-                    Kind: "WebService",
-                    ResourceId: current.Id,
-                    Context: mutation),
-                session: session,
-                ct: cancellationToken))
+        if (!await git.AllowsApplyAsync(
+                new GitOwnedResourceRequest(current.TenantId, WebServiceDeclarations.Kind, current.Id),
+                session,
+                cancellationToken))
             return new WebServiceUpdateConflict(current.Id, WebServiceUpdateConflictReason.GitOwnedConfiguration);
         return await WriteAuthorizedAsync(
-            new AuthorizedWebServiceWrite(
-                current,
-                replacement,
-                updatedEvent,
-                mutation is null
-                    ? PreviousSecretReferenceRetention.DoNotRetain
-                    : PreviousSecretReferenceRetention.KeepUntilRolloutConfirmed),
+            new AuthorizedWebServiceWrite(current, replacement, updatedEvent),
             session,
             cancellationToken);
     }
@@ -243,7 +231,8 @@ internal sealed class MongoPersistUpdatedWebService(
                     .Select(reference => new ConsumerSecretKeyReference(reference.SecretId, reference.Key))
                     .ToArray(),
                 Availability: ConsumerSecretAvailabilityPolicy.RequireAvailable,
-                Retention: request.Retention),
+                // The old pods need the keys that they started with.
+                Retention: PreviousSecretReferenceRetention.KeepUntilRolloutConfirmed),
             session: session,
             ct: cancellationToken);
         if (admittedSecrets is ConsumerSecretReferenceUnavailable secretUnavailable)
@@ -276,11 +265,7 @@ internal sealed class MongoPersistUpdatedWebService(
             return Denied(current);
 
         return await WriteAuthorizedAsync(
-            new AuthorizedWebServiceWrite(
-                current,
-                next,
-                request.Event,
-                PreviousSecretReferenceRetention.KeepUntilRolloutConfirmed),
+            new AuthorizedWebServiceWrite(current, next, request.Event),
             session,
             cancellationToken);
 
@@ -336,11 +321,7 @@ internal sealed class MongoPersistUpdatedWebService(
             return new WebServiceUpdateConflict(current.Id);
 
         return await WriteAuthorizedAsync(
-            new AuthorizedWebServiceWrite(
-                current,
-                next,
-                request.Event,
-                PreviousSecretReferenceRetention.KeepUntilRolloutConfirmed),
+            new AuthorizedWebServiceWrite(current, next, request.Event),
             session,
             cancellationToken);
     }
@@ -363,8 +344,7 @@ internal sealed class MongoPersistUpdatedWebService(
 internal sealed record AuthorizedWebServiceWrite(
     WebService Current,
     WebService Replacement,
-    WebServiceUpdatedEvent Event,
-    PreviousSecretReferenceRetention Retention
+    WebServiceUpdatedEvent Event
 );
 
 internal sealed record WebServiceHostnameAttachmentWrite(

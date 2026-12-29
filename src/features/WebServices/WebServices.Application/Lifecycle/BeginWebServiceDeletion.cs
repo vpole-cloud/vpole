@@ -9,6 +9,7 @@ using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Configuration;
+using Pole.Features.WebServices.Application.Declarations;
 using Pole.Features.WebServices.Application.Mongo;
 using Pole.Features.WebServices.Domain;
 
@@ -24,7 +25,7 @@ public union BeginWebServiceDeletionResult(
 public sealed record BeginWebServiceDeletionRequest(
     WebService Current,
     WebService Replacement,
-    GitLifecycleAuthority? Lifecycle = null,
+    bool RemovesCustomHostnames = true,
     IReadOnlyList<ResourceConnectionPlanningVersion>? ReviewedConnections = null
 );
 
@@ -39,7 +40,7 @@ internal sealed class MongoBeginWebServiceDeletion(
     CascadeConnectionsForResourceDeletion cascadeConnections,
     LoadHostnameBindingsForResourceInTransaction loadBindings,
     IMongoCollection<WebService> webServices,
-    IGitOpsMutations git
+    IGitOwnership git
 )
 {
     public Task<BeginWebServiceDeletionResult> InvokeOutcomeAsync(
@@ -60,15 +61,10 @@ internal sealed class MongoBeginWebServiceDeletion(
         var replacement = request.Replacement;
         WebServicePersistenceGuards.EnsureTransaction(session, "Web service deletion start");
         WebServicePersistenceGuards.EnsureSameIdentity(current, replacement);
-        if (!await git.AuthorizeAsync(
-                new AuthorizeGitResourceMutationRequest(
-                    TenantId: current.TenantId,
-                    Kind: "WebService",
-                    ResourceId: current.Id,
-                    Lifecycle: request.Lifecycle,
-                    LifecycleEffect: GitLifecycleMutationEffect.Remove),
-                session: session,
-                ct: cancellationToken))
+        if (!await git.AllowsRemovalAsync(
+                new GitOwnedResourceRequest(current.TenantId, WebServiceDeclarations.Kind, current.Id),
+                session,
+                cancellationToken))
             return new WebServiceUpdateConflict(current.Id, WebServiceUpdateConflictReason.GitOwnedConfiguration);
         var bindings = await loadBindings(
             new LoadHostnameBindingsForResourceInTransactionRequest(
@@ -78,8 +74,8 @@ internal sealed class MongoBeginWebServiceDeletion(
             session,
             cancellationToken);
         foreach (var binding in bindings.Where(item => item.Kind == HostnameBindingKinds.Custom))
-            if (request.Lifecycle is not null || !await git.AuthorizeAsync(
-                    new AuthorizeGitResourceMutationRequest(current.TenantId, "HostnameBinding", binding.Id),
+            if (!request.RemovesCustomHostnames || !await git.AllowsRemovalAsync(
+                    new GitOwnedResourceRequest(current.TenantId, "HostnameBinding", binding.Id),
                     session,
                     cancellationToken))
                 return new WebServiceHostnameAttachmentRemovalRequired(current.Id, binding.Id);

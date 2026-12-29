@@ -34,6 +34,12 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
 
     private IMongoCollection<WebService> WebServices => Fixture.Database.GetCollection<WebService>("WebServices");
 
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        Services.ActAs(Data.User);
+    }
+
     [Fact]
     public async Task Logical_connection_fields_follow_a_moved_destination_and_reject_revoked_or_foreign_source()
     {

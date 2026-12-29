@@ -25,6 +25,12 @@ public sealed class WebServicePlacementQuotaTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedMediatorIntegrationTestBase(fixture)
 {
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        Services.ActAs(Data.User);
+    }
+
     [Fact]
     public async Task Delete_ReleasesOnlyTheUsageOfThatService_Once()
     {
@@ -251,11 +257,15 @@ public sealed class WebServicePlacementQuotaTests(
         using var secondScope = Services.CreateScope();
         // The handlers run without the Mediator pipeline, which would establish the caller's active tenant.
         foreach (var scope in new[] { firstScope, secondScope })
+        {
+            scope.ServiceProvider.ActAs(Data.User);
             scope.ServiceProvider.GetRequiredService<ITenantContextAccessor>().Current = new TenantContext(
                 Data.TenantId,
                 "Test",
                 TenantRole.Member,
                 ResourceGroupRoles.None);
+        }
+
         var first = ActivatorUtilities.CreateInstance<UpdateWebServiceHandler>(
             firstScope.ServiceProvider,
             synchronizedLoad);

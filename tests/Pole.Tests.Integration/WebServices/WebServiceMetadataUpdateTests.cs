@@ -22,6 +22,12 @@ public sealed class WebServiceMetadataUpdateTests(
     private const string ApplyRequested = "pole.resource-deployments/v1/resource-deployment-reconciliation-requested";
     private const string Updated = "pole.web-services/v1/web-service-updated";
 
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        Services.ActAs(Data.User);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

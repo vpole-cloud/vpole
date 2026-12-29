@@ -489,9 +489,11 @@ public sealed class OperationAccessArchitectureTests
             {
                 "GetWebServicesRequest" => new ResourceGroupDeclaration(ResourceGroupDeclarationKind.ReadScopedList),
                 "CreateWebServiceRequest" => new ResourceGroupDeclaration(ResourceGroupDeclarationKind.ResourceGroup),
-                "AddWebServiceHostnameRequest" or "DeleteWebServiceHostnameRequest" => new ResourceGroupDeclaration(
-                    ResourceGroupDeclarationKind.ResourceByName,
-                    typeof(Pole.Features.WebServices.Domain.WebService)),
+                "PrepareWebService" => new ResourceGroupDeclaration(ResourceGroupDeclarationKind.ResourceGroupByName),
+                "AddWebServiceHostnameRequest" or "DeleteWebServiceHostnameRequest" or "ConfigureWebService"
+                    or "DeleteWebService" => new ResourceGroupDeclaration(
+                        ResourceGroupDeclarationKind.ResourceByName,
+                        typeof(Pole.Features.WebServices.Domain.WebService)),
                 _ => new ResourceGroupDeclaration(
                     ResourceGroupDeclarationKind.Resource,
                     typeof(Pole.Features.WebServices.Domain.WebService)),

@@ -24,28 +24,29 @@ public union ApplyWebServiceDeletionOutcome(
     SourceBuildWebServiceHasActiveJobs,
     ResourceDeploymentMutationError);
 
-/// <summary>Starts deletion and records who requested it. The caller owns the transaction.</summary>
+/// <param name="Current">The service as the transaction read it.</param>
+/// <param name="Deployments">Its placement.</param>
+/// <param name="RemovesCustomHostnames">False when a custom hostname must be removed before the service.</param>
+/// <param name="ReviewedConnections">The connections that a plan reviewed. Null removes all that exist.</param>
 public sealed record ApplyWebServiceDeletionRequest(
     WebService Current,
     ResourceDeploymentSetDeletionRequest Deployments,
-    AuditActor Actor,
-    GitLifecycleAuthority? Lifecycle = null,
+    bool RemovesCustomHostnames = true,
     IReadOnlyList<ResourceConnectionPlanningVersion>? ReviewedConnections = null
 );
 
+/// <summary>Starts the deletion. The caller owns the transaction, the quota and the audit record.</summary>
 public delegate Task<ApplyWebServiceDeletionOutcome> ApplyWebServiceDeletion(
     ApplyWebServiceDeletionRequest request,
     IClientSessionHandle session,
     CancellationToken cancellationToken);
 
-// Quota admission/release belongs to the caller and shares this same session.
 internal sealed class WebServiceDeletionWorkflow(
     MongoBeginWebServiceDeletion deletion,
     EnsureNoWebServiceActiveSourceBuilds ensureNoActiveBuilds,
     RequestResourceDeploymentSetDeletion deleteDeployments,
     TimeProvider clock,
-    EnsureConsumerSecretBindingRemoval ensureBindingsRemovable,
-    AppendTenantAuditRecord appendAuditRecord
+    EnsureConsumerSecretBindingRemoval ensureBindingsRemovable
 )
 {
     public async Task<ApplyWebServiceDeletionOutcome> ExecuteAsync(
@@ -54,6 +55,20 @@ internal sealed class WebServiceDeletionWorkflow(
         CancellationToken cancellationToken)
     {
         var current = request.Current;
+        // It answers first that Git owns the service, because nothing else that the user removes would help then.
+        var started = await deletion.ExecuteAsync(
+            new BeginWebServiceDeletionRequest(
+                current,
+                current.BeginDeletion(clock.GetUtcNow().UtcDateTime),
+                request.RemovesCustomHostnames,
+                request.ReviewedConnections),
+            session,
+            cancellationToken);
+        if (started is WebServiceUpdateConflict conflict)
+            return conflict;
+        if (started is WebServiceHostnameAttachmentRemovalRequired attachment)
+            return attachment;
+
         var bindings = await ensureBindingsRemovable(
             new EnsureConsumerSecretBindingRemovalRequest(
                 current.TenantId,
@@ -68,19 +83,6 @@ internal sealed class WebServiceDeletionWorkflow(
         if (bindings is ConsumerSecretBindingDeletionChanged)
             return new WebServiceUpdateConflict(current.Id);
 
-        var started = await deletion.ExecuteAsync(
-            new BeginWebServiceDeletionRequest(
-                current,
-                current.BeginDeletion(clock.GetUtcNow().UtcDateTime),
-                request.Lifecycle,
-                request.ReviewedConnections),
-            session,
-            cancellationToken);
-        if (started is WebServiceUpdateConflict conflict)
-            return conflict;
-        if (started is WebServiceHostnameAttachmentRemovalRequired attachment)
-            return attachment;
-
         var builds = await ensureNoActiveBuilds(
             new EnsureNoWebServiceActiveSourceBuildsRequest(current.TenantId, current.Id),
             session,
@@ -92,10 +94,6 @@ internal sealed class WebServiceDeletionWorkflow(
         if (deployments is ResourceDeploymentMutationError rejected)
             return rejected;
 
-        await appendAuditRecord(
-            WebServiceAudit.Record(current, WebServiceAudit.DeletionRequested, request.Actor),
-            session,
-            cancellationToken);
         return new WebServiceDeletionApplied(((MutatedResourceDeployments)deployments.Value).Placements);
     }
 }

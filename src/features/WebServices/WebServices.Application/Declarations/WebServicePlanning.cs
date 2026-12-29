@@ -63,10 +63,18 @@ internal static class WebServicePlanning
             ? null
             : new PlanningIngress(ingress.IngressClassName, ingress.ClusterIssuerName, ingress.PublicBaseDomain);
 
-    internal static PlanningIngress? DesiredIngress(WebServiceDeclaration spec, DeploymentTargetLookupDto target) =>
-        spec.Exposure == PublicExposure && target.WorkloadConfiguration.Ingress is { } ingress
+    /// <summary>A service that is public already keeps its settings, so newer ones of the cluster are no difference.</summary>
+    internal static PlanningIngress? DesiredIngress(
+        WebServiceDeclaration spec,
+        DeploymentTargetLookupDto target,
+        ResourceDeploymentPlanningItem? placement)
+    {
+        if (spec.Exposure != PublicExposure)
+            return null;
+        return IngressProjection(placement?.Ingress) ?? (target.WorkloadConfiguration.Ingress is { } ingress
             ? new PlanningIngress(ingress.IngressClassName, ingress.ClusterIssuerName, ingress.PublicBaseDomain)
-            : null;
+            : null);
+    }
 
     internal static DeclarationReadBlocked PlanningBlocked(WebServiceDeclarationError reason) =>
         new(new WebServiceDeclarationRejected(reason));
@@ -159,11 +167,8 @@ internal static class WebServicePlanning
         string? buildConfigurationId = null) => new(
         value.Image switch
         {
-            DeclaredContainerImage image => new ImageInfo(
-                image.Server,
-                image.Name,
-                image.Tag,
-                previous?.Image.ResolvedImage?.SecretName),
+            // A projection leaves out the registry access, which the command settles.
+            DeclaredContainerImage image => new ImageInfo(image.Server, image.Name, image.Tag, SecretName: null),
             DeclaredSourceBuildImage when previous?.Image is { } prior &&
                 prior.SourceBuildConfigurationId == buildConfigurationId &&
                 prior is PendingSourceBuildImage or DeliveredSourceBuildImage => prior,

@@ -16,6 +16,7 @@ using Pole.Features.Secrets.Contracts;
 using Pole.Features.Secrets.Primitives;
 using Pole.Features.SourceBuilds.Contracts;
 using Pole.Features.Telemetry.Contracts;
+using Pole.Features.WebServices.Application.Commands;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Connections;
 using Pole.Features.WebServices.Application.Deployments;
@@ -67,6 +68,10 @@ public static class WebServicesFeatureRegistration
         services.AddSingleton<SearchSourceType>(WebServiceSearchProjection.SourceType);
         services.AddSingleton(WebServiceAudit.Actions);
         services.AddWebServicePersistence();
+        services.AddScoped<WebServiceReferenceResolver>();
+        services.AddScoped<WebServicePublicAccess>();
+        services.AddScoped<WebServiceProvisioning>();
+        services.AddScoped<WebServiceCommandTransaction>();
         services.AddScoped<IHostnameBindingWorkloadCapability, WebServiceHostnameAttachmentCapability>();
         services.AddSingleton(new ResourceConnectionSourceCapability(WebServiceResourceDeployment.ResourceType));
         services.AddSingleton(WebServiceTelemetry.Resource);

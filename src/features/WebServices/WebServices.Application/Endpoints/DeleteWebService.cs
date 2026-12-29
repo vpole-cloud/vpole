@@ -55,7 +55,8 @@ public sealed class DeleteWebServiceHandler(
     LoadWebServiceById loadWebServiceById,
     ApplyWebServiceDeletion deletion,
     IQuotaAdmissionExecutor quotaAdmissionExecutor,
-    LoadResourceDeploymentSet loadResourceDeploymentSet
+    LoadResourceDeploymentSet loadResourceDeploymentSet,
+    AppendTenantAuditRecord appendAuditRecord
 ) : IMediatorOutcomeHandler<DeleteWebServiceRequest, DeleteWebServiceOutcome>
 {
     public Task<DeleteWebServiceOutcome> HandleAsync(
@@ -119,10 +120,17 @@ public sealed class DeleteWebServiceHandler(
                                         placement.DeploymentId,
                                         placement.DeploymentRevision,
                                         placement.Compute.Profile),
-                                ]),
-                            WebServiceAudit.User(request.User)),
+                                ])),
                         transaction.Session,
                         transactionCancellationToken);
+                    if (result is WebServiceDeletionApplied)
+                        await appendAuditRecord(
+                            WebServiceAudit.Record(
+                                webService,
+                                WebServiceAudit.DeletionRequested,
+                                WebServiceAudit.User(request.User)),
+                            transaction.Session,
+                            transactionCancellationToken);
                     return result switch
                     {
                         WebServiceDeletionApplied applied => transaction.Commit(

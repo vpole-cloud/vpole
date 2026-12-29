@@ -6,8 +6,19 @@ using Pole.Features.GitOps.Contracts;
 
 namespace Pole.Features.WebServices.Tests.Integration;
 
-internal sealed class UnmanagedGitOps : IGitOpsMutations
+/// <summary>No repository declares anything here, so every change is allowed.</summary>
+internal sealed class UnmanagedGitOps : IGitOpsMutations, IGitOwnership
 {
+    public Task<bool> AllowsApplyAsync(
+        GitOwnedResourceRequest resource,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken) => Task.FromResult(true);
+
+    public Task<bool> AllowsRemovalAsync(
+        GitOwnedResourceRequest resource,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken) => Task.FromResult(true);
+
     public Task<IReadOnlyDictionary<string, GitResourceStatus>> StatusesAsync(
         LoadGitResourceStatusesRequest request,
         CancellationToken ct) =>

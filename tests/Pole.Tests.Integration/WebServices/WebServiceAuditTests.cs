@@ -23,6 +23,12 @@ public sealed class WebServiceAuditTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedMediatorIntegrationTestBase(fixture)
 {
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        Services.ActAs(Data.User);
+    }
+
     [Fact]
     public async Task Deletion_request_records_the_user_once_and_the_record_outlives_the_service()
     {
