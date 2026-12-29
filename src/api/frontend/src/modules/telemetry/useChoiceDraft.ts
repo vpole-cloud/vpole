@@ -28,17 +28,15 @@ export function useChoiceDraft({
   onDirtyChange: (dirty: boolean) => void
 }) {
   const [draft, setDraft] = useState<Choice | null>(null)
-  /** What the reader saw when they began. */
+  /** What the reader saw when they last changed the draft without a conflict. */
   const [base, setBase] = useState({ version, saved, start })
   const value = draft ?? start
   const differsFrom = (seen: { saved: Choice; start: Choice }) =>
     differs(value, seen.saved) && differs(value, seen.start)
   // A draft without a change of the reader does not become one because the saved choice changed.
   const dirty = draft !== null && differsFrom(base) && differsFrom({ saved, start })
-  const outdated =
-    base.version !== version || differs(base.saved, saved) || differs(base.start, start)
   // Without a change of their own the reader follows the server.
-  if (!dirty && outdated) {
+  if (!dirty && base.version !== version) {
     setBase({ version, saved, start })
     setDraft(null)
   }
@@ -53,7 +51,10 @@ export function useChoiceDraft({
     changed: differs(value, saved),
     /** Somebody else changed the choice while the reader did. */
     conflict: dirty && base.version !== version,
-    change: (changes: Partial<Choice>) => setDraft({ ...value, ...changes }),
+    change: (changes: Partial<Choice>) => {
+      setDraft({ ...value, ...changes })
+      if (base.version === version) setBase({ version, saved, start })
+    },
     resolve: (keep: 'mine' | 'server') => {
       if (keep === 'server') setDraft(null)
       setBase({ version, saved, start })

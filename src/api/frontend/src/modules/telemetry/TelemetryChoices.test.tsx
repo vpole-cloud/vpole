@@ -692,6 +692,18 @@ it('asks which choice to keep when somebody else changed it', async () => {
   expect(button('Save')?.disabled).toBe(true)
 })
 
+it('keeps asking when the reader changes the draft further instead of answering', async () => {
+  telemetry = { ...telemetry, ...own(main) }
+  await open(form)
+  await press(option('Nowhere'))
+  telemetry = { ...telemetry, ...own(main, all, 5) }
+  await reread()
+  await press(option('Default of the group'))
+  expect(text()).toContain('Somebody else changed this choice')
+  await save()
+  expect(writes()).toEqual([])
+})
+
 it('asks about a choice that was removed and made again with the same revision', async () => {
   telemetry = { ...telemetry, ...own(main, all, 1) }
   await open(form)
@@ -717,6 +729,35 @@ it('follows the server when the reader has taken their change back', async () =>
   expect(text()).not.toContain('Somebody else changed this choice')
   expect(select().value).toBe('payments')
   expect(link('Form ●')).toBeUndefined()
+})
+
+it('accepts the first click after the group got a default meanwhile', async () => {
+  telemetry = { ...telemetry, effective: { kind: 'NotConfigured' } }
+  groupDefault = null
+  await open(form)
+  await press(option('Nowhere'))
+  telemetry = { ...telemetry, effective: delivered() }
+  groupDefault = defaultOf()
+  await reread()
+  expect(option('Nowhere')?.checked).toBe(true)
+  await press(option('Own destination'))
+  expect(option('Own destination')?.checked).toBe(true)
+  expect(link('Form ●')).toBeDefined()
+})
+
+it('does not take the own save for a change by somebody else', async () => {
+  const answer = deferred<void>()
+  held = answer.promise
+  telemetry = { ...telemetry, ...own(main) }
+  await open(form)
+  await pick('payments')
+  await save()
+  telemetry = { ...telemetry, ...own(payments, all, 5) }
+  await reread()
+  expect(text()).not.toContain('Somebody else changed this choice')
+  await act(async () => answer.resolve())
+  expect(writes()).toHaveLength(1)
+  expect(window.location.pathname).toBe(page)
 })
 
 it('keeps the choice of the group open when it is the saved one already', async () => {
