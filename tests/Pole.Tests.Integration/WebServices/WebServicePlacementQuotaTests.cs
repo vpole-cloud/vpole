@@ -28,7 +28,7 @@ public sealed class WebServicePlacementQuotaTests(
     public override async Task InitializeAsync()
     {
         await base.InitializeAsync();
-        ActAsUser();
+        Services.ActAs(Data.User);
     }
 
     [Fact]
@@ -257,11 +257,15 @@ public sealed class WebServicePlacementQuotaTests(
         using var secondScope = Services.CreateScope();
         // The handlers run without the Mediator pipeline, which would establish the caller's active tenant.
         foreach (var scope in new[] { firstScope, secondScope })
+        {
+            scope.ServiceProvider.ActAs(Data.User);
             scope.ServiceProvider.GetRequiredService<ITenantContextAccessor>().Current = new TenantContext(
                 Data.TenantId,
                 "Test",
                 TenantRole.Member,
                 ResourceGroupRoles.None);
+        }
+
         var first = ActivatorUtilities.CreateInstance<UpdateWebServiceHandler>(
             firstScope.ServiceProvider,
             synchronizedLoad);

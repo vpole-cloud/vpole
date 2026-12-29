@@ -150,9 +150,10 @@ internal sealed class WebServiceDeclarationLifecycle(
     {
         ActorDeclined or WebServiceUpdateConflict { Reason: WebServiceUpdateConflictReason.GitOwnedConfiguration } =>
             new StaleGitExecution(),
-        WebServiceHostnameAttachmentRemovalRequired
-            or WebServiceUpdateConflict { Reason: WebServiceUpdateConflictReason.SecretBindingsRequireRemoval } =>
-            new DeclarationReadBlocked(new GitLifecycleDependencyRetained()),
+        WebServiceHostnameAttachmentRemovalRequired or WebServiceUpdateConflict
+        {
+            Reason: WebServiceUpdateConflictReason.SecretBindingsRequireRemoval
+        } => new DeclarationReadBlocked(new GitLifecycleDependencyRetained()),
         SourceBuildWebServiceHasActiveJobs => new DeclarationReadBlocked(new WebServiceLifecycleBuildInProgress()),
         WebServiceHasNoActiveDeployments => PlanningBlocked(WebServiceDeclarationError.PlacementUnavailable),
         ResourceDeploymentMutationError rejected => new DeclarationReadBlocked(

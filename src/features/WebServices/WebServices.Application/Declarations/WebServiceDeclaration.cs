@@ -182,7 +182,9 @@ internal static class WebServiceDeclarations
             DeclarationFieldPaths.PlacementIsolationScope);
         DeclarationJson.Require(value.Exposure is PrivateExposure or PublicExposure, "spec.exposure");
         DeclarationJson.Require(value.Replicas is null || value.Autoscaling is null, ReplicasField);
-        DeclarationJson.Require(value.Autoscaling is null || WebServiceAutoscalingRules.IsValid(value.Autoscaling), "spec.autoscaling");
+        DeclarationJson.Require(
+            value.Autoscaling is null || WebServiceAutoscalingRules.IsValid(value.Autoscaling),
+            "spec.autoscaling");
         DeclarationJson.Require(
             value.FixedReplicas is >= DefaultReplicas and <= MaximumReplicas && value.Tags is not null &&
             value.Tags.All(tag => tag is

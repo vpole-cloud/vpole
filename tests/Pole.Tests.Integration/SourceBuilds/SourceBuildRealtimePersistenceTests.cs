@@ -36,7 +36,7 @@ public sealed class SourceBuildRealtimePersistenceTests(
     public override async Task InitializeAsync()
     {
         await base.InitializeAsync();
-        ActAsUser();
+        Services.ActAs(Data.User);
     }
 
     protected override void ConfigureServices(IServiceCollection services) =>

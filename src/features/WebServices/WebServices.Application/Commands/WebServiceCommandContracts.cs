@@ -114,8 +114,8 @@ internal static class WebServiceCommandOutcomes
     /// </summary>
     public static bool LostRace(this WebServiceCommandOutcome outcome) => outcome.Value is WebServiceCommandError
     {
-        Value: WebServiceChangedMeanwhile or ResourceDeploymentMutationError { Value: ResourceDeploymentChanged } or
-        AdvanceResourceDeploymentRevisionError { Value: ResourceDeploymentRevisionConflict } or
-        WebServiceUpdateConflict { Reason: WebServiceUpdateConflictReason.ExpectedRevisionConflict },
+        Value: WebServiceChangedMeanwhile or ResourceDeploymentMutationError { Value: ResourceDeploymentChanged }
+        or AdvanceResourceDeploymentRevisionError { Value: ResourceDeploymentRevisionConflict }
+        or WebServiceUpdateConflict { Reason: WebServiceUpdateConflictReason.ExpectedRevisionConflict },
     };
 }

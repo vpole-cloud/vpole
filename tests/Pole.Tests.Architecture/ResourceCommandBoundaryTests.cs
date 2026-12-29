@@ -20,7 +20,9 @@ public sealed class ResourceCommandBoundaryTests
     private static readonly string[] Features =
         ["RedisServices", "SeaweedFS", "ResourceConnections", "Secrets", "Backups"];
 
-    /// <summary>Features whose declarations already send the shared commands while their endpoints do not yet (#347, #348).</summary>
+    /// <summary>
+    ///     Features whose declarations already send the shared commands while their endpoints do not yet (#347, #348).
+    /// </summary>
     private static readonly string[] FeaturesOfDeclarations = ["Functions", "WebServices"];
 
     /// <summary>

@@ -57,6 +57,20 @@ public sealed class WebServiceSourceDeliveryTests(
         Assert.Equal(0, await Releases());
         Assert.Equal(0, await DbContext.SourceBuildJobs.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
         Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, configuration.Id));
+
+        // Another configuration moves the version and still starts no release.
+        var changed = files[0] with
+        {
+            Content = files[0]
+                .Content
+                .Replace("\"secretEnvironment\":{}", "\"secretEnvironment\":{},\"environment\":{\"ADDED\":\"value\"}"),
+        };
+        Assert.NotEqual(files[0], changed);
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply([changed])).Status);
+        var configured = await WebServices.Find(item => item.Id == service.Id).SingleAsync();
+        Assert.IsType<AwaitingFirstArtifactWebServiceLifecycle>(configured.Lifecycle);
+        Assert.Equal(service.ConfigurationRevision + 1, configured.ConfigurationRevision);
+        Assert.Equal(0, await Releases());
     }
 
     [Fact]

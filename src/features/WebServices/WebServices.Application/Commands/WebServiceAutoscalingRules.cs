@@ -14,8 +14,8 @@ internal static class WebServiceAutoscalingRules
         = "Use 1 to 1000 replicas, a maximum that is not below the minimum, and a cpu or memory target of at least 1 percent.";
 
     public static bool IsValid(AutoscalingSpecDto? value) => value is
-        {
-            MinReplicas: >= 1, MaxReplicas: <= MaximumReplicas,
-            Metric: { Type: "cpu" or "memory", TargetAverageUtilization: >= 1 },
-        } && value.MaxReplicas >= value.MinReplicas;
+    {
+        MinReplicas: >= 1, MaxReplicas: <= MaximumReplicas,
+        Metric: { Type: "cpu" or "memory", TargetAverageUtilization: >= 1 },
+    } && value.MaxReplicas >= value.MinReplicas;
 }

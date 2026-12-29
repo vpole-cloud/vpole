@@ -142,8 +142,7 @@ internal sealed class WebServiceDeclarationExecution(
     private static ImmutableDictionary<string, string> Ids<TReference>(
         ImmutableDictionary<string, TReference> declared,
         Func<TReference, string> name,
-        Func<string, string> acceptedId) => declared
-        .GroupBy(pair => name(pair.Value), StringComparer.Ordinal)
+        Func<string, string> acceptedId) => declared.GroupBy(pair => name(pair.Value), StringComparer.Ordinal)
         .ToImmutableDictionary(group => group.Key, group => acceptedId(group.First().Key), StringComparer.Ordinal);
 
     private static GitOperationResult Failed(GitOperation operation, WebServiceCommandError error) => error switch
@@ -156,9 +155,7 @@ internal sealed class WebServiceDeclarationExecution(
                 Value: ResourceDeploymentChanged or ResourceDeploymentComputeConfigurationChanged
                 or ResourceDeploymentIngressConfigurationChanged,
             } => new GitOperationResult(operation.ResourceId, new DeclarationPreconditionsChanged()),
-        WebServiceUpdateConflict => new GitOperationResult(
-            operation.ResourceId,
-            new GitDeclarationOwnershipConflict()),
+        WebServiceUpdateConflict => new GitOperationResult(operation.ResourceId, new GitDeclarationOwnershipConflict()),
         WebServiceDependencyUnavailable { Cause.Value: ConsumerSecretReferenceUnavailable secret } =>
             new GitOperationResult(operation.ResourceId, new WebServiceSecretReferenceRejected(secret)),
         WebServiceDependencyUnavailable dependency => new GitOperationResult(

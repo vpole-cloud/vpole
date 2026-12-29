@@ -25,7 +25,7 @@ public sealed class WebServiceMetadataUpdateTests(
     public override async Task InitializeAsync()
     {
         await base.InitializeAsync();
-        ActAsUser();
+        Services.ActAs(Data.User);
     }
 
     [Theory]

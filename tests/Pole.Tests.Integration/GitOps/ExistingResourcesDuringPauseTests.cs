@@ -147,7 +147,6 @@ public sealed class ExistingResourcesDuringPauseTests(
     {
         await ApplyEveryKindAsync();
 
-        ActAsUser();
         // Without the ownership of the source these are ordinary resources that a user manages.
         await Inventory.DeleteManyAsync(_ => true);
         Services.ActAs(Data.User);

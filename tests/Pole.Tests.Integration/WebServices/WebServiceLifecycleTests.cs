@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Database;
 using Pole.Features.Audit.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Application.Admission;
@@ -13,6 +14,7 @@ using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.DeploymentTargets.Domain;
 using Pole.Features.Domains.Contracts;
 using Pole.Features.Domains.Domain;
+using Pole.Features.GitOps.Application.Jobs;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.Quotas.Domain;
@@ -60,7 +62,7 @@ public sealed class WebServiceLifecycleTests(
     public override async Task InitializeAsync()
     {
         await base.InitializeAsync();
-        ActAsUser();
+        Services.ActAs(Data.User);
         await Fixture.PrepareNamedCatalogAsync();
         var targets = Fixture.Database.GetCollection<DeploymentTarget>("DeploymentTargets");
         var target = await targets.Find(item => item.Id == TestData.DefaultDeploymentTargetId).SingleAsync();
@@ -103,20 +105,9 @@ public sealed class WebServiceLifecycleTests(
                 Assert.IsType<WebServiceUpdateConflict>(error.Value).Reason);
             Assert.Equal(409, WebServiceHttpMappings.MapError(error).StatusCode);
             Assert.Equal(before, await State());
-            using var session = await Fixture.Client.StartSessionAsync();
-            session.StartTransaction();
-            var snapshot = await Snapshot(current, session);
+            var snapshot = await SnapshotAsync(current);
             Assert.IsType<GitLifecycleDependencyRetained>(
-                Assert.IsType<DeclarationReadBlocked>(
-                        (await Provider.RemoveAsync(
-                            new RemoveLifecycleResourceRequest(
-                                authority.Authority,
-                                snapshot.Resource,
-                                snapshot.Version),
-                            session,
-                            default)).Value)
-                    .Failure);
-            await session.AbortTransactionAsync();
+                Assert.IsType<DeclarationReadBlocked>((await RemoveAsync(snapshot)).Value).Failure);
             Assert.Equal(before, await State());
         }
         else
@@ -134,40 +125,21 @@ public sealed class WebServiceLifecycleTests(
     {
         var current = await CreateService();
         var before = await State();
-        using var session = await Fixture.Client.StartSessionAsync();
-        session.StartTransaction();
-        var snapshot = await Snapshot(current, session);
-        Assert.IsType<GitLifecycleRemovalRequested>(
-            (await Provider.RemoveAsync(
-                new RemoveLifecycleResourceRequest(authority.Authority, snapshot.Resource, snapshot.Version),
-                session,
-                default)).Value);
+        var snapshot = await SnapshotAsync(current);
+        Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(snapshot, commit: false)).Value);
         Assert.Equal(GitLifecycleMutationEffect.Remove, authority.Effect);
-        await session.AbortTransactionAsync();
         Assert.Equal(before, await State());
         var recordsBefore = (await Fixture.Database.AuditRecordsForAsync(current.TenantId, current.Id)).Count;
 
-        session.StartTransaction();
-        Assert.IsType<GitLifecycleRemovalRequested>(
-            (await Provider.RemoveAsync(
-                new RemoveLifecycleResourceRequest(authority.Authority, snapshot.Resource, snapshot.Version),
-                session,
-                default)).Value);
-        await session.CommitTransactionAsync();
+        Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(snapshot)).Value);
         Assert.IsType<DeletingWebServiceLifecycle>((await Load(current.Id)).Lifecycle);
         Assert.All(
             await DbContext.ResourceDeployments.Find(item => item.ResourceId == current.Id).ToListAsync(),
             item => Assert.Equal(ResourceDeploymentOperation.Delete, item.DesiredOperation));
         var after = await State();
-        session.StartTransaction();
-        var pending = await Snapshot(current, session);
+        var pending = await SnapshotAsync(current);
         Assert.Equal(GitLifecyclePresence.Deleting, pending.Presence);
-        Assert.IsType<GitLifecycleRemovalRequested>(
-            (await Provider.RemoveAsync(
-                new RemoveLifecycleResourceRequest(authority.Authority, pending.Resource, pending.Version),
-                session,
-                default)).Value);
-        await session.CommitTransactionAsync();
+        Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(pending)).Value);
         Assert.Equal(after, await State());
 
         // The aborted attempt and the repeated request add nothing; the removal names its GitOps run.
@@ -194,15 +166,9 @@ public sealed class WebServiceLifecycleTests(
             new ResourceReference("WebService", current.Name),
             "http");
         var before = await State();
-        using var session = await Fixture.Client.StartSessionAsync();
-        session.StartTransaction();
-        var snapshot = await Snapshot(current, session);
-        var result = await Provider.RemoveAsync(
-            new RemoveLifecycleResourceRequest(authority.Authority, snapshot.Resource, snapshot.Version),
-            session,
-            default);
+        var snapshot = await SnapshotAsync(current);
+        var result = await RemoveAsync(snapshot);
         Assert.IsType<GitLifecycleDependencyRetained>(Assert.IsType<DeclarationReadBlocked>(result.Value).Failure);
-        await session.AbortTransactionAsync();
         Assert.Equal(before, await State());
         var connections = Fixture.Database.GetCollection<ResourceConnection>("ResourceConnections");
         Assert.IsType<ActiveResourceConnection>(
@@ -213,10 +179,7 @@ public sealed class WebServiceLifecycleTests(
     public async Task Changed_managed_configuration_without_a_revision_is_still_a_stale_approval()
     {
         var current = await CreateService();
-        using var session = await Fixture.Client.StartSessionAsync();
-        session.StartTransaction();
-        var snapshot = await Snapshot(current, session);
-        await session.CommitTransactionAsync();
+        var snapshot = await SnapshotAsync(current);
         await WebServices.ReplaceOneAsync(
             item => item.Id == current.Id,
             current with
@@ -229,13 +192,7 @@ public sealed class WebServiceLifecycleTests(
                     },
                 },
             });
-        session.StartTransaction();
-        Assert.IsType<DeclarationPreconditionsChanged>(
-            (await Provider.RemoveAsync(
-                new RemoveLifecycleResourceRequest(authority.Authority, snapshot.Resource, snapshot.Version),
-                session,
-                default)).Value);
-        await session.AbortTransactionAsync();
+        Assert.IsType<DeclarationPreconditionsChanged>((await RemoveAsync(snapshot)).Value);
         Assert.IsType<ActiveWebServiceLifecycle>((await Load(current.Id)).Lifecycle);
     }
 
@@ -394,6 +351,10 @@ public sealed class WebServiceLifecycleTests(
         if (managed)
             authority.Managed.Add(("HostnameBinding", binding.Id));
         var before = await State();
+        // A repository never removes a hostname with the service, whoever declared it.
+        Assert.IsType<GitLifecycleDependencyRetained>(
+            Assert.IsType<DeclarationReadBlocked>((await RemoveAsync(await SnapshotAsync(current))).Value).Failure);
+        Assert.Equal(before, await State());
         var result = (await Mediator.Send(new DeleteWebServiceRequest(current.Id, current.TenantId, Data.User)))
             .AssertSuccess<DeleteWebServiceOutcome>();
         if (managed)
@@ -555,18 +516,9 @@ public sealed class WebServiceLifecycleTests(
     public async Task Deleting_intent_ignores_runtime_progress_but_rejects_changed_configuration(string changed)
     {
         var current = await CreateService();
-        using var session = await Fixture.Client.StartSessionAsync();
-        session.StartTransaction();
-        var active = await Snapshot(current, session);
-        Assert.IsType<GitLifecycleRemovalRequested>(
-            (await Provider.RemoveAsync(
-                new RemoveLifecycleResourceRequest(authority.Authority, active.Resource, active.Version),
-                session,
-                default)).Value);
-        await session.CommitTransactionAsync();
-        session.StartTransaction();
-        var deleting = await Snapshot(current, session);
-        await session.CommitTransactionAsync();
+        var active = await SnapshotAsync(current);
+        Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(active)).Value);
+        var deleting = await SnapshotAsync(current);
         var placement = await DbContext.ResourceDeployments.Find(item => item.ResourceId == current.Id).SingleAsync();
         var at = placement.UpdatedAtUtc.AddSeconds(1);
         var claim = ObjectId.GenerateNewId().ToString();
@@ -577,9 +529,7 @@ public sealed class WebServiceLifecycleTests(
             at,
             at.AddMinutes(1));
         await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == placement.Id, started);
-        session.StartTransaction();
-        Assert.Equal(deleting.Version.Documents, (await Snapshot(current, session)).Version.Documents);
-        await session.CommitTransactionAsync();
+        Assert.Equal(deleting.Version.Documents, (await SnapshotAsync(current)).Version.Documents);
         var completed = started.Complete(
             started.DesiredGeneration,
             ResourceDeploymentOperation.Delete,
@@ -587,14 +537,8 @@ public sealed class WebServiceLifecycleTests(
             [],
             at.AddSeconds(1));
         await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == placement.Id, completed);
-        session.StartTransaction();
-        Assert.Equal(deleting.Version.Documents, (await Snapshot(current, session)).Version.Documents);
-        Assert.IsType<GitLifecycleRemovalRequested>(
-            (await Provider.RemoveAsync(
-                new RemoveLifecycleResourceRequest(authority.Authority, deleting.Resource, deleting.Version),
-                session,
-                default)).Value);
-        await session.CommitTransactionAsync();
+        Assert.Equal(deleting.Version.Documents, (await SnapshotAsync(current)).Version.Documents);
+        Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(deleting)).Value);
         var update = changed switch
         {
             "generation" => Builders<ResourceDeployment>.Update.Inc(item => item.DesiredGeneration, 1),
@@ -604,13 +548,7 @@ public sealed class WebServiceLifecycleTests(
                 completed.ResolvedPlacement.Compute.Limits with { CpuMillis = 9999 }),
         };
         await DbContext.ResourceDeployments.UpdateOneAsync(item => item.Id == placement.Id, update);
-        session.StartTransaction();
-        Assert.IsType<DeclarationPreconditionsChanged>(
-            (await Provider.RemoveAsync(
-                new RemoveLifecycleResourceRequest(authority.Authority, deleting.Resource, deleting.Version),
-                session,
-                default)).Value);
-        await session.AbortTransactionAsync();
+        Assert.IsType<DeclarationPreconditionsChanged>((await RemoveAsync(deleting)).Value);
     }
 
     private async Task<WebService> CreateService()
@@ -628,6 +566,35 @@ public sealed class WebServiceLifecycleTests(
     }
 
     private Task<WebService> Load(string id) => WebServices.Find(item => item.Id == id).SingleAsync();
+
+    /// <summary>Removes as the lifecycle executor does: the command joins a transaction that somebody else commits.</summary>
+    private Task<RemoveLifecycleResourceOutcome>
+        RemoveAsync(GitLifecycleResourceSnapshot expected, bool commit = true) => Services
+        .GetRequiredService<MongoRunTransaction>()
+        .InvokeOutcomeAsync<RemoveLifecycleResourceOutcome>(async (transaction, ct) =>
+        {
+            await using var scope = Services.GetRequiredService<GitActorScopes>()
+                .Create(new GitRemovalActor(authority.Authority, expected.Resource), transaction.AllowJoin());
+            var outcome = await scope.ServiceProvider
+                .GetServices<IDeclarativeResourceLifecycleProvider>()
+                .Single(item => item.Kind == "WebService")
+                .RemoveAsync(
+                    new RemoveLifecycleResourceRequest(authority.Authority, expected.Resource, expected.Version),
+                    transaction.Session,
+                    ct);
+            return commit && outcome is GitLifecycleRemovalRequested
+                ? transaction.Commit(outcome)
+                : transaction.Abort(outcome);
+        });
+
+    private async Task<GitLifecycleResourceSnapshot> SnapshotAsync(WebService current)
+    {
+        using var session = await Fixture.Client.StartSessionAsync();
+        session.StartTransaction();
+        var snapshot = await Snapshot(current, session);
+        await session.CommitTransactionAsync();
+        return snapshot;
+    }
 
     private async Task<GitLifecycleResourceSnapshot> Snapshot(WebService current, IClientSessionHandle session) =>
         Assert.IsType<GitLifecycleResourceSnapshot>(

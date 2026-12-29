@@ -12,7 +12,10 @@ using Pole.Features.Quotas.Domain;
 using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
+using Pole.Features.Secrets.Application.Commands;
 using Pole.Features.Secrets.Contracts;
+using Pole.Features.SourceBuilds.Contracts;
+using Pole.Features.SourceBuilds.Domain;
 using Pole.Features.WebServices.Application.Commands;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Configuration;
@@ -389,6 +392,65 @@ public sealed class WebServiceCommandTests(
     }
 
     [Fact]
+    public async Task A_service_that_waits_for_its_first_build_is_changed_without_a_release()
+    {
+        await PrepareAsync();
+        var configurationId = Id();
+        var preparation = await PreparationAsync();
+        Saved(
+            await SendAsync(
+                preparation with
+                {
+                    Spec = preparation.Spec with { Image = null },
+                    Accepted = preparation.Accepted with { BuildConfigurationId = configurationId },
+                }));
+        Assert.IsType<SecretSaved>(Assert.IsType<SecretCommandOutcome>((await SendAsync(Binding())).Value).Value);
+        Saved(await SendAsync(WithoutImage("production")));
+        var waiting = await ServiceAsync();
+        Assert.IsType<AwaitingFirstArtifactWebServiceLifecycle>(waiting.Lifecycle);
+
+        Saved(await SendAsync(WithoutImage("changed", new ResourceVersion(waiting.Id, waiting.ConfigurationRevision))));
+
+        var changed = await ServiceAsync();
+        Assert.IsType<AwaitingFirstArtifactWebServiceLifecycle>(changed.Lifecycle);
+        Assert.Equal(configurationId, Assert.IsType<PendingSourceBuildImage>(changed.Spec.Image).ConfigurationId);
+        Assert.Equal("changed", changed.Spec.Config.EnvironmentVariables["APP_MODE"]);
+        Assert.Equal(waiting.ConfigurationRevision + 1, changed.ConfigurationRevision);
+        Assert.IsType<PreparedResourceDeploymentState>((await PlacementAsync(Requested)).State);
+        Assert.Empty(await ReleasesOfAsync(changed));
+
+        // A queued build would deliver to a service that is gone.
+        var job = SourceBuildJobFactory.CreateManual(
+            Data.TenantId,
+            changed.ResourceGroupId,
+            configurationId,
+            Id(),
+            changed.Id,
+            "main",
+            "abc123",
+            new SourceBuildInputVersion(1, 1, 1),
+            new SourceBuildRecipe("FROM scratch"),
+            Data.UserId,
+            null,
+            new SourceBuildJobFactory.CreateOptions(Id(), DateTime.UtcNow));
+        await DbContext.SourceBuildJobs.InsertOneAsync(job);
+        var before = await CountsAsync();
+        Assert.IsType<SourceBuildWebServiceHasActiveJobs>(Refused(await SendAsync(Deletion())));
+        Assert.Equal(before, await CountsAsync());
+
+        await DbContext.SourceBuildJobs.ReplaceOneAsync(
+            item => item.Id == job.Id,
+            job.Fail(SourceBuildPhase.Queued, "test", "finished", DateTime.UtcNow));
+        Saved(await SendAsync(Deletion()));
+
+        ConfigureWebService WithoutImage(string mode, ResourceVersion? expected = null)
+        {
+            var change = Change(mode: mode, expected: expected);
+            return change with { Spec = change.Spec with { Image = null } };
+        }
+    }
+
+    [Fact]
     public async Task The_registry_access_stays_only_with_the_same_repository()
     {
         await PrepareAsync();
@@ -501,7 +563,11 @@ public sealed class WebServiceCommandTests(
     [InlineData(1, 1001, "cpu", 80)]
     [InlineData(1, 2, "disk", 80)]
     [InlineData(1, 2, "memory", 0)]
-    public void Autoscaling_needs_possible_limits(int minimum, int maximum, string metric, int target)
+    public void Autoscaling_needs_possible_limits(
+        int minimum,
+        int maximum,
+        string metric,
+        int target)
     {
         var validator = new WebServiceCommandSpecValidator();
         var spec = Spec("one", "production", Token);
@@ -509,10 +575,11 @@ public sealed class WebServiceCommandTests(
         Assert.False(validator.Validate(spec with { Autoscaling = Scaling(minimum, maximum, metric, target) }).IsValid);
         Assert.True(validator.Validate(spec with { Autoscaling = Scaling(1, 2, "cpu", 80) }).IsValid);
 
-        static AutoscalingSpecDto Scaling(int minimum, int maximum, string metric, int target) => new(
-            minimum,
-            maximum,
-            new AutoscalingMetricDto(metric, target));
+        static AutoscalingSpecDto Scaling(
+            int minimum,
+            int maximum,
+            string metric,
+            int target) => new(minimum, maximum, new AutoscalingMetricDto(metric, target));
     }
 
     [Fact]

@@ -137,11 +137,11 @@ the stale attempt without issuing an unfenced delete.
 group, its compute profile, its Secrets and its connections, as YAML does. Only GitOps sends them so far; the endpoints
 that create, change and delete a service still have their own handlers.
 
-| Command               | Sent by                    | Result                                                                   |
-| --------------------- | -------------------------- | ------------------------------------------------------------------------ |
-| `PrepareWebService`   | GitOps, `Prepare` phase    | The service, its registration and an inactive placement                  |
-| `ConfigureWebService` | GitOps, `Configure` phase  | The whole configuration, a placement to run and a release                |
-| `DeleteWebService`    | GitOps removal             | The service, its connections and its placement are deleting              |
+| Command               | Sent by                   | Result                                                      |
+| --------------------- | ------------------------- | ----------------------------------------------------------- |
+| `PrepareWebService`   | GitOps, `Prepare` phase   | The service, its registration and an inactive placement     |
+| `ConfigureWebService` | GitOps, `Configure` phase | The whole configuration, a placement to run and a release   |
+| `DeleteWebService`    | GitOps removal            | The service, its connections and its placement are deleting |
 
 - A user's command uses only the IDs that its authorization found by name, also for Secrets and connections. A command from
   GitOps uses only the IDs of the accepted plan. Without either it is refused.

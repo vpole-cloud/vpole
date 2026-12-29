@@ -70,9 +70,7 @@ public sealed class WebServiceCommandParityTests(
 
         await ApplyFilesAsync(Declaration("two", "changed", exposure: to.ToString(), replicas: 3), "changed");
         var declared = await UsageAsync();
-        Saved(
-            await SendAsync(
-                Change("two", "changed", exposure: to, replicas: 3, expected: await VersionAsync())));
+        Saved(await SendAsync(Change("two", "changed", exposure: to, replicas: 3, expected: await VersionAsync())));
 
         await AssertSameStateAsync();
         Assert.Equal(Growth(before, declared), Growth(declared, await UsageAsync()));
@@ -199,20 +197,15 @@ public sealed class WebServiceCommandParityTests(
         await EnablePublicWebTargetAsync();
         await ApplyFilesAsync(Declaration(exposure: "Public"), "created");
         await CreateAsync(exposure: WebServiceExposureMode.Public);
-        await AddHostnameAsync(Declared);
         await AddHostnameAsync(Requested);
-        var before = await CountsAsync();
-
-        // The hostnames need a public service.
-        Assert.Equal(
-            RepositoryPipelineStatus.Blocked,
-            (await Apply(Declaration(exposure: "Private"), commit: "private")).Status);
+        // The hostname needs a public service.
         Assert.IsType<WebServicePublicExposureRequired>(
             Assert.IsType<WebServiceDependencyUnavailable>(Refused(await SendAsync(Change()))).Cause.Value);
-        var run = await RunRemovalAsync(Groups());
-        Assert.Contains(run.Diagnostics, item => item.Code == nameof(GitLifecycleDependencyRetained));
+
+        // The approved plan did not show the hostname that somebody adds now.
+        var run = await RunRemovalAsync(Groups(), () => AddHostnameAsync(Declared));
+        Assert.Contains(run.Diagnostics, item => item.Code == nameof(GitLifecycleApprovalStale));
         Assert.IsType<ActiveWebServiceLifecycle>((await ServiceAsync(Declared)).Lifecycle);
-        Assert.Equal(before, await CountsAsync());
 
         Saved(await SendAsync(Deletion()));
         Assert.IsType<DeletingWebServiceLifecycle>((await ServiceAsync()).Lifecycle);

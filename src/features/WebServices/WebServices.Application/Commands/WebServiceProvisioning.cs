@@ -59,7 +59,8 @@ internal sealed record WebServiceConfigurationChange(
     public bool AwaitsArtifact => Next.Spec.Image is PendingSourceBuildImage;
 
     /// <summary>Whether the pods or the network change. New tags alone leave a running service alone.</summary>
-    public bool ReachesPlacement => AwaitsArtifact || Placement.State == ResourceDeploymentPlanningState.Prepared ||
+    public bool ReachesPlacement =>
+        AwaitsArtifact || Placement.State == ResourceDeploymentPlanningState.Prepared ||
         Replicas != Placement.FixedReplicas || Compute.ComputeProfileId != Placement.Compute.ComputeProfileId ||
         Current.Exposure.Mode != Next.Exposure.Mode || !Current.Spec.HasSameConfiguration(Next.Spec);
 }
@@ -223,12 +224,7 @@ internal sealed class WebServiceProvisioning(
                     AdvanceResourceDeploymentRevisionError error => new WebServiceCommandError(error),
                 };
 
-        var ingress = await publicAccess.ChangeAsync(
-            next,
-            placement,
-            change.PublicTarget,
-            session,
-            cancellationToken);
+        var ingress = await publicAccess.ChangeAsync(next, placement, change.PublicTarget, session, cancellationToken);
         if (ingress is WebServiceCommandError refused)
             return refused;
 
@@ -275,8 +271,7 @@ internal sealed class WebServiceProvisioning(
                     context.Authority.Commit,
                     current.Spec.Image.ResolvedImage?.Tag,
                     next.Spec.Image.ResolvedImage!.Tag)),
-            var other => throw new InvalidOperationException(
-                $"{other.GetType().Name} cannot release a web service."),
+            var other => throw new InvalidOperationException($"{other.GetType().Name} cannot release a web service."),
         };
         return WebServiceReleaseFactory.CreatePending(
             next.TenantId,

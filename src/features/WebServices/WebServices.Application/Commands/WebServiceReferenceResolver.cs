@@ -103,6 +103,6 @@ internal sealed class WebServiceReferenceResolver(
         (null, null) => new DefaultComputeProfile(),
     };
 
-    private static WebServiceCommandError Unavailable(string name) =>
-        new(new WebServiceReferenceUnavailable(WebServiceReference.ComputeProfile, name));
+    private static WebServiceCommandError Unavailable(string name) => new(
+        new WebServiceReferenceUnavailable(WebServiceReference.ComputeProfile, name));
 }

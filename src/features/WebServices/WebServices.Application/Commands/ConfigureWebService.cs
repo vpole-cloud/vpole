@@ -92,8 +92,7 @@ public sealed class ConfigureWebServiceValidator : AbstractValidator<ConfigureWe
         RuleFor(command => command.Exposure).IsInEnum();
         RuleFor(command => command.Replicas).InclusiveBetween(1, WebServiceAutoscalingRules.MaximumReplicas);
         RuleFor(command => command)
-            .Must(command =>
-                command.Spec?.Config?.PortMappings?.FirstOrDefault() is { } port &&
+            .Must(command => command.Spec?.Config?.PortMappings?.FirstOrDefault() is { } port &&
                 WebServicePublicIngressPort.TryResolve(port.Protocol, port.TargetPort, out _))
             .When(command => command.Exposure is WebServiceExposureMode.Public)
             .WithMessage("Public web services require a TCP mapping with a numeric target port.");
@@ -118,14 +117,14 @@ internal sealed class ConfigureWebServiceHandler(
     ///     A build that finishes at this moment does not refuse a user, so their change reads the service again. A Git run
     ///     makes a new plan instead.
     /// </summary>
-    public Task<WebServiceCommandOutcome> HandleAsync(
-        ConfigureWebService command,
-        CancellationToken cancellationToken) => actors.Current is AutomationActor
-        ? AttemptAsync(command, cancellationToken)
-        : ResourceDeploymentRevisionRetry.RunAsync(
-            ct => AttemptAsync(command, ct),
-            outcome => outcome.LostRace(),
-            cancellationToken);
+    public Task<WebServiceCommandOutcome>
+        HandleAsync(ConfigureWebService command, CancellationToken cancellationToken) =>
+        actors.Current is AutomationActor
+            ? AttemptAsync(command, cancellationToken)
+            : ResourceDeploymentRevisionRetry.RunAsync(
+                ct => AttemptAsync(command, ct),
+                outcome => outcome.LostRace(),
+                cancellationToken);
 
     private async Task<WebServiceCommandOutcome> AttemptAsync(
         ConfigureWebService command,
@@ -195,10 +194,7 @@ internal sealed class ConfigureWebServiceHandler(
                 service.TenantId,
                 service.Id,
                 new UpdateQuotaMutation<WebServiceQuotaInput>(
-                    WebServiceDeploymentWorkflow.ToQuotaInput(
-                        placement.Compute,
-                        placement.FixedReplicas,
-                        service.Spec),
+                    WebServiceDeploymentWorkflow.ToQuotaInput(placement.Compute, placement.FixedReplicas, service.Spec),
                     WebServiceDeploymentWorkflow.ToQuotaInput(compute, command.Replicas, next.Spec))),
             async (session, token) => await reloadService(service, session, token) is { } current
                 ? await provisioning.ConfigureAsync(
@@ -266,7 +262,10 @@ internal sealed class ConfigureWebServiceHandler(
             command.ComputeProfile);
     }
 
-    private static WebServiceSpecOutcome SpecFor(WebServiceCommandSpec spec, WebService service, ResolvedIds ids)
+    private static WebServiceSpecOutcome SpecFor(
+        WebServiceCommandSpec spec,
+        WebService service,
+        ResolvedIds ids)
     {
         if (ImageFor(spec.Image, service) is not WebServiceImage image)
             return new WebServiceCommandError(
@@ -281,8 +280,8 @@ internal sealed class ConfigureWebServiceHandler(
         foreach (var (variable, value) in spec.Config.ConnectionEnvironmentReferences ?? [])
         {
             var kept = used.GetValueOrDefault(variable);
-            if (value.Connection is null &&
-                (kept is null || kept.ValueKind != value.ValueKind || kept.ConfigurationKey != value.ConfigurationKey))
+            if (value.Connection is null && (kept is null || kept.ValueKind != value.ValueKind ||
+                    kept.ConfigurationKey != value.ConfigurationKey))
                 return new WebServiceCommandError(new WebServiceConnectionNameRequired(variable));
             connections.Add(
                 variable,

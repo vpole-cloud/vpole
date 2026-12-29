@@ -133,10 +133,10 @@ public sealed partial class WebServiceCommandSpecValidator : AbstractValidator<W
     }
 
     private static bool ValidConnection(WebServiceConnectionValue value) => value is not null &&
-        value.Connection is null or { Length: > 0 } && ((value.ValueKind is "Host" or "Port" &&
-                value.ConfigurationKey is null) || (value.ValueKind == "Configuration" &&
-                value.ConfigurationKey is { Length: <= MaximumNameLength } key && !string.IsNullOrWhiteSpace(key) &&
-                !key.Any(char.IsControl)));
+        value.Connection is null or { Length: > 0 } &&
+        ((value.ValueKind is "Host" or "Port" && value.ConfigurationKey is null) ||
+            (value.ValueKind == "Configuration" && value.ConfigurationKey is { Length: <= MaximumNameLength } key &&
+                !string.IsNullOrWhiteSpace(key) && !key.Any(char.IsControl)));
 
     [GeneratedRegex("^[A-Za-z_][A-Za-z0-9_]*$")]
     private static partial Regex EnvironmentName();
