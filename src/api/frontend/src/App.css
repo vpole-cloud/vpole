@@ -589,7 +589,7 @@
   overflow-wrap: anywhere;
 }
 
-/* Blocks one below another: a view with tabs, and the cards of one tab. */
+/* Blocks one below another, such as the cards of a section that stays mounted. */
 .ui-stack {
   min-width: 0;
   display: grid;

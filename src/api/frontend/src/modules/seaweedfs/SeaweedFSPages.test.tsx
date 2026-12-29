@@ -435,6 +435,18 @@ it('keeps the typed name of a new bucket over a look at another section, until C
   expect(field('Bucket name')!.querySelector('input')!.value).toBe('')
 })
 
+it('forgets the typed name when the instance does not take a bucket any more', async () => {
+  await render('Owner', `${bucketsPage}/new`)
+  await type('Bucket name', 'uploads')
+  expect(container.textContent).toContain('unsaved changes')
+  instanceOverride = { revision: 2, lifecycle: 'Deleting' }
+  await act(async () => {
+    await querySession.client.refetchQueries({ type: 'active' })
+  })
+  expect(container.textContent).toContain('A bucket needs an active instance.')
+  expect(container.textContent).not.toContain('unsaved changes')
+})
+
 it('announces a bucket that was created while the reader was in another section', async () => {
   let finish = () => {}
   newBucket = () =>

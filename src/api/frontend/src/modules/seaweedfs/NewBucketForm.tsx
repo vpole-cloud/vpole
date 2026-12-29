@@ -28,7 +28,9 @@ export function NewBucketForm({
   const origin = useProviderInvalidation(api)
   const mutation = useScopedMutation(`${origin.identity}:${instance.id}:create-bucket`)
   const [name, setName] = useState('')
-  const dirty = Boolean(name)
+  const writable = mayWrite && instance.lifecycle === 'Active'
+  // Without the form nobody could drop the name, so it does not count as a change any more.
+  const dirty = writable && Boolean(name)
   useUnsavedChanges(dirty, 'New bucket')
   useEffect(() => {
     onDirtyChange(dirty)
@@ -40,7 +42,7 @@ export function NewBucketForm({
   }, [active])
   const list = navigation.href('seaweedfs', instance.id, 'buckets')
   const back = <a href={list}>All buckets</a>
-  if (!mayWrite || instance.lifecycle !== 'Active')
+  if (!writable)
     return (
       <div className="ui-stack">
         {back}

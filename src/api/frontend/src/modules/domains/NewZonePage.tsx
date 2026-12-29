@@ -58,7 +58,7 @@ function NewZoneForm() {
     mutation.error.message
   const labelError = ((tried || label) && zone.labelProblem) || refusal(labelCodes)
   // A label such as "2026" gives no technical name, so the user has to choose one.
-  const needsName = !zone.validTechnicalName && (technicalName !== null || domain !== null)
+  const needsName = !zone.validTechnicalName && (technicalName !== null || !zone.labelProblem)
   const nameError =
     (needsName &&
       `${technicalName === null ? 'vPole cannot make one from this name, so choose it. ' : ''}${technicalNameRule}`) ||

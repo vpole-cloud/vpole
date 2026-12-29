@@ -56,6 +56,7 @@ const custom: HostnameBinding = {
 let service: WebService
 let targetAvailable: boolean
 let paused: boolean
+let clusterFails: boolean
 let createFails: boolean
 let root: Root
 let container: HTMLDivElement
@@ -181,6 +182,7 @@ beforeEach(() => {
   } as WebService
   targetAvailable = true
   paused = false
+  clusterFails = false
   createFails = false
   heldZones = undefined
   zoneRows = [{ ...zone, addressCount: 26 }]
@@ -208,6 +210,8 @@ beforeEach(() => {
       (url.pathname.endsWith('/domain-zones') || url.pathname.endsWith('/hostnames'))
     )
       return json([])
+    if (url.pathname.endsWith('/cluster') && clusterFails)
+      return Promise.resolve(Response.json({ title: 'No answer' }, { status: 503 }))
     if (url.pathname.endsWith('/cluster'))
       return json(paused ? pausedCluster : { ...openCluster, publicAccess: targetAvailable })
     if (url.pathname.endsWith('/domain-zones')) {
@@ -504,6 +508,16 @@ it('asks for a technical name when the name of the zone gives none', async () =>
     label: '2026',
     technicalName: 'year-2026',
   })
+})
+
+it('asks for a technical name also when the cluster cannot be read', async () => {
+  clusterFails = true
+  await render('Owner', 'alpha', '/domains/new')
+  await fill('Name', '2026')
+  await submit()
+  expect(posts()).toHaveLength(0)
+  expect(container.querySelector('details')!.open).toBe(true)
+  expect(field('Technical name').getAttribute('aria-invalid')).toBe('true')
 })
 
 it('says at the name that it is taken, but not by whom, and stores no draft', async () => {
