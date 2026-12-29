@@ -40,6 +40,9 @@ public abstract class PostgresCommandTestBase(
     /// <summary>What another request does between the first read of the placement and the transaction.</summary>
     private protected Func<Task>? AfterPlacementRead { get; set; }
 
+    /// <summary>Refuses to apply a placement after everything of the command is written in its transaction.</summary>
+    private protected bool RefuseAfterWrites { get; set; }
+
     private protected override ComparedResource Resource { get; } = new(
         "PostgresCluster",
         "Postgres",
@@ -57,6 +60,18 @@ public abstract class PostgresCommandTestBase(
             if (AfterPlacementRead is { } interrupt)
                 await interrupt();
             return placement;
+        });
+        var apply = services.Last(item => item.ServiceType == typeof(RequestResourceDeploymentSetApply))
+            .ImplementationFactory!;
+        services.AddScoped<RequestResourceDeploymentSetApply>(provider => async (
+            request, session,
+            token) =>
+        {
+            var result = await ((RequestResourceDeploymentSetApply)apply(provider))(request, session, token);
+            if (!RefuseAfterWrites)
+                return result;
+            Assert.IsType<MutatedResourceDeployments>(result.Value);
+            return new ResourceDeploymentMutationError(new ResourceDeploymentPlacementUnavailable(request.ResourceId));
         });
     }
 

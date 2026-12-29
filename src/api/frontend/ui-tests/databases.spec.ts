@@ -135,6 +135,7 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
       open: async (page) => {
         await page.getByRole('button', { name: 'More actions' }).click()
         await page.getByRole('menuitem', { name: 'Delete database' }).click()
+        await expect(page.getByText('and 3 connections in groups you cannot see.')).toBeVisible()
       },
     },
     'postgres operations': {
@@ -205,16 +206,20 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
     ])
     api.on('GET', '/api/v1/redis-services', (request) => ({ body: pageOf(request, [redis]) }))
     api.json('GET', `/api/v1/redis-services/${redis.id}`, redis)
-    api.json('GET', `/api/v1/redis-services/${redis.name}/deletion`, {
-      confirmation: 'reviewed',
-      visible: Array.from({ length: 12 }, (_, index) => ({
-        id: `connection-${index}`,
-        name: `sessions-of-${'the-storefront-'.repeat(3)}${index}`,
-        source: { resourceType: 'pole/web-service', resourceId: 'web', name: 'storefront' },
-        destination: { resourceType: 'pole/redis', resourceId: redis.id, name: redis.name },
-      })),
-      hiddenCount: 3,
-    })
+    for (const [route, type, item] of [
+      ['postgres', 'pole/postgresql', postgres],
+      ['redis-services', 'pole/redis', redis],
+    ] as const)
+      api.json('GET', `/api/v1/${route}/${item.name}/deletion`, {
+        confirmation: 'reviewed',
+        visible: Array.from({ length: 12 }, (_, index) => ({
+          id: `connection-${index}`,
+          name: `${item.name}-of-${'the-storefront-'.repeat(3)}${index}`,
+          source: { resourceType: 'pole/web-service', resourceId: 'web', name: 'storefront' },
+          destination: { resourceType: type, resourceId: item.id, name: item.name },
+        })),
+        hiddenCount: 3,
+      })
     running(
       api,
       'pole/postgresql',

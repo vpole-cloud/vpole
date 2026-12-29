@@ -6,8 +6,8 @@ import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
-import { Button, ConfirmationDialog, Notice } from '../../ui/components'
-import { DeletionConnections } from '../../ui/DeletionConnections'
+import { ConfirmationDialog, Notice } from '../../ui/components'
+import { DeletionConnectionsState } from '../../ui/DeletionConnections'
 import type { SeaweedFSInstance } from './types'
 
 export function SeaweedFSDeletionDialog({
@@ -68,20 +68,9 @@ export function SeaweedFSDeletionDialog({
           instance can be restored until then.
         </p>
       )}
-      {confirmed ? (
-        <>
-          <DeletionConnections connections={confirmed} />
-          {confirmed.confirmation && instance.lifecycle !== 'Prepared' && (
-            <p>A restore does not bring connections back.</p>
-          )}
-        </>
-      ) : connections.status === 'error' ? (
-        <Notice tone="error">
-          <p>Unable to load its connections. {connections.error}</p>
-          <Button onClick={() => void connections.refresh()}>Retry connections</Button>
-        </Notice>
-      ) : (
-        <p>Loading its connections…</p>
+      <DeletionConnectionsState connections={connections} />
+      {confirmed?.confirmation && instance.lifecycle !== 'Prepared' && (
+        <p>A restore does not bring connections back.</p>
       )}
       {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
     </ConfirmationDialog>

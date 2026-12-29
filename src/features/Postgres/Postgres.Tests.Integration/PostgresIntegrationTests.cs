@@ -10,6 +10,7 @@ using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Postgres.Application;
 using Pole.Features.Postgres.Application.Clusters;
+using Pole.Features.Postgres.Application.Commands;
 using Pole.Features.Postgres.Application.Common;
 using Pole.Features.Postgres.Application.Creation;
 using Pole.Features.Postgres.Application.Credentials;
@@ -229,21 +230,10 @@ public sealed class PostgresIntegrationTests(
     public async Task Update_ChangesLogicalSpecAndAdvancesDeploymentGeneration()
     {
         var (cluster, deployment) = await CreateClusterAsync();
-        var updateRequest = new UpdatePostgresClusterRequest(
-            cluster.Id,
-            new UpdatePostgresClusterRequestBody(
-                cluster.Revision,
-                FSharpOption<int>.Some(3),
-                FSharpOption<int>.Some(25),
-                FSharpOption<string>.None,
-                null),
-            PostgresTestData.TenantId,
-            user: PostgresTestData.User);
+        var result = await ChangeAsync(cluster.Id, cluster.Revision, instances: 3, storage: 25);
 
-        var result = await Mediator.Send(updateRequest);
-
-        var response = result.AssertUpdated();
-        Assert.Equal(cluster.Id, response.Id);
+        var response = result.AssertSaved();
+        Assert.Equal(cluster.Id, response.ClusterId);
         var updated = await DbContext.Postgres.Find(item => item.Id == cluster.Id).SingleAsync();
         Assert.Equal(3, updated.Spec.Instances);
         Assert.Equal(25, updated.Spec.Storage);
@@ -266,20 +256,11 @@ public sealed class PostgresIntegrationTests(
     {
         var (cluster, deployment) = await CreateClusterAsync();
 
-        var outcome = (await Mediator.Send(
-            new UpdatePostgresClusterRequest(
-                cluster.Id,
-                new UpdatePostgresClusterRequestBody(
-                    cluster.Revision,
-                    FSharpOption<int>.Some(3),
-                    FSharpOption<int>.Some(cluster.Spec.Storage - 1),
-                    FSharpOption<string>.None,
-                    null),
-                PostgresTestData.TenantId,
-                user: PostgresTestData.User))).AssertSuccess();
+        var outcome = (await ChangeAsync(cluster.Id, cluster.Revision, instances: 3, storage: cluster.Spec.Storage - 1))
+            .AssertSuccess();
 
-        var rejected = Assert.IsType<UpdatePostgresClusterOutcome.UpdatePostgresClusterRejected>(outcome).Item;
-        var problem = PostgresHttpMappings.mapUpdateError(rejected);
+        var rejected = Assert.IsType<PostgresCommandOutcome.PostgresCommandRefused>(outcome).Item;
+        var problem = PostgresHttpMappings.mapCommandError(rejected);
         Assert.Equal((int)HttpStatusCode.UnprocessableEntity, problem.StatusCode);
         Assert.Equal("postgres.storage-shrink-unsupported", problem.Code);
         Assert.Equal(cluster.Id, problem.Extensions["clusterId"]);
@@ -297,24 +278,12 @@ public sealed class PostgresIntegrationTests(
         var (cluster, _) = await CreateClusterAsync();
         Services.GetRequiredService<TestDeploymentTargetLookup>().RejectNewWorkloads = true;
 
-        _ = (await Mediator.Send(
-            new UpdatePostgresClusterRequest(
-                cluster.Id,
-                new UpdatePostgresClusterRequestBody(
-                    cluster.Revision,
-                    FSharpOption<int>.Some(3),
-                    FSharpOption<int>.Some(25),
-                    FSharpOption<string>.None,
-                    null),
-                PostgresTestData.TenantId,
-                user: PostgresTestData.User))).AssertUpdated();
+        _ = (await ChangeAsync(cluster.Id, cluster.Revision, instances: 3, storage: 25)).AssertSaved();
         var updated = await DbContext.Postgres.Find(item => item.Id == cluster.Id).SingleAsync();
         Assert.Equal(3, updated.Spec.Instances);
 
-        var deleted = await Mediator.Send(
-            new DeletePostgresClusterRequest(cluster.Id, PostgresTestData.TenantId, user: PostgresTestData.User));
-        Assert.True(
-            Assert.IsAssignableFrom<DeletePostgresClusterOutcome>(deleted.Value).IsPostgresClusterDeletionAccepted);
+        var deleted = await DeleteAsync(cluster.Id);
+        Assert.True(Assert.IsAssignableFrom<PostgresCommandOutcome>(deleted.Value).IsPostgresCommandSaved);
     }
 
     [Fact]
@@ -341,12 +310,7 @@ public sealed class PostgresIntegrationTests(
         var placement = await DbContext.ResourceDeployments.Find(item => item.ResourceId == created.Id).SingleAsync();
         Assert.Equal(3, placement.FixedReplicas);
         Assert.Equal(1, placement.ResourceRevision);
-        var updated = (await Mediator.Send(
-            new UpdatePostgresClusterRequest(
-                created.Id,
-                new UpdatePostgresClusterRequestBody(1, FSharpOption<int>.Some(4), null, null, null),
-                original.TenantId,
-                user: PostgresTestData.User))).AssertUpdated();
+        var updated = (await ChangeAsync(created.Id, 1, instances: 4)).AssertSaved();
         placement = await DbContext.ResourceDeployments.Find(item => item.ResourceId == created.Id).SingleAsync();
         Assert.Equal(4, placement.FixedReplicas);
         Assert.Equal(2, placement.ResourceRevision);
@@ -358,34 +322,14 @@ public sealed class PostgresIntegrationTests(
     public async Task Update_StaleRevisionDoesNotChangeCapacityQuotaDeploymentOrOutbox()
     {
         var (cluster, deployment) = await CreateClusterAsync();
-        var request = new UpdatePostgresClusterRequest(
-            cluster.Id,
-            new UpdatePostgresClusterRequestBody(
-                cluster.Revision,
-                FSharpOption<int>.Some(3),
-                FSharpOption<int>.Some(25),
-                FSharpOption<string>.None,
-                null),
-            PostgresTestData.TenantId,
-            user: PostgresTestData.User);
-        _ = (await Mediator.Send(request)).AssertUpdated();
+        _ = (await ChangeAsync(cluster.Id, cluster.Revision, instances: 3, storage: 25)).AssertSaved();
         var messagesBefore = await DbContext.OutboxMessages.CountDocumentsAsync(_ => true);
         var usageCollection = DbContext.Database.GetCollection<TenantQuotaUsage>("TenantQuotaUsages");
         var usageBefore = await usageCollection.Find(item => item.TenantId == cluster.TenantId).SingleAsync();
 
-        var rejected = Assert.IsType<UpdatePostgresClusterOutcome.UpdatePostgresClusterRejected>(
-            (await Mediator.Send(
-                new UpdatePostgresClusterRequest(
-                    cluster.Id,
-                    new UpdatePostgresClusterRequestBody(
-                        cluster.Revision,
-                        FSharpOption<int>.Some(8),
-                        FSharpOption<int>.Some(50),
-                        FSharpOption<string>.None,
-                        null),
-                    cluster.TenantId,
-                    user: PostgresTestData.User))).AssertSuccess());
-        Assert.IsType<UpdatePostgresClusterError.UpdateConflict>(rejected.Item);
+        var rejected = Assert.IsType<PostgresCommandOutcome.PostgresCommandRefused>(
+            (await ChangeAsync(cluster.Id, cluster.Revision, instances: 8, storage: 50)).AssertSuccess());
+        Assert.IsType<PostgresCommandError.RevisionChanged>(rejected.Item);
         var saved = await DbContext.Postgres.Find(item => item.Id == cluster.Id).SingleAsync();
         var savedDeployment = await DbContext.ResourceDeployments.Find(item => item.Id == deployment.Id).SingleAsync();
         Assert.Equal(2, saved.Revision);
@@ -402,21 +346,11 @@ public sealed class PostgresIntegrationTests(
     {
         var (cluster, deployment) = await CreateClusterAsync();
         var outcomes = await Task.WhenAll(
-            new[] { 25, 30 }.Select(storage => Mediator.Send(
-                new UpdatePostgresClusterRequest(
-                    cluster.Id,
-                    new UpdatePostgresClusterRequestBody(
-                        cluster.Revision,
-                        FSharpOption<int>.None,
-                        FSharpOption<int>.Some(storage),
-                        FSharpOption<string>.None,
-                        null),
-                    cluster.TenantId,
-                    user: PostgresTestData.User))));
+            new[] { 25, 30 }.Select(storage => ChangeAsync(cluster.Id, cluster.Revision, storage: storage)));
         var results = outcomes.Select(result => result.AssertSuccess()).ToArray();
-        Assert.Single(results.OfType<UpdatePostgresClusterOutcome.PostgresClusterUpdated>());
-        var rejected = Assert.Single(results.OfType<UpdatePostgresClusterOutcome.UpdatePostgresClusterRejected>());
-        Assert.IsType<UpdatePostgresClusterError.UpdateConflict>(rejected.Item);
+        Assert.Single(results.OfType<PostgresCommandOutcome.PostgresCommandSaved>());
+        var rejected = Assert.Single(results.OfType<PostgresCommandOutcome.PostgresCommandRefused>());
+        Assert.IsType<PostgresCommandError.RevisionChanged>(rejected.Item);
         var saved = await DbContext.Postgres.Find(item => item.Id == cluster.Id).SingleAsync();
         Assert.Equal(2, saved.Revision);
         Assert.Equal(cluster.Spec.Instances, saved.Spec.Instances);
@@ -440,30 +374,10 @@ public sealed class PostgresIntegrationTests(
     public async Task Update_ComputeOnlyPreservesTheLatestCapacity()
     {
         var (cluster, _) = await CreateClusterAsync();
-        _ = (await Mediator.Send(
-            new UpdatePostgresClusterRequest(
-                cluster.Id,
-                new UpdatePostgresClusterRequestBody(
-                    cluster.Revision,
-                    FSharpOption<int>.Some(3),
-                    FSharpOption<int>.Some(25),
-                    FSharpOption<string>.None,
-                    null),
-                cluster.TenantId,
-                user: PostgresTestData.User))).AssertUpdated();
+        _ = (await ChangeAsync(cluster.Id, cluster.Revision, instances: 3, storage: 25)).AssertSaved();
         var profile = CreateComputeProfile(requestedCpuMillis: 600, requestedMemoryMi: 700);
         await DbContext.Database.GetCollection<ComputeProfile>("ComputeProfiles").InsertOneAsync(profile);
-        _ = (await Mediator.Send(
-            new UpdatePostgresClusterRequest(
-                cluster.Id,
-                new UpdatePostgresClusterRequestBody(
-                    cluster.Revision + 1,
-                    FSharpOption<int>.None,
-                    FSharpOption<int>.None,
-                    FSharpOption<string>.Some(profile.Id),
-                    null),
-                cluster.TenantId,
-                user: PostgresTestData.User))).AssertUpdated();
+        _ = (await ChangeAsync(cluster.Id, cluster.Revision + 1, compute: profile.TechnicalName)).AssertSaved();
         var saved = await DbContext.Postgres.Find(item => item.Id == cluster.Id).SingleAsync();
         Assert.Equal(3, saved.Spec.Instances);
         Assert.Equal(25, saved.Spec.Storage);
@@ -477,19 +391,9 @@ public sealed class PostgresIntegrationTests(
         var profile = CreateComputeProfile(requestedCpuMillis: 600, requestedMemoryMi: 700);
         await DbContext.Database.GetCollection<ComputeProfile>("ComputeProfiles").InsertOneAsync(profile);
 
-        var result = await Mediator.Send(
-            new UpdatePostgresClusterRequest(
-                cluster.Id,
-                new UpdatePostgresClusterRequestBody(
-                    cluster.Revision,
-                    FSharpOption<int>.Some(2),
-                    FSharpOption<int>.None,
-                    FSharpOption<string>.Some(profile.Id),
-                    null),
-                PostgresTestData.TenantId,
-                user: PostgresTestData.User));
+        var result = await ChangeAsync(cluster.Id, cluster.Revision, instances: 2, compute: profile.TechnicalName);
 
-        _ = result.AssertUpdated();
+        _ = result.AssertSaved();
         var updatedDeployment = await DbContext.ResourceDeployments
             .Find(item => item.Id == deployment.Id)
             .SingleAsync();
@@ -516,19 +420,9 @@ public sealed class PostgresIntegrationTests(
             .GetCollection<ComputeProfile>("ComputeProfiles")
             .ReplaceOneAsync(profile => profile.Id == currentProfile.Id, updatedProfile);
 
-        var result = await Mediator.Send(
-            new UpdatePostgresClusterRequest(
-                cluster.Id,
-                new UpdatePostgresClusterRequestBody(
-                    cluster.Revision,
-                    FSharpOption<int>.None,
-                    FSharpOption<int>.None,
-                    FSharpOption<string>.Some(currentProfile.Id),
-                    null),
-                PostgresTestData.TenantId,
-                user: PostgresTestData.User));
+        var result = await ChangeAsync(cluster.Id, cluster.Revision, compute: currentProfile.TechnicalName);
 
-        _ = result.AssertUpdated();
+        _ = result.AssertSaved();
         var updatedDeployment = await DbContext.ResourceDeployments
             .Find(item => item.Id == deployment.Id)
             .SingleAsync();
@@ -575,22 +469,11 @@ public sealed class PostgresIntegrationTests(
         var profile = CreateComputeProfile(runtimeClassName: "kata");
         await DbContext.Database.GetCollection<ComputeProfile>("ComputeProfiles").InsertOneAsync(profile);
 
-        var result = await Mediator.Send(
-            new UpdatePostgresClusterRequest(
-                cluster.Id,
-                new UpdatePostgresClusterRequestBody(
-                    cluster.Revision,
-                    FSharpOption<int>.Some(2),
-                    FSharpOption<int>.None,
-                    FSharpOption<string>.Some(profile.Id),
-                    null),
-                PostgresTestData.TenantId,
-                user: PostgresTestData.User));
+        var result = await ChangeAsync(cluster.Id, cluster.Revision, instances: 2, compute: profile.TechnicalName);
 
         var outcome = result.AssertSuccess();
-        var error = Assert.IsType<UpdatePostgresClusterOutcome.UpdatePostgresClusterRejected>(outcome).Item;
-        var state = Assert.IsType<UpdatePostgresClusterError.UpdateState>(error).Item;
-        Assert.IsType<UpdatePostgresClusterStateError.PostgresClusterComputeRuntimeClassUnsupported>(state);
+        var error = Assert.IsType<PostgresCommandOutcome.PostgresCommandRefused>(outcome).Item;
+        Assert.True(error.IsComputeRuntimeClassUnsupported);
         var unchangedCluster = await DbContext.Postgres.Find(item => item.Id == cluster.Id).SingleAsync();
         var unchangedDeployment = await DbContext.ResourceDeployments
             .Find(item => item.Id == deployment.Id)
@@ -701,24 +584,14 @@ public sealed class PostgresIntegrationTests(
         var (cluster, _) = await CreateClusterAsync(password: initialPassword);
         const string host = "postgres-rw.audit.svc.cluster.local";
 
-        var stale = await Mediator.Send(
-            new UpdatePostgresClusterRequest(
-                cluster.Id,
-                new UpdatePostgresClusterRequestBody(cluster.Revision + 5, FSharpOption<int>.Some(3), null, null, null),
-                PostgresTestData.TenantId,
-                PostgresTestData.User));
-        Assert.IsType<UpdatePostgresClusterOutcome.UpdatePostgresClusterRejected>(stale.Value);
-        _ = (await Mediator.Send(
-            new UpdatePostgresClusterRequest(
-                cluster.Id,
-                new UpdatePostgresClusterRequestBody(
-                    cluster.Revision,
-                    FSharpOption<int>.Some(3),
-                    FSharpOption<int>.Some(25),
-                    null,
-                    FSharpOption<PostgresReplicationMode>.Some(PostgresReplicationMode.SynchronousHa)),
-                PostgresTestData.TenantId,
-                PostgresTestData.User))).AssertUpdated();
+        var stale = await ChangeAsync(cluster.Id, cluster.Revision + 5, instances: 3);
+        Assert.IsType<PostgresCommandOutcome.PostgresCommandRefused>(stale.Value);
+        _ = (await ChangeAsync(
+            cluster.Id,
+            cluster.Revision,
+            instances: 3,
+            storage: 25,
+            mode: PostgresReplicationMode.SynchronousHa)).AssertSaved();
         _ = (await Mediator.Send(
             new UpdatePostgresClusterPasswordRequest(
                 cluster.Id,
@@ -742,11 +615,8 @@ public sealed class PostgresIntegrationTests(
         var deleted = await Mediator.Send(
             PostgresTestData.CreatePostgresClusterRequest(cluster.ResourceGroupId, "postgres-deleted"));
         var deletedId = deleted.AssertCreated().Id;
-        _ = (await Mediator.Send(
-                new DeletePostgresClusterRequest(deletedId, PostgresTestData.TenantId, PostgresTestData.User)))
-            .AssertDeletionAccepted();
-        _ = await Mediator.Send(
-            new DeletePostgresClusterRequest(deletedId, PostgresTestData.TenantId, PostgresTestData.User));
+        _ = (await DeleteAsync(deletedId)).AssertSaved();
+        _ = await DeleteAsync(deletedId);
         Assert.Equal(
             ["pole/postgresql.created", "pole/postgresql.deletion-requested"],
             (await DbContext.Database
@@ -827,10 +697,9 @@ public sealed class PostgresIntegrationTests(
     {
         var (cluster, deployment) = await CreateClusterAsync();
 
-        var result = await Mediator.Send(
-            new DeletePostgresClusterRequest(cluster.Id, PostgresTestData.TenantId, user: PostgresTestData.User));
+        var result = await DeleteAsync(cluster.Id);
 
-        _ = result.AssertDeletionAccepted();
+        _ = result.AssertSaved();
         var deleting = await DbContext.Postgres.Find(item => item.Id == cluster.Id).SingleAsync();
         Assert.IsType<DeletingPostgresClusterLifecycle>(deleting.Lifecycle);
         Assert.Equal(2, deleting.Revision);
@@ -845,9 +714,7 @@ public sealed class PostgresIntegrationTests(
     public async Task FinalizeDeletion_IsTenantScoped_AtomicAndIdempotent()
     {
         var (cluster, _) = await CreateClusterAsync();
-        _ = (await Mediator.Send(
-                new DeletePostgresClusterRequest(cluster.Id, PostgresTestData.TenantId, user: PostgresTestData.User)))
-            .AssertDeletionAccepted();
+        _ = (await DeleteAsync(cluster.Id)).AssertSaved();
 
         var deployment = await DbContext.ResourceDeployments
             .Find(candidate => candidate.TenantId == PostgresTestData.TenantId &&

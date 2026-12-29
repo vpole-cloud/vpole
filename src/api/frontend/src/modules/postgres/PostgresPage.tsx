@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useState } from 'react'
-import { deletePostgresCluster, fetchPostgresCluster, fetchResourceGroup } from '../../api'
+import { fetchPostgresCluster, fetchResourceGroup } from '../../api'
 import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useScopedQuery } from '../../data/useScopedQuery'
@@ -11,7 +11,7 @@ import { useVisibleRefresh } from '../../hooks/useVisibleRefresh'
 import { groupInterests, resourceInterests } from '../../realtime/resourceInterests'
 import { useAppServices } from '../../shell/AppContext'
 import type { PostgresCluster } from '../../types'
-import { Button, ConfirmationDialog, EmptyState, Notice } from '../../ui/components'
+import { Button, EmptyState, Notice } from '../../ui/components'
 import { DeploymentDetails } from '../../ui/DeploymentDetails'
 import { Disclosure } from '../../ui/Disclosure'
 import { GitOwnershipNotice } from '../../ui/GitOwnershipNotice'
@@ -34,6 +34,7 @@ import { postgresPermissions } from './permissions'
 import { PostgresConfiguration } from './PostgresConfiguration'
 import { PostgresConnect } from './PostgresConnect'
 import { PostgresCredentials } from './PostgresCredentials'
+import { PostgresDeletionDialog } from './PostgresDeletionDialog'
 
 export function PostgresPage({ id, section }: { id: string; section: string }) {
   const { api, navigation } = useAppServices()
@@ -204,10 +205,7 @@ function Database({
                     id: 'delete',
                     label: 'Delete database',
                     danger: true,
-                    onSelect: () => {
-                      mutation.clearError()
-                      setDeleting(true)
-                    },
+                    onSelect: () => setDeleting(true),
                   },
                 ],
               },
@@ -232,7 +230,7 @@ function Database({
             busy={mutation.busy}
             onRetry={can.retry ? retry : undefined}
           />
-          {!deleting && mutation.error instanceof Error && (
+          {mutation.error instanceof Error && (
             <Notice tone="error">{mutation.error.message}</Notice>
           )}
         </>
@@ -337,35 +335,13 @@ function Database({
         />
       )}
       {deleting && canDelete && (
-        <ConfirmationDialog
-          title={`Delete ${cluster.name}?`}
-          confirmLabel="Delete database"
-          busy={mutation.busy}
-          onCancel={() => {
-            mutation.clearError()
-            setDeleting(false)
-          }}
-          onConfirm={() => {
-            if (!canDelete) return
-            void mutation
-              .run(
-                (signal) =>
-                  deletePostgresCluster(api.baseUrl, id, origin.credential(), api.tenantId, signal),
-                async () => {
-                  setDeleting(false)
-                  await afterWrite()
-                },
-              )
-              .catch(() => {})
-          }}
-        >
-          This removes the database workload and its storage. Applications using it will lose
-          access.
-          {/* The page behind an open dialog cannot be read. */}
-          {mutation.error instanceof Error && (
-            <Notice tone="error">{mutation.error.message}</Notice>
-          )}
-        </ConfirmationDialog>
+        <PostgresDeletionDialog
+          cluster={cluster}
+          scopeKey={scopeKey}
+          onClose={() => setDeleting(false)}
+          onDeleted={afterWrite}
+          onOutdated={onRefresh}
+        />
       )}
     </ResourcePage>
   )

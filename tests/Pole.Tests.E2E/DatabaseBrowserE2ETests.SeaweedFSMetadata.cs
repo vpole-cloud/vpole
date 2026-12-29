@@ -47,7 +47,9 @@ public sealed partial class DatabaseBrowserE2ETests
                 },
                 ct);
             var postgresId = postgres.GetProperty("id").GetString()!;
-            resources.Defer("delete PostgreSQL host", token => DeleteDatabaseAsync("postgres", postgresId, token));
+            resources.Defer(
+                "delete PostgreSQL host",
+                token => DeleteDatabaseAsync("postgres", postgresId, name + "-pg", token));
             await fixture.WaitForNamespaceCreationAsync(hostGroup, ct);
             await WaitForAppliedAsync("postgres", postgresId, ct);
             output.WriteLine("Existing metadata host applied synchronous HA configuration.");
@@ -176,7 +178,7 @@ public sealed partial class DatabaseBrowserE2ETests
                 MetadataQuota(baseline, "SeaweedFSServiceCount") + 1,
                 MetadataQuota(quota, "SeaweedFSServiceCount"));
             Assert.Equal(MetadataQuota(baseline, "StorageGb") + 6, MetadataQuota(quota, "StorageGb"));
-            await AssertMetadataHostProtectedAsync(postgresId, ct);
+            await AssertMetadataHostProtectedAsync(name + "-pg", ct);
             output.WriteLine("Dedicated role, database, credentials, capacity and host lifecycle protection verified.");
 
             var bucket = await BackupApiAsync(
@@ -285,28 +287,22 @@ public sealed partial class DatabaseBrowserE2ETests
                      })
                 Assert.Equal(MetadataQuota(baseline, key), MetadataQuota(restoredQuota, key));
             // Successful normal host deletion also proves the managed claim released its lifecycle protection.
-            await DeleteDatabaseAsync("postgres", postgresId, ct);
+            await DeleteDatabaseAsync("postgres", postgresId, name + "-pg", ct);
             output.WriteLine("Retention purge preserved the host and unrelated data, and released the metadata claim.");
         });
     }
 
-    private async Task AssertMetadataHostProtectedAsync(string postgresId, CancellationToken ct)
+    private async Task AssertMetadataHostProtectedAsync(string postgresName, CancellationToken ct)
     {
         foreach (var method in new[] { HttpMethod.Delete, HttpMethod.Put })
         {
-            var current = await BackupApiAsync(HttpMethod.Get, $"/api/v1/postgres/{postgresId}", null, ct);
             using var request = fixture.CreateAuthenticatedRequest(
                 method,
-                $"/api/v1/postgres/{postgresId}",
+                $"/api/v1/postgres/{postgresName}",
                 fixture.Alpha,
                 fixture.Alpha.DefaultTenantId);
             if (method == HttpMethod.Put)
-                request.Content = JsonContent.Create(
-                    new
-                    {
-                        expectedRevision = current.GetProperty("revision").GetInt64(), instances = 1,
-                        replicationMode = "Asynchronous"
-                    });
+                request.Content = JsonContent.Create(new { instances = 1, replicationMode = "Asynchronous" });
             using var rejected = await fixture.Api.SendAsync(request, ct);
             Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
         }

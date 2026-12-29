@@ -87,7 +87,9 @@ public sealed class DependencyBrowserE2ETests(
                 },
                 ct);
             var pgId = Text(pg, "id");
-            resources.Defer("delete dependency PostgreSQL", cleanup => DeleteResourceAsync("postgres", pgId, cleanup));
+            resources.Defer(
+                "delete dependency PostgreSQL",
+                cleanup => DeleteResourceAsync("postgres", pgId, cleanup, pgName));
             var redisName = $"redis-{suffix}";
             var redis = await SendAsync(
                 HttpMethod.Post,

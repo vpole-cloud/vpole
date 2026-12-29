@@ -63,6 +63,12 @@ type ConfigurePostgresValidator() as this =
             .WithMessage("Storage must be greater than zero.")
         |> ignore
 
+        this
+            .RuleFor(_.ReplicationMode)
+            .Must(fun mode -> Option.forall Enum.IsDefined mode)
+            .WithMessage("Replication mode is not supported.")
+        |> ignore
+
 type ConfigurePostgresHandler
     (
         authorizedNames: AuthorizedNames,

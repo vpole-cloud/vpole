@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { buildHeaders, fetchJson, sendJson, sendWithoutResponse } from '../../api/transport'
+import type { ResourceDeletionConnections } from '../../data/resourceDeletion'
 import type { PaginatedResponse } from '../../types'
 import type {
   PostgresCluster,
@@ -67,37 +68,67 @@ export async function createPostgresCluster(
   })
 }
 
+type ReadPostgresCluster = Pick<PostgresCluster, 'id' | 'name' | 'revision'>
+
+/**
+ * Lets a command change the database with this name only while it is still the given one, at the given revision;
+ * otherwise the server answers 412. The value is the `ETag` that a read returns.
+ */
+const ifUnchanged = ({ id, revision }: ReadPostgresCluster) => ({
+  'If-Match': `"${id}.${revision}"`,
+})
+
 export async function updatePostgresCluster(
   apiBaseUrl: string,
-  id: string,
+  cluster: ReadPostgresCluster,
   input: PostgresUpdateInput,
   token?: string,
   tenantId?: string,
   signal?: AbortSignal,
 ) {
   return sendJson<Pick<PostgresCluster, 'id' | 'placement'>>(
-    `${apiBaseUrl}/api/v1/postgres/${encodeURIComponent(id)}`,
+    `${apiBaseUrl}/api/v1/postgres/${encodeURIComponent(cluster.name)}`,
     {
       method: 'PUT',
-      headers: buildHeaders(token, tenantId),
+      headers: { ...buildHeaders(token, tenantId), ...ifUnchanged(cluster) },
       body: JSON.stringify(input),
       signal,
     },
   )
 }
 
-export async function deletePostgresCluster(
+/** What the user must confirm before the database is deleted. */
+export async function fetchPostgresClusterDeletion(
   apiBaseUrl: string,
-  id: string,
+  name: string,
   token?: string,
   tenantId?: string,
   signal?: AbortSignal,
 ) {
-  return sendWithoutResponse(`${apiBaseUrl}/api/v1/postgres/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-    headers: buildHeaders(token, tenantId),
-    signal,
-  })
+  return fetchJson<ResourceDeletionConnections>(
+    `${apiBaseUrl}/api/v1/postgres/${encodeURIComponent(name)}/deletion`,
+    { headers: buildHeaders(token, tenantId), signal },
+  )
+}
+
+/** The server answers 409 when `confirmedConnections` no longer covers exactly the database's connections. */
+export async function deletePostgresCluster(
+  apiBaseUrl: string,
+  cluster: ReadPostgresCluster,
+  confirmedConnections: string | null,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) {
+  const query = confirmedConnections ? `?${new URLSearchParams({ confirmedConnections })}` : ''
+  return sendWithoutResponse(
+    `${apiBaseUrl}/api/v1/postgres/${encodeURIComponent(cluster.name)}${query}`,
+    {
+      method: 'DELETE',
+      headers: { ...buildHeaders(token, tenantId), ...ifUnchanged(cluster) },
+      signal,
+    },
+  )
 }
 
 export async function fetchPostgresConnectionString(

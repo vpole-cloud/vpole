@@ -110,7 +110,7 @@ public sealed partial class DatabaseBrowserE2ETests(
             var created = await accepted.JsonAsync() ??
                 throw new InvalidOperationException("PostgreSQL create response is missing.");
             var id = created.GetProperty("id").GetString()!;
-            resources.Defer("delete browser PostgreSQL", token => DeleteDatabaseAsync("postgres", id, token));
+            resources.Defer("delete browser PostgreSQL", token => DeleteDatabaseAsync("postgres", id, name, token));
             await fixture.WaitForNamespaceCreationAsync(group, timeout.Token);
             await content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = name, Exact = true })
                 .WaitForAsync();
@@ -176,7 +176,7 @@ public sealed partial class DatabaseBrowserE2ETests(
                         new LocatorGetByRoleOptions { Name = "Save changes", Exact = true })
                     .ClickAsync(),
                 response => response.Request.Method == "PUT" &&
-                    new Uri(response.Url).AbsolutePath.EndsWith($"/postgres/{id}", StringComparison.Ordinal));
+                    new Uri(response.Url).AbsolutePath.EndsWith($"/postgres/{name}", StringComparison.Ordinal));
             Assert.Equal(202, updated.Status);
             using (var read = fixture.CreateAuthenticatedRequest(
                        HttpMethod.Get,
@@ -303,7 +303,7 @@ public sealed partial class DatabaseBrowserE2ETests(
             var created = await accepted.JsonAsync() ??
                 throw new InvalidOperationException("Redis response is missing.");
             var id = created.GetProperty("redisId").GetString()!;
-            resources.Defer("delete browser Redis", token => DeleteDatabaseAsync("redis-services", id, token, name));
+            resources.Defer("delete browser Redis", token => DeleteDatabaseAsync("redis-services", id, name, token));
             await fixture.WaitForNamespaceCreationAsync(group, timeout.Token);
             await WaitForAppliedAsync("redis-services", id, timeout.Token);
             await content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = name, Exact = true })
@@ -509,15 +509,15 @@ public sealed partial class DatabaseBrowserE2ETests(
     private async Task DeleteDatabaseAsync(
         string route,
         string id,
-        CancellationToken token,
-        string? name = null)
+        string name,
+        CancellationToken token)
     {
         using var timing = _timings.Measure("e2e.cleanup.DeleteDatabaseAsync");
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(token);
         bounded.CancelAfter(TimeSpan.FromMinutes(1));
         using var request = fixture.CreateAuthenticatedRequest(
             HttpMethod.Delete,
-            $"/api/v1/{route}/{name ?? id}",
+            $"/api/v1/{route}/{name}",
             fixture.Alpha,
             fixture.Alpha.DefaultTenantId);
         using var response = await fixture.Api.SendAsync(request, bounded.Token);

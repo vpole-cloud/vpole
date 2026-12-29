@@ -102,11 +102,11 @@ public sealed class PostgresFeatureHostTests(
             .GetCollection<ComputeProfile>("ComputeProfiles")
             .InsertOneAsync(PostgresTestData.SeedComputeProfile());
         var group = await store.InsertResourceGroupAsync(PostgresTestData.SeedResourceGroup());
-        foreach (var name in new[] { "", "Postgres", "orders/db", new string('a', PostgresName.MaximumLength + 1) })
+        foreach (var refused in new[] { "", "Postgres", "orders/db", new string('a', PostgresName.MaximumLength + 1) })
         {
             using var refusedName = await client.PostAsJsonAsync(
                 route,
-                PostgresTestData.CreatePostgresClusterRequest(group.Id, name).Body);
+                PostgresTestData.CreatePostgresClusterRequest(group.Id, refused).Body);
             Assert.Equal(HttpStatusCode.BadRequest, refusedName.StatusCode);
             using var nameProblem = JsonDocument.Parse(await refusedName.Content.ReadAsStringAsync());
             var error = Assert.Single(nameProblem.RootElement.GetProperty("errors").EnumerateObject());
@@ -120,33 +120,46 @@ public sealed class PostgresFeatureHostTests(
         Assert.True(created.StatusCode == HttpStatusCode.Accepted, await created.Content.ReadAsStringAsync());
         using var createdBody = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
         var clusterId = createdBody.RootElement.GetProperty("id").GetString()!;
+        var name = createdBody.RootElement.GetProperty("name").GetString()!;
         await AssertVersionAsync(1);
-        foreach (var invalidUpdate in new object[]
+        var first = $"\"{clusterId}.1\"";
+        using var invalidUpdate = await SendAsync(HttpMethod.Put, name, new { instances = 0 });
+        Assert.Equal(HttpStatusCode.BadRequest, invalidUpdate.StatusCode);
+        using var byId = await SendAsync(HttpMethod.Put, clusterId, new { instances = 2 });
+        Assert.Equal(HttpStatusCode.NotFound, byId.StatusCode);
+        // Each body is the accepted one below with a field that the server does not know.
+        foreach (var unknown in new object[]
                  {
-                     new { storage = 25 }, new { expectedRevision = 0, storage = 25 },
-                     new { expectedRevision = -1, storage = 25 },
+                     new { expectedRevision = 1, storage = new { sizeGb = 25 } },
+                     new { storage = new { sizeGb = 25, profile = "other" } },
+                     new { storage = new { sizeGb = 25 }, placement = new { isolationScope = "other" } },
                  })
         {
-            using var invalidRevision = await client.PutAsJsonAsync(route + clusterId, invalidUpdate);
-            Assert.Equal(HttpStatusCode.BadRequest, invalidRevision.StatusCode);
-            using var revisionProblem = JsonDocument.Parse(await invalidRevision.Content.ReadAsStringAsync());
-            Assert.True(
-                revisionProblem.RootElement.GetProperty("errors").TryGetProperty("Body.ExpectedRevision", out _));
+            using var refusedField = await SendAsync(HttpMethod.Put, name, unknown, first);
+            Assert.Equal(HttpStatusCode.BadRequest, refusedField.StatusCode);
         }
 
-        using var acceptedUpdate = await client.PutAsJsonAsync(
-            route + clusterId,
-            new { expectedRevision = 1, storage = 25 });
+        using var withoutBody = await SendAsync(HttpMethod.Put, name, null, first);
+        Assert.Equal(HttpStatusCode.BadRequest, withoutBody.StatusCode);
+        using var nullBody = await SendAsync(
+            HttpMethod.Put,
+            name,
+            JsonSerializer.SerializeToElement<object?>(null),
+            first);
+        Assert.Equal(HttpStatusCode.BadRequest, nullBody.StatusCode);
+        await AssertVersionAsync(1);
+        using var acceptedUpdate = await SendAsync(HttpMethod.Put, name, new { storage = new { sizeGb = 25 } }, first);
         Assert.True(
             acceptedUpdate.StatusCode == HttpStatusCode.Accepted,
             await acceptedUpdate.Content.ReadAsStringAsync());
         await AssertVersionAsync(2);
-        using var staleUpdate = await client.PutAsJsonAsync(
-            route + clusterId,
-            new { expectedRevision = 1, storage = 30 });
-        Assert.Equal(HttpStatusCode.Conflict, staleUpdate.StatusCode);
-        using var staleProblem = JsonDocument.Parse(await staleUpdate.Content.ReadAsStringAsync());
-        Assert.Equal("postgres.update.concurrent-change", staleProblem.RootElement.GetProperty("code").GetString());
+        using var staleUpdate = await SendAsync(HttpMethod.Put, name, new { storage = new { sizeGb = 30 } }, first);
+        await AssertProblemAsync(staleUpdate, HttpStatusCode.PreconditionFailed, "postgres.revision-changed");
+        using var unknownProfile = await SendAsync(
+            HttpMethod.Put,
+            name,
+            new { placement = new { computeProfile = "unknown" } });
+        await AssertProblemAsync(unknownProfile, HttpStatusCode.UnprocessableEntity, "postgres.reference-unavailable");
         const string eventName = "pole.postgres/v1/postgres-cluster-created";
         var outbox = await fixture.Database
             .GetCollection<BsonDocument>("OutboxMessages")
@@ -187,6 +200,54 @@ public sealed class PostgresFeatureHostTests(
             await fixture.Database
                 .GetCollection<BsonDocument>("SecretVersions")
                 .CountDocumentsAsync(new BsonDocument()));
+
+        using var deletion = await client.GetAsync(route + name + "/deletion");
+        Assert.Equal(HttpStatusCode.OK, deletion.StatusCode);
+        var connections = await deletion.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(JsonValueKind.Null, connections.GetProperty("confirmation").ValueKind);
+        var second = $"\"{clusterId}.2\"";
+        using var unconfirmed = await SendAsync(
+            HttpMethod.Delete,
+            name + "?confirmedConnections=removed-meanwhile",
+            null,
+            second);
+        await AssertProblemAsync(unconfirmed, HttpStatusCode.Conflict, "postgres.connections-not-confirmed");
+        using var deleted = await SendAsync(HttpMethod.Delete, name, null, second);
+        Assert.Equal(HttpStatusCode.Accepted, deleted.StatusCode);
+        // The accepted deletion is a new version, so only a repeat that does not insist on the old one succeeds.
+        using var staleRepeat = await SendAsync(HttpMethod.Delete, name, null, second);
+        await AssertProblemAsync(staleRepeat, HttpStatusCode.PreconditionFailed, "postgres.revision-changed");
+        foreach (var version in new[] { null, $"\"{clusterId}.3\"" })
+        {
+            using var repeat = await SendAsync(HttpMethod.Delete, name, null, version);
+            Assert.Equal(HttpStatusCode.Accepted, repeat.StatusCode);
+        }
+
+        await AssertVersionAsync(3);
+
+        async Task<HttpResponseMessage> SendAsync(
+            HttpMethod method,
+            string path,
+            object? body,
+            string? ifMatch = null)
+        {
+            using var request = new HttpRequestMessage(method, route + path);
+            request.Content = body is null ? null : JsonContent.Create(body);
+            if (ifMatch is not null)
+                Assert.True(request.Headers.TryAddWithoutValidation("If-Match", ifMatch));
+            return await client.SendAsync(request);
+        }
+
+        static async Task AssertProblemAsync(
+            HttpResponseMessage answer,
+            HttpStatusCode status,
+            string code)
+        {
+            var text = await answer.Content.ReadAsStringAsync();
+            Assert.True(status == answer.StatusCode, text);
+            using var refusal = JsonDocument.Parse(text);
+            Assert.Equal(code, refusal.RootElement.GetProperty("code").GetString());
+        }
 
         async Task AssertVersionAsync(long revision)
         {

@@ -88,6 +88,8 @@ public sealed class PostgresCommandBoundaryTests
     [InlineData(typeof(ByContract))]
     [InlineData(typeof(ByRegisteredClass))]
     [InlineData(typeof(ByFunction))]
+    [InlineData(typeof(ByLocator))]
+    [InlineData(typeof(ByDatabase))]
     public void Guard_recognizes_a_service_that_changes_a_cluster(Type sample) => Assert.Single(Violations(sample));
 
     private static IEnumerable<string> Violations(Type entry) => Injected(entry)
@@ -105,9 +107,14 @@ public sealed class PostgresCommandBoundaryTests
         .Where(IsService)
         .Distinct();
 
-    private static bool IsService(Type type) => type.Namespace?.StartsWith("Pole.", StringComparison.Ordinal) == true &&
+    private static bool IsService(Type type) => ReachesEverything.Contains(type) ||
+        type.Namespace?.StartsWith("Pole.", StringComparison.Ordinal) == true &&
         (typeof(Delegate).IsAssignableFrom(type) || (type.IsInterface && type != typeof(IDeclarationFailure)) ||
             Registered.Contains(type) || type == typeof(MongoRunTransaction));
+
+    /// <summary>With one of these a type can get any service or collection without naming it.</summary>
+    private static readonly HashSet<Type> ReachesEverything =
+        [typeof(IServiceProvider), typeof(IServiceScopeFactory), typeof(IMongoDatabase), typeof(IMongoClient)];
 
     private static readonly HashSet<Type> Registered =
     [
@@ -136,6 +143,20 @@ public sealed class PostgresCommandBoundaryTests
     )
     {
         public (PostgresProvisioning, IMediator) Services { get; } = (provisioning, mediator);
+    }
+
+    private sealed class ByLocator(
+        IServiceProvider services
+    )
+    {
+        public IServiceProvider Services { get; } = services;
+    }
+
+    private sealed class ByDatabase(
+        IMongoDatabase database
+    )
+    {
+        public IMongoDatabase Database { get; } = database;
     }
 
     private static class ByFunction

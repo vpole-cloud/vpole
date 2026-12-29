@@ -13,33 +13,6 @@ open Pole.Features.ResourceDeployments.Contracts
 open Pole.Features.ResourceGroups.Contracts
 open Pole.Features.StorageProfiles.Contracts
 
-type DeletePostgresClusterStateError =
-    | PostgresClusterDeletionNotFound of clusterId: string
-    | PostgresClusterDeletionResourceDeploymentMissing of clusterId: string
-
-type DeletePostgresClusterError =
-    | DeletePostgresClusterState of DeletePostgresClusterStateError
-    | DeletePostgresClusterCompute of LoadCurrentResourceDeploymentComputeError
-    | DeletePostgresClusterPersistence of PostgresClusterDeletionConflict
-    | DeletePostgresClusterDeployment of ResourceDeploymentMutationError
-    | DeletePostgresClusterQuota of QuotaExecutionError
-
-type UpdatePostgresClusterStateError =
-    | PostgresClusterUpdateNotFound of clusterId: string
-    | PostgresClusterUpdateUnavailable of clusterId: string
-    | PostgresClusterComputeRuntimeClassUnsupported of clusterId: string
-    | PostgresClusterSynchronousHaRequired of clusterId: string
-    | PostgresClusterStorageShrinkUnsupported of clusterId: string
-
-type UpdatePostgresClusterError =
-    | UpdateState of UpdatePostgresClusterStateError
-    | UpdateCompute of ComputeProfileResolutionError
-    | UpdateCurrentCompute of LoadCurrentResourceDeploymentComputeError
-    | UpdateStorage of StorageProfileResolutionError
-    | UpdateDeployment of ResourceDeploymentMutationError
-    | UpdateQuota of QuotaExecutionError
-    | UpdateConflict of PostgresClusterUpdateConflict
-
 type UpdatePostgresClusterPasswordStateError =
     | PostgresClusterPasswordNotFound of clusterId: string
     | PostgresClusterPasswordRotationUnavailable of clusterId: string

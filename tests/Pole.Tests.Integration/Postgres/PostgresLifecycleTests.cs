@@ -16,6 +16,7 @@ using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.Postgres.Application;
 using Pole.Features.Postgres.Application.Clusters;
+using Pole.Features.Postgres.Application.Commands;
 using Pole.Features.Postgres.Application.Common;
 using Pole.Features.Postgres.Application.Creation;
 using Pole.Features.Postgres.Application.Endpoints;
@@ -85,7 +86,7 @@ public sealed class PostgresLifecycleTests(
             Assert.Equal(
                 409,
                 PostgresHttpMappings
-                    .mapDeleteError(DeletePostgresClusterError.NewDeletePostgresClusterPersistence(error.Item))
+                    .mapCommandError(PostgresCommandError.NewConflict(error.Item.ClusterId, error.Item.Reason))
                     .StatusCode);
         }
         else

@@ -10388,7 +10388,8 @@
                 "$ref": "#/components/schemas/CreatePostgresClusterRequestBody"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "202": {
@@ -10543,13 +10544,16 @@
             }
           }
         }
-      },
+      }
+    },
+    "/api/v1/postgres/{Name}": {
       "put": {
         "tags": ["postgres"],
+        "description": "Changes a PostgreSQL database by its name. With If-Match, only the version that a read returned as its ETag is changed; otherwise the answer is 412.",
         "operationId": "UpdatePostgresCluster",
         "parameters": [
           {
-            "name": "ClusterId",
+            "name": "Name",
             "in": "path",
             "required": true,
             "schema": {
@@ -10558,6 +10562,13 @@
           },
           {
             "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
             "in": "header",
             "schema": {
               "type": "string"
@@ -10571,7 +10582,8 @@
                 "$ref": "#/components/schemas/UpdatePostgresClusterRequestBody"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "202": {
@@ -10588,10 +10600,11 @@
       },
       "delete": {
         "tags": ["postgres"],
+        "description": "Deletes a PostgreSQL database with its data and connections. When it has connections, confirmedConnections must be the confirmation that GET /postgres/{name}/deletion returned; a missing or outdated one is a 409. With If-Match, only the version that a read returned as its ETag is deleted; otherwise the answer is 412.",
         "operationId": "DeletePostgresCluster",
         "parameters": [
           {
-            "name": "ClusterId",
+            "name": "Name",
             "in": "path",
             "required": true,
             "schema": {
@@ -10600,6 +10613,20 @@
           },
           {
             "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "confirmedConnections",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
             "in": "header",
             "schema": {
               "type": "string"
@@ -10648,7 +10675,8 @@
                 "$ref": "#/components/schemas/UpdatePostgresClusterPasswordRequestBody"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "202": {
@@ -10692,6 +10720,42 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GetPostgresClusterConnectionStringResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/postgres/{Name}/deletion": {
+      "get": {
+        "tags": ["postgres"],
+        "description": "The connections that deleting the PostgreSQL database removes, and the value that confirms them. Connections of resource groups that the caller cannot read are only counted.",
+        "operationId": "GetPostgresClusterDeletion",
+        "parameters": [
+          {
+            "name": "Name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceDeletionConnections"
                 }
               }
             }
@@ -14488,6 +14552,24 @@
       },
       "FSharpOptionOfstring": {
         "type": ["null", "string"]
+      },
+      "FSharpOptionOfUpdatePostgresClusterPlacement": {
+        "type": ["null", "object"],
+        "properties": {
+          "computeProfile": {
+            "$ref": "#/components/schemas/FSharpOptionOfstring"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FSharpOptionOfUpdatePostgresClusterStorage": {
+        "type": ["null", "object"],
+        "properties": {
+          "sizeGb": {
+            "$ref": "#/components/schemas/FSharpOptionOfint"
+          }
+        },
+        "additionalProperties": false
       },
       "FunctionAppDesiredState": {
         "enum": ["Enabled", "Suspended", "Deleting", "Prepared"]
@@ -22514,33 +22596,22 @@
         }
       },
       "UpdatePostgresClusterRequestBody": {
-        "required": [
-          "expectedRevision",
-          "instances",
-          "storage",
-          "computeProfileId",
-          "replicationMode"
-        ],
         "type": "object",
         "properties": {
-          "expectedRevision": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["integer", "string"],
-            "format": "int64"
-          },
           "instances": {
             "$ref": "#/components/schemas/FSharpOptionOfint"
           },
-          "storage": {
-            "$ref": "#/components/schemas/FSharpOptionOfint"
-          },
-          "computeProfileId": {
-            "$ref": "#/components/schemas/FSharpOptionOfstring"
-          },
           "replicationMode": {
             "$ref": "#/components/schemas/FSharpOptionOfPostgresReplicationMode"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/FSharpOptionOfUpdatePostgresClusterPlacement"
+          },
+          "storage": {
+            "$ref": "#/components/schemas/FSharpOptionOfUpdatePostgresClusterStorage"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "UpdatePostgresClusterResponse": {
         "required": ["id", "placement"],

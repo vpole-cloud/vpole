@@ -24,8 +24,8 @@ replacement that moves it.
 - `GET /managed-database-candidates` also declares `ITenantReadScopedOperation` and offers only clusters in
   the scope. `GET /supported-versions` returns settings and declares the read scope too; any group with
   `pole/postgres.read` suffices.
-- `GET /{ClusterId}` answers with an `ETag` of the cluster's ID and revision.
-- Reads, updates, deletes and the credential endpoints declare `ITenantResourceOperation<PostgresCluster>`.
+- The read by ID and the credential endpoints declare `ITenantResourceOperation<PostgresCluster>`; updates and deletion name
+  the cluster and declare `ITenantResourceByNameOperation<PostgresCluster>`.
   `PostgresClusterGroupLocator` answers 404 `postgres.not-found` outside the scope; a role without the
   permission in the cluster's group gets the standard 403. Creation declares `ITenantResourceGroupTarget`.
 - `AddPostgresAuthorization` registers the permission set and the locator, also under the resource type
@@ -51,8 +51,8 @@ and name, checks it, and writes the cluster, its placement, quota usage, audit r
 | `ConfigurePostgres` | Changes the instances, storage, replication mode or compute profile, and starts a prepared cluster. |
 | `DeletePostgres`    | Accepts the deletion of a cluster and its data.                                                     |
 
-GitOps is the only sender today; the REST endpoints still have writes of their own until
-[#346](https://github.com/vpole-cloud/vpole/issues/346) ends. The rules that are easy to break:
+GitOps sends all three. `PUT` and `DELETE /postgres/{name}` send the last two for a user. `POST /postgres` still has a write
+of its own until [#346](https://github.com/vpole-cloud/vpole/issues/346) ends. The rules that are easy to break:
 
 - **Names and accepted IDs.** A user's IDs come only from the authorization of the names in the command. Git has no role
   in a group, so its commands carry the IDs that its plan accepted, and a reused name cannot replace them. An automation
@@ -73,6 +73,27 @@ GitOps is the only sender today; the REST endpoints still have writes of their o
 
 `PostgresCommandBoundaryTests` and `ResourceCommandFSharpBoundaryTests` reject a declaration that changes a cluster
 without a command. They are separate from `ResourceCommandBoundaryTests`, which reads only C#.
+
+### Changes and deletion over HTTP
+
+`PUT /postgres/{name}` takes `instances`, `replicationMode`, `placement.computeProfile` and `storage.sizeGb`; what is left
+out stays as it is, and a field that it does not know gets 400. A compute profile that is malformed, unknown, disabled or closed to the tenant gets 422
+`postgres.reference-unavailable` with `field` and `name`. A smaller `storage.sizeGb` gets 422
+`postgres.storage-shrink-unsupported`, because CloudNativePG cannot shrink a volume.
+
+`GET /postgres/{id}` returns the ID and revision as `ETag`. `PUT` and `DELETE` accept it in `If-Match` and answer 412
+`postgres.revision-changed` when the cluster has another revision by then, or was replaced by another one with its name.
+Without the header they apply to the current revision; the console always sends it. When something else that the command
+relies on changed at the same moment, the answer is 409 `postgres.concurrent-change`. See
+[revision conditions](../../../docs/engineering-guidelines.md#revision-conditions).
+
+`DELETE` also removes the connections of the cluster, so a user confirms them first. `GET /postgres/{name}/deletion` lists
+them and returns a `confirmation`; `DELETE` takes it as `confirmedConnections` and answers 409
+`postgres.connections-not-confirmed` when the connections are not exactly those by then. A cluster without connections
+needs no confirmation. See [deletion confirmation](../ResourceConnections/README.md#deletion-confirmation).
+
+Repeating a deletion answers 202 again. With the `If-Match` of the first request it answers 412, because the accepted
+deletion is a new revision.
 
 ## Backup and recovery
 
@@ -119,15 +140,11 @@ CloudNativePG manages replica counts and volume growth.
 
 Create resolves the default or requested `ComputeProfile` for the active tenant and target. The
 deployment stores the resulting CPU, memory, extended-resource, and scheduling snapshot. Update
-without a profile ID, or with the ID already in use, preserves that snapshot; another ID selects that
+without a compute profile, or with the one already in use, preserves that snapshot; another one selects that
 profile, which must be available. Growth of a volume is checked against the current size limits of its
 storage profile; other updates repeat no storage profile checks. Delete and password rotation fence their mutations against the current snapshot.
 
-Configuration updates require a positive `expectedRevision` matching the logical database
-revision. A stale draft receives `409 postgres.update.concurrent-change` before quota admission
-or mutations; persistence also retains its transaction revision fence. Omitted `instances`,
-`storage`, and `computeProfileId` preserve the current server values. A smaller `storage` receives `422
-postgres.storage-shrink-unsupported`, because CloudNativePG cannot shrink a volume. The browser submits only
+A [change over HTTP](#changes-and-deletion-over-http) preserves every value that it leaves out. The browser submits only
 changed fields and requires explicit review before reapplying a draft to a newer revision.
 
 Quota admission measures the resolved per-instance CPU and memory requests and the disk size across the

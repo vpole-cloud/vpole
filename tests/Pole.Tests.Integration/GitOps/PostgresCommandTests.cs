@@ -17,6 +17,7 @@ using Pole.Features.Postgres.Application.Commands;
 using Pole.Features.Postgres.Application.Common;
 using Pole.Features.Postgres.Application.Lifecycle;
 using Pole.Features.Postgres.Domain;
+using Pole.Features.Quotas.Domain;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.ResourceDeployments.Domain;
@@ -348,6 +349,8 @@ public sealed class PostgresCommandTests(
             // The Secret is not bound yet.
             (await SendAsync(Change())).Value,
             (await SendAsync(Binding())).Value,
+            // The password is encrypted and stored before this refusal.
+            await RefusedAfterWritesAsync(Change()),
             (await SendAsync(Change())).Value,
             (await SendAsync(Change(instances: 2))).Value,
             (await SendAsync(Deletion())).Value,
@@ -364,6 +367,37 @@ public sealed class PostgresCommandTests(
             "Postgres",
             "OutboxMessages",
             "TenantAuditRecords");
+    }
+
+    [Fact]
+    public async Task A_change_that_is_refused_after_its_writes_leaves_nothing_and_gives_its_quota_back()
+    {
+        await PrepareAsync();
+        var before = await CreateAsync();
+        var usage = await UsageAsync();
+        var history = await HistoryAsync(before.Id);
+
+        var refused = Assert.IsType<PostgresCommandOutcome.PostgresCommandRefused>(
+            await RefusedAfterWritesAsync(Change(instances: 3, storage: 8)));
+
+        Assert.IsType<PostgresCommandError.Placement>(refused.Item);
+        Assert.Equal(before.Revision, (await ClusterAsync(Requested)).Revision);
+        Assert.Equal(history, await HistoryAsync(before.Id));
+        Assert.Equal(usage, await UsageAsync());
+        var reservations = await Fixture.Database
+            .GetCollection<QuotaReservation>("QuotaReservations")
+            .Find(item => item.TenantId == Data.TenantId)
+            .ToListAsync();
+        Assert.DoesNotContain(reservations, item => item.State is ActiveQuotaReservationState);
+        Saved(await SendAsync(Change(instances: 3, storage: 8)));
+    }
+
+    private async Task<object?> RefusedAfterWritesAsync(ConfigurePostgres change)
+    {
+        RefuseAfterWrites = true;
+        var result = await SendAsync(change);
+        RefuseAfterWrites = false;
+        return result.Value;
     }
 
     private async Task ApplyDeclarationAsync(ManifestFile[]? files = null) => Assert.Equal(

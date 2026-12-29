@@ -92,22 +92,25 @@ const actions: Record<
       api.json('GET', `/api/v1/postgres/${postgres.id}`, postgres)
       running(api, 'pole/postgresql', postgres, group.id, [postgres.placement])
       api.json('GET', '/api/v1/storage-profiles', [availableStorageProfile])
-      api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
+      api.json('GET', '/api/v1/compute-profiles/available', [
+        availableComputeProfile,
+        largerComputeProfile,
+      ])
       api.json(
         'PUT',
-        `/api/v1/postgres/${postgres.id}`,
+        `/api/v1/postgres/${postgres.name}`,
         { id: postgres.id, placement: postgres.placement },
         202,
       )
     },
     prepare: async (page) => {
-      await page.getByLabel('Compute profile').selectOption(availableComputeProfile.id)
+      await page.getByLabel('Compute profile').selectOption(largerComputeProfile.id)
       await page.getByLabel('Replication mode').selectOption('SynchronousHa')
       await page.getByLabel('Instances', { exact: true }).fill('3')
       await page.getByLabel('Storage per instance (GiB)').fill('20')
     },
     button: (page) => page.getByRole('button', { name: 'Save changes' }),
-    sends: ['PUT', `/api/v1/postgres/${postgres.id}`],
+    sends: ['PUT', `/api/v1/postgres/${postgres.name}`],
   },
   'saving a Redis configuration': {
     url: workspace('redis', redis.id, 'configuration'),

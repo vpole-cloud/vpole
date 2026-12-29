@@ -7,8 +7,8 @@ import { useScopedQuery } from '../../data/useScopedQuery'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import type { RedisService } from '../../types'
-import { Button, ConfirmationDialog, Notice } from '../../ui/components'
-import { DeletionConnections } from '../../ui/DeletionConnections'
+import { ConfirmationDialog, Notice } from '../../ui/components'
+import { DeletionConnectionsState } from '../../ui/DeletionConnections'
 
 export function RedisDeletionDialog({
   redis,
@@ -72,16 +72,7 @@ export function RedisDeletionDialog({
       <p>
         This removes the Redis workload and its storage. Applications using it will lose access.
       </p>
-      {confirmed ? (
-        <DeletionConnections connections={confirmed} />
-      ) : connections.status === 'error' ? (
-        <Notice tone="error">
-          <p>Unable to load its connections. {connections.error}</p>
-          <Button onClick={() => void connections.refresh()}>Retry connections</Button>
-        </Notice>
-      ) : (
-        <p>Loading its connections…</p>
-      )}
+      <DeletionConnectionsState connections={connections} />
       {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
     </ConfirmationDialog>
   )

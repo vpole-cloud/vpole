@@ -85,6 +85,7 @@
         <Compile Include="Endpoints\CreatePostgresCluster.fs"/>
         <Compile Include="Endpoints\DeletePostgresCluster.fs"/>
         <Compile Include="Endpoints\UpdatePostgresCluster.fs"/>
+        <Compile Include="Endpoints\GetPostgresClusterDeletion.fs"/>
         <Compile Include="Endpoints\UpdatePostgresClusterPassword.fs"/>
         <Compile Include="Endpoints\GetPostgresClusterConnectionString.fs"/>
         <Compile Include="Endpoints\GetSupportedPostgresVersions.fs"/>

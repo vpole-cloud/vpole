@@ -12,6 +12,8 @@ import { TestAppShell } from '../../test/tenantAccess'
 import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { useQuerySession, type QuerySession } from '../../data/querySession'
+import type { ResourceDeletionConnections } from '../../data/resourceDeletion'
+import type { PostgresUpdateInput } from './types'
 import type { PostgresCluster } from '../../types'
 import { postgresModule } from './PostgresModule'
 import { NewPostgresPage } from './NewPostgresPage'
@@ -90,6 +92,9 @@ let acceptedWithoutRefresh: boolean
 let failDetails: boolean
 let missing: number | undefined
 let pendingReveal: Promise<Response> | undefined
+let deletion: ResourceDeletionConnections
+let deletionRefusal: { status: number; code: string; title: string } | undefined
+let failConnections: boolean
 let storageProfiles: { id: string; displayName: string; isDefault: boolean }[]
 let observation: Record<string, unknown>
 let refusal: object | undefined
@@ -143,6 +148,9 @@ beforeEach(() => {
   storageProfiles = [{ id: 'disk', displayName: 'Standard disk', isDefault: true }]
   observation = { kind: 'Unavailable', reason: 'Unsupported' }
   refusal = undefined
+  deletion = { confirmation: null, visible: [], hiddenCount: 0 }
+  deletionRefusal = undefined
+  failConnections = false
   sizeLimits = undefined
   observationAnswer = undefined
   requests.reset()
@@ -191,43 +199,60 @@ beforeEach(() => {
         ? Promise.resolve(new Response(JSON.stringify(refusal), { status: 422 }))
         : json(cluster)
     }
+    if (url.pathname.endsWith('/postgres/orders/deletion'))
+      return failConnections
+        ? Promise.resolve(new Response('Connections unavailable', { status: 503 }))
+        : json(deletion)
+    if (url.pathname.endsWith('/postgres/orders') && init?.method === 'DELETE') {
+      if (deletionRefusal)
+        return Promise.resolve(
+          new Response(JSON.stringify(deletionRefusal), { status: deletionRefusal.status }),
+        )
+      cluster = { ...cluster, lifecycle: 'Deleting', revision: cluster.revision + 1 }
+      return json({ id: cluster.id, placement: cluster.placement })
+    }
+    if (url.pathname.endsWith('/postgres/orders') && init?.method === 'PUT') {
+      if (refusal) return Promise.resolve(new Response(JSON.stringify(refusal), { status: 409 }))
+      if (conflictUpdate) {
+        cluster = { ...cluster, revision: 2, spec: { ...cluster.spec, instances: 3 } }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ code: 'postgres.revision-changed', title: 'Configuration changed' }),
+            { status: 412 },
+          ),
+        )
+      }
+      if (failUpdate)
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              title: 'Validation failed',
+              errors: { StorageSizeGb: ['Cannot shrink storage.'] },
+            }),
+            { status: 400 },
+          ),
+        )
+      const { storage, instances, replicationMode } = JSON.parse(
+        init.body as string,
+      ) as PostgresUpdateInput
+      cluster = {
+        ...cluster,
+        revision: cluster.revision + 1,
+        spec: {
+          ...cluster.spec,
+          ...(storage && { storage: storage.sizeGb }),
+          ...(instances && { instances }),
+          ...(replicationMode && { replicationMode }),
+        },
+      }
+      if (acceptedWithoutRefresh) failDetails = true
+      return json({ id: cluster.id, placement: cluster.placement })
+    }
     if (url.pathname.endsWith('/postgres/database')) {
       if (missing) return Promise.resolve(new Response('{}', { status: missing }))
-      if (!init?.method && failDetails)
+      if (failDetails)
         return Promise.resolve(new Response('Metadata refresh unavailable', { status: 503 }))
-      if (!init?.method && pendingDetails) return pendingDetails
-      if (init?.method === 'PUT') {
-        if (refusal) return Promise.resolve(new Response(JSON.stringify(refusal), { status: 409 }))
-        if (conflictUpdate) {
-          cluster = { ...cluster, revision: 2, spec: { ...cluster.spec, instances: 3 } }
-          return Promise.resolve(
-            new Response(
-              JSON.stringify({
-                code: 'postgres.update.concurrent-change',
-                title: 'Configuration changed',
-              }),
-              { status: 409 },
-            ),
-          )
-        }
-        if (failUpdate)
-          return Promise.resolve(
-            new Response(
-              JSON.stringify({
-                title: 'Validation failed',
-                errors: { 'Body.Storage': ['Cannot shrink storage.'] },
-              }),
-              { status: 400 },
-            ),
-          )
-        cluster = {
-          ...cluster,
-          revision: cluster.revision + 1,
-          spec: { ...cluster.spec, ...JSON.parse(init.body as string) },
-        }
-        if (acceptedWithoutRefresh) failDetails = true
-      }
-      return json(cluster)
+      return pendingDetails ?? json(cluster)
     }
     if (url.pathname.endsWith('/resource-groups'))
       return json(
@@ -256,12 +281,14 @@ beforeEach(() => {
       return json([
         {
           id: 'small',
+          technicalName: 'small-profile',
           displayName: 'Small',
           isDefault: true,
           resources: { requests: { cpuMillis: 100, memoryMi: 128 } },
         },
         {
           id: 'large',
+          technicalName: 'large-profile',
           displayName: 'Large',
           isDefault: false,
           resources: { requests: { cpuMillis: 1000, memoryMi: 2048 } },
@@ -648,8 +675,8 @@ it('saves synchronous HA explicitly and preserves it in a conflicting draft', as
   expect(field('Replication mode').value).toBe('SynchronousHa')
   await submit('Instances')
   const saved = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!
+  expect(saved[1]!.headers).toMatchObject({ 'If-Match': '"database.2"' })
   expect(JSON.parse(saved[1]!.body as string)).toEqual({
-    expectedRevision: 2,
     instances: 3,
     replicationMode: 'SynchronousHa',
   })
@@ -673,7 +700,8 @@ it('preserves configuration drafts through sections and refresh, confirms leavin
   failUpdate = false
   await submit('Instances')
   const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!
-  expect(JSON.parse(put[1]!.body as string)).toEqual({ expectedRevision: 1, storage: 2 })
+  expect(put[1]!.headers).toMatchObject({ 'If-Match': '"database.1"' })
+  expect(JSON.parse(put[1]!.body as string)).toEqual({ storage: { sizeGb: 2 } })
 })
 
 it('keeps Git-owned configuration read-only while allowing credential operations', async () => {
@@ -779,37 +807,131 @@ it('polls the actual wire pending state without claiming readiness', async () =>
   interval.mockRestore()
 })
 
+const deletions = () =>
+  fetchMock.mock.calls
+    .filter(([, init]) => init?.method === 'DELETE')
+    .map(([url, init]) => ({ url: new URL(String(url)), headers: init?.headers }))
+const chooseDeletion = async () => {
+  await click('More actions')
+  await click('Delete database')
+}
+const deletionButton = () =>
+  [...container.querySelectorAll<HTMLButtonElement>('dialog button')].find(
+    (item) => item.textContent === 'Delete database',
+  )!
+const confirmDeletion = async () => {
+  expect(deletionButton().disabled).toBe(false)
+  await act(async () => deletionButton().click())
+}
+const connection = (name: string) => ({
+  id: `${name}-id`,
+  name,
+  source: { resourceType: 'pole/web-service', resourceId: 'web', name: 'checkout' },
+  destination: { resourceType: 'pole/postgresql', resourceId: 'database', name: 'orders' },
+})
+
 it('confirms deletion before issuing a tenant-scoped mutation', async () => {
   await open()
-  await click('More actions')
-  await click('Delete database')
-  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
+  await chooseDeletion()
+  expect(dialog()).toContain('No connections use it.')
+  expect(deletions()).toEqual([])
   await click('Cancel')
-  await click('More actions')
-  await click('Delete database')
-  await click('Delete database')
-  const deletion = fetchMock.mock.calls.find(([, init]) => init?.method === 'DELETE')!
-  expect(deletion[1]?.headers).toEqual(
-    expect.objectContaining({ Authorization: 'Bearer token', 'X-Pole-Tenant-ID': 'alpha' }),
-  )
+  await chooseDeletion()
+  await confirmDeletion()
+  const [sent] = deletions()
+  expect(sent.url.pathname).toMatch(/\/postgres\/orders$/)
+  expect(sent.url.search).toBe('')
+  expect(sent.headers).toMatchObject({
+    Authorization: 'Bearer token',
+    'X-Pole-Tenant-ID': 'alpha',
+    'If-Match': '"database.1"',
+  })
+  expect(text()).toContain('This database is being deleted.')
+})
+
+it('confirms the connections on the screen, and shows the new list when they changed', async () => {
+  deletion = { confirmation: 'first', visible: [connection('orders-data')], hiddenCount: 2 }
+  await open()
+  await chooseDeletion()
+  expect(dialog()).toContain('orders-data · checkout → orders')
+  expect(dialog()).toContain('and 2 connections in groups you cannot see.')
+
+  deletionRefusal = {
+    status: 409,
+    code: 'postgres.connections-not-confirmed',
+    title: 'The connections changed',
+  }
+  deletion = { confirmation: 'second', visible: [connection('reports')], hiddenCount: 0 }
+  await confirmDeletion()
+  expect(dialog()).toContain('The connections changed')
+  expect(dialog()).toContain('reports · checkout → orders')
+
+  deletionRefusal = undefined
+  await confirmDeletion()
+  expect(deletions().map((item) => item.url.searchParams.get('confirmedConnections'))).toEqual([
+    'first',
+    'second',
+  ])
+  expect(container.querySelector('dialog')).toBeNull()
+})
+
+it('deletes a database that changed only after the user confirms its current revision', async () => {
+  await open()
+  await chooseDeletion()
+  cluster = { ...cluster, revision: 2 }
+  deletionRefusal = {
+    status: 412,
+    code: 'postgres.revision-changed',
+    title: 'PostgreSQL cluster changed after you read it',
+  }
+  await confirmDeletion()
+  expect(dialog()).toContain('PostgreSQL cluster changed after you read it')
+  deletionRefusal = undefined
+  await confirmDeletion()
+  expect(deletions().map((item) => item.headers)).toEqual([
+    expect.objectContaining({ 'If-Match': '"database.1"' }),
+    expect.objectContaining({ 'If-Match': '"database.2"' }),
+  ])
+})
+
+it('says why the connections cannot be read and tries again before it offers the deletion', async () => {
+  failConnections = true
+  await open()
+  await chooseDeletion()
+  expect(dialog()).toContain('Unable to load its connections.')
+  expect(deletionButton().disabled).toBe(true)
+  failConnections = false
+  await click('Retry connections')
+  expect(dialog()).toContain('No connections use it.')
+  expect(deletionButton().disabled).toBe(false)
 })
 
 it('says in the open question why a deletion was refused', async () => {
   await open()
-  const respond = fetchMock.getMockImplementation()!
-  fetchMock.mockImplementation((url, init) =>
-    init?.method === 'DELETE'
-      ? Promise.resolve(new Response(null, { status: 409 }))
-      : respond(url, init),
-  )
-  await click('More actions')
-  await click('Delete database')
-  await click('Delete database')
+  deletionRefusal = { status: 409, code: 'postgres.managed-database-dependency', title: 'In use' }
+  await chooseDeletion()
+  await confirmDeletion()
   // The page behind an open dialog cannot be read.
-  expect(container.querySelector('dialog [role=alert]')?.textContent).toBeTruthy()
+  expect(container.querySelector('dialog [role=alert]')?.textContent).toBe('In use')
   expect(container.querySelectorAll('[role=alert]')).toHaveLength(1)
   await click('Cancel')
   expect(container.querySelector('[role=alert]')).toBeNull()
+})
+
+it('says at the profile that it is not available any more', async () => {
+  await open()
+  await section('Configuration')
+  await fill('Compute profile', 'large')
+  refusal = {
+    code: 'postgres.reference-unavailable',
+    title: 'Not available',
+    field: 'placement.computeProfile',
+    name: 'large-profile',
+  }
+  await submit('Instances')
+  expect(field('Compute profile').closest('label')!.textContent).toContain(
+    'This choice is not available any more. Select another one.',
+  )
 })
 
 it('allows a writer to retry failed deletion without enabling configuration changes', async () => {
@@ -867,10 +989,41 @@ it('requires explicit reapplication of changed fields after a concurrent scale',
   expect(field('Compute profile').value).toBe('large')
   await submit('Instances')
   const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!
+  expect(put[1]!.headers).toMatchObject({ 'If-Match': '"database.2"' })
   expect(JSON.parse(put[1]!.body as string)).toEqual({
-    expectedRevision: 2,
-    computeProfileId: 'large',
+    placement: { computeProfile: 'large-profile' },
   })
+})
+
+it('offers only other profiles, because the server changes nothing for the current one', async () => {
+  await open()
+  await section('Configuration')
+  const options = [...field('Compute profile').querySelectorAll('option')]
+  expect(options.map((option) => option.textContent)).toEqual(['Keep current · Small', 'Large'])
+})
+
+it('has nothing left to save when somebody else chose the same profile', async () => {
+  await open()
+  await section('Configuration')
+  await fill('Compute profile', 'large')
+  const { compute } = cluster.placement
+  cluster = {
+    ...cluster,
+    revision: 2,
+    placement: {
+      ...cluster.placement,
+      compute: { ...compute, displayName: 'Large', profile: { computeProfileId: 'large' } },
+    },
+  }
+  await reread()
+  await click('Review and reapply draft')
+  await click('Reapply changes')
+  expect(field('Compute profile').value).toBe('')
+  const save = [...container.querySelectorAll('button')].find(
+    (item) => item.textContent === 'Save changes',
+  )!
+  expect(save.disabled).toBe(true)
+  expect(text()).not.toContain('The server configuration changed since revision')
 })
 
 it('discards a conflicting draft in favor of the current server revision', async () => {
@@ -900,7 +1053,11 @@ it('refreshes a stale write conflict and keeps its draft until explicit review',
   expect(field('Instances').value).toBe('3')
   await submit('Instances')
   const puts = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
-  expect(JSON.parse(puts[1]![1]!.body as string)).toEqual({ expectedRevision: 2, storage: 2 })
+  expect(puts.map(([, init]) => (init!.headers as Record<string, string>)['If-Match'])).toEqual([
+    '"database.1"',
+    '"database.2"',
+  ])
+  expect(JSON.parse(puts[1]![1]!.body as string)).toEqual({ storage: { sizeGb: 2 } })
 })
 
 it('preserves its draft on token renewal and sends the current credential', async () => {

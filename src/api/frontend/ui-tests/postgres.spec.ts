@@ -8,6 +8,7 @@ import { expectReasonInQuestion, refused } from './support/refusals'
 import {
   availableComputeProfile,
   availableStorageProfile,
+  largerComputeProfile,
   observation,
   placement,
   postgresCluster,
@@ -219,6 +220,61 @@ test('a refused amount of storage is explained at the field and keeps the draft'
   await expect(main.getByText('3 instances with 12 GiB each need 36 GiB.')).toBeVisible()
   await expect(main.getByLabel('Storage per instance (GiB)')).toHaveValue('12')
   await expectFitsViewport(page)
+})
+
+test('a database is changed and deleted by its name, at the version the console showed', async ({
+  page,
+  api,
+}) => {
+  const { become } = world(api)
+  become(applied, ready)
+  const database = '/api/v1/postgres/orders'
+  api.json('GET', '/api/v1/compute-profiles/available', [
+    availableComputeProfile,
+    largerComputeProfile,
+  ])
+  api.json('GET', `${database}/deletion`, {
+    confirmation: 'reviewed',
+    visible: [
+      {
+        id: 'orders-data',
+        name: 'orders-data',
+        source: { resourceType: 'pole/web-service', resourceId: 'web', name: 'storefront' },
+        destination: { resourceType: 'pole/postgresql', resourceId: 'pg-orders', name: 'orders' },
+      },
+    ],
+    hiddenCount: 1,
+  })
+  for (const method of ['PUT', 'DELETE'] as const)
+    api.on(method, database, () => ({
+      status: 202,
+      body: { id: 'pg-orders', placement: placement('pg-orders', group, applied) },
+    }))
+
+  await page.goto('/postgres/pg-orders/configuration')
+  const main = page.getByRole('main')
+  await main.getByLabel('Compute profile').selectOption(largerComputeProfile.id)
+  await main.getByLabel('Storage per instance (GiB)').fill('40')
+  await main.getByRole('button', { name: 'Save changes' }).click()
+  await expect.poll(() => api.requestsTo('PUT', database)).toHaveLength(1)
+  const [change] = api.requestsTo('PUT', database)
+  expect(change.body).toEqual({
+    placement: { computeProfile: largerComputeProfile.technicalName },
+    storage: { sizeGb: 40 },
+  })
+  expect(change.headers['if-match']).toBe('"pg-orders.1"')
+
+  await page.goto('/postgres/pg-orders')
+  await main.getByRole('button', { name: 'More actions' }).click()
+  await page.getByRole('menuitem', { name: 'Delete database' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText('orders-data')).toBeVisible()
+  await expect(dialog.getByText('and 1 connection in groups you cannot see.')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Delete database' }).click()
+  await expect(dialog).toHaveCount(0)
+  const [deletion] = api.requestsTo('DELETE', database)
+  expect(deletion.query.get('confirmedConnections')).toBe('reviewed')
+  expect(deletion.headers['if-match']).toBe('"pg-orders.1"')
 })
 
 test('every state of the instances says in words what they do', async ({ page, api }) => {

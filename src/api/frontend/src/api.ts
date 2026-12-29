@@ -80,6 +80,7 @@ export {
   fetchPostgresCapabilities,
   createPostgresCluster,
   updatePostgresCluster,
+  fetchPostgresClusterDeletion,
   deletePostgresCluster,
   fetchPostgresConnectionString,
   rotatePostgresPassword,
