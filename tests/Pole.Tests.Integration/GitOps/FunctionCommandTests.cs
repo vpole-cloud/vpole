@@ -266,6 +266,21 @@ public sealed class FunctionCommandTests(
     }
 
     [Fact]
+    public async Task Two_apps_that_ask_for_one_route_at_the_same_time_get_it_once()
+    {
+        await PrepareAsync();
+        var route = RouteOf("shared");
+
+        var results = await Task.WhenAll(SendAsync(Creation(route: route)), SendAsync(Creation("another", route)));
+
+        var refused = Assert.Single(
+            results,
+            result => Assert.IsType<FunctionCommandOutcome>(result.Value).Value is FunctionCommandError);
+        Assert.Equal(new FunctionRouteTaken(route), Refused(refused));
+        Assert.Equal(1, await FunctionApps.CountDocumentsAsync(FilterDefinition<FunctionApp>.Empty));
+    }
+
+    [Fact]
     public async Task An_app_from_Git_is_changed_only_in_its_repository()
     {
         await PrepareAsync();

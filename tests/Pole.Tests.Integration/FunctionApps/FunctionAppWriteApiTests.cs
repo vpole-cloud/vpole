@@ -144,6 +144,7 @@ public sealed class FunctionAppWriteApiTests(
     {
         var id = await CreateAsync();
         await FailPendingAsync(id);
+        await BindTokenAsync();
         var body = Body("v2");
         var spec = body["spec"]!;
         var target = place switch
@@ -160,7 +161,8 @@ public sealed class FunctionAppWriteApiTests(
         using var refused = await PutAsync(body);
 
         Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
-        await AssertAcceptedAsync(await PutAsync(Body("v2")));
+        Assert.True(target.AsObject().Remove("secretId"));
+        await AssertAcceptedAsync(await PutAsync(body));
     }
 
     [Fact]
@@ -232,6 +234,10 @@ public sealed class FunctionAppWriteApiTests(
                 await DeleteAsync(confirmation: confirmation),
                 HttpStatusCode.Conflict,
                 "function-apps.connections-not-confirmed");
+        await AssertAcceptedAsync(await DeleteAsync(confirmation: deletion["confirmation"]!.GetValue<string>()));
+        Assert.Equal(
+            FunctionAppDesiredState.Deleting,
+            (await Fixture.DbContext.FunctionApps.Find(item => item.Id == id).SingleAsync()).DesiredState);
     }
 
     private async Task<string> CreateAsync()
