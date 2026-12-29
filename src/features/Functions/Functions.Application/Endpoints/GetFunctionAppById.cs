@@ -53,7 +53,8 @@ public union GetFunctionAppByIdOutcome(FunctionAppDetailsDto, FunctionAppNotFoun
 public sealed class GetFunctionAppByIdHandler(
     LoadFunctionAppById loadFunctionAppById,
     LoadFunctionAppRevisionReferences loadFunctionAppRevisionReferences,
-    IGitOpsMutations git
+    IGitOpsMutations git,
+    FunctionPublicAddress publicAddress
 ) : IMediatorOutcomeHandler<GetFunctionAppByIdRequest, GetFunctionAppByIdOutcome>
 {
     public async Task<GetFunctionAppByIdOutcome> HandleAsync(
@@ -65,15 +66,23 @@ public sealed class GetFunctionAppByIdHandler(
             return new FunctionAppNotFound(request.Id);
 
         var references = await loadFunctionAppRevisionReferences(functionApp, cancellationToken);
+        var counted = references.ActiveRevision ?? references.LatestConfiguration;
         return new FunctionAppDetailsDto(
             functionApp.ToDto() with
             {
                 GitOps = await git.StatusAsync(
                     new LoadGitResourceStatusRequest(functionApp.TenantId, "FunctionApp", functionApp.Id),
                     cancellationToken),
+                HandlerCounts = counted is null
+                    ? null
+                    : FunctionHandlerCountsDto.Create(
+                        counted.RevisionNumber,
+                        counted == references.ActiveRevision,
+                        counted.Spec.Handlers),
             },
             references.ActiveRevision?.ToDto(),
-            references.PendingRevision?.ToDto());
+            references.PendingRevision?.ToDto(),
+            publicAddress.Of(functionApp));
     }
 }
 

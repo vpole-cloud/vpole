@@ -23,8 +23,32 @@ public sealed record FunctionAppDto(
     ImmutableHashSet<string> Tags,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc,
-    GitResourceStatus? GitOps
+    GitResourceStatus? GitOps,
+    FunctionHandlerCountsDto? HandlerCounts
 );
+
+/// <param name="RevisionNumber">
+///     The revision that the counts describe: the active one, or the newest one when none is active.
+/// </param>
+/// <param name="IsActive">Whether that revision is active. Otherwise none of its handlers runs yet.</param>
+/// <param name="Http">How many handlers an HTTP call starts.</param>
+/// <param name="Timer">How many handlers a schedule starts.</param>
+public sealed record FunctionHandlerCountsDto(
+    int RevisionNumber,
+    bool IsActive,
+    int Http,
+    int Timer
+)
+{
+    public static FunctionHandlerCountsDto Create(
+        int revisionNumber,
+        bool isActive,
+        IReadOnlyCollection<FunctionHandlerSpec> handlers) => new(
+        revisionNumber,
+        isActive,
+        handlers.Count(handler => handler.Trigger is HttpFunctionTriggerSpec),
+        handlers.Count(handler => handler.Trigger is TimerFunctionTriggerSpec));
+}
 
 public sealed record FunctionPlacementDto(
     string ResourceDeploymentId,
@@ -40,10 +64,17 @@ public sealed record FunctionRevisionDto(
     DateTimeOffset CreatedAtUtc
 );
 
+/// <param name="FunctionApp">The app.</param>
+/// <param name="ActiveRevision">The revision that serves, if one does.</param>
+/// <param name="PendingRevision">The revision that starts, if one does.</param>
+/// <param name="PublicUrl">
+///     The address that the routes of the public handlers follow, or null when the installation sets none.
+/// </param>
 public sealed record FunctionAppDetailsDto(
     FunctionAppDto FunctionApp,
     FunctionRevisionDto? ActiveRevision,
-    FunctionRevisionDto? PendingRevision
+    FunctionRevisionDto? PendingRevision,
+    string? PublicUrl
 );
 
 public static class FunctionAppDtoExtensions
@@ -64,7 +95,8 @@ public static class FunctionAppDtoExtensions
         app.Tags,
         app.CreatedAtUtc,
         app.UpdatedAtUtc,
-        GitOps: null);
+        GitOps: null,
+        HandlerCounts: null);
 
     public static FunctionRevisionDto ToDto(this FunctionRevision revision) => new(
         revision.Id,

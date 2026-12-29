@@ -10,6 +10,7 @@ using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.FunctionApps;
+using Pole.Features.Functions.Application.Revisions;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.Request;
 using Pole.Mediator;
@@ -58,6 +59,7 @@ public sealed class GetFunctionAppsRequestValidator : AbstractValidator<GetFunct
 
 public sealed class GetFunctionAppsHandler(
     LoadFunctionAppPage loadFunctionAppPage,
+    LoadFunctionHandlerCounts loadFunctionHandlerCounts,
     IGitOpsMutations git,
     ITenantPermissionEvaluator permissions
 ) : IMediatorOutcomeHandler<GetFunctionAppsRequest, GetFunctionAppsOutcome>
@@ -79,8 +81,13 @@ public sealed class GetFunctionAppsHandler(
                 "FunctionApp",
                 page.Items.Select(item => item.Id).ToArray()),
             cancellationToken);
+        var handlerCounts = await loadFunctionHandlerCounts(request.TenantId, page.Items, cancellationToken);
         return new PaginatedResponse<FunctionAppDto>(
-            page.Items.Select(app => app.ToDto() with { GitOps = statuses.GetValueOrDefault(app.Id) }),
+            page.Items.Select(app => app.ToDto() with
+            {
+                GitOps = statuses.GetValueOrDefault(app.Id),
+                HandlerCounts = handlerCounts.GetValueOrDefault(app.Id),
+            }),
             page.TotalCount,
             request.PageNumber,
             request.PageSize);

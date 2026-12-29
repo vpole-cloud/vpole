@@ -310,6 +310,7 @@ api.WaitFor(mail);
 api.WithEnvironment("Cors__FrontendOrigin", frontend.GetEndpoint("http"));
 api.WithEnvironment("Realtime__AllowedOrigins__0", frontend.GetEndpoint("http"));
 api.WithEnvironment("KeycloakAdmin__BaseUrl", keycloak.GetEndpoint("http"));
+api.WithEnvironment("Functions__PublicUrl", api.GetEndpoint("functions-public"));
 if (e2eEnabled)
 {
     var keycloakIssuer = ReferenceExpression.Create(

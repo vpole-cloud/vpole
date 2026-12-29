@@ -45,6 +45,7 @@ public sealed class FunctionAppApiTests(
         Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
         var details = await getResponse.Content.ReadFromJsonAsync<FunctionAppDetailsDto>();
         Assert.NotNull(details);
+        Assert.Null(details.PublicUrl);
         Assert.Equal(created.RevisionId, details.FunctionApp.PendingRevisionId);
         Assert.IsType<HttpFunctionTriggerSpec>(details.PendingRevision!.Spec.Handlers[0].Trigger);
         Assert.IsType<TimerFunctionTriggerSpec>(details.PendingRevision.Spec.Handlers[1].Trigger);

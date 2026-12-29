@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Pole.ASP.Helpers;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Declarations;
@@ -34,6 +35,13 @@ public static class FunctionAppApplicationRegistration
     {
         services.AddFunctionsAuthorization();
         services.AddFunctionAppPersistence();
+        services.TryAddEnumerable(
+            ServiceDescriptor
+                .Singleton<IValidateOptions<FunctionPublicAddressOptions>, FunctionPublicAddressOptionsValidator>());
+        services.AddOptions<FunctionPublicAddressOptions>()
+            .BindConfiguration(FunctionPublicAddressOptions.SectionName)
+            .ValidateOnStart();
+        services.TryAddSingleton<FunctionPublicAddress>();
         services.AddScoped<FunctionDeclarationPlanning>();
         services.AddScoped<FunctionDeclarationReferences>();
         services.AddScoped<FunctionDeclarationExecution>();
