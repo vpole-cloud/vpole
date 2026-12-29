@@ -276,6 +276,35 @@ export const settingsOf = (saved: FunctionSettings, wanted: FunctionSettings) =>
     .map((name) => [name, savedValue(wanted, name)] as const)
     .filter(([name, value]) => value !== savedValue(saved, name))
 
+/**
+ * The same for an older release. It records its CPU and memory, but not the profile they came from, and a save
+ * without a profile keeps the current one. So the only profile with the same CPU and memory is chosen here;
+ * `problemsOf` asks for a choice otherwise.
+ */
+export const restoredSettings = (
+  saved: FunctionSettings,
+  older: FunctionSettings,
+  profiles: readonly AvailableComputeProfile[],
+) =>
+  settingsOf(saved, older).map(([name, value]) => {
+    const same = profiles.map(chosenProfile).filter((text) => text.startsWith(value))
+    return [name, name === 'compute' && same.length === 1 ? same[0] : value] as const
+  })
+
+/** Whether the form shows the settings of this release, whichever profile was chosen for its CPU and memory. */
+export const showsSettingsOf = (
+  saved: FunctionSettings,
+  changed: FunctionDraft,
+  older: FunctionSettings,
+) =>
+  [...new Set([...Object.keys(saved), ...Object.keys(older), ...Object.keys(changed)])].every(
+    (name) => {
+      const value = changed[name]?.to ?? savedValue(saved, name)
+      const wanted = savedValue(older, name)
+      return name === 'compute' ? value.startsWith(wanted) : value === wanted
+    },
+  )
+
 const scalar = (saved: FunctionSettings, changed: FunctionDraft, name: ScalarName) =>
   (changed[name]?.to ?? saved[name]).trim()
 
@@ -392,6 +421,9 @@ export function problemsOf(saved: FunctionSettings, changed: FunctionDraft) {
     problems.targetConcurrency = `Use at most ${Number(value('maxConcurrency'))}, the most calls at the same time.`
   number('scaleDownDelay', 0, 3600)
   number('activationTimeout', 1, 120)
+  if (changed.compute && !readCompute(changed.compute.to).profile)
+    problems.compute =
+      'Select a profile. A release records only its CPU and memory, not the profile they came from.'
 
   const handlers = handlerItems(saved, changed).filter(({ text }) => text)
   if (!handlers.length) problems.handlers = 'A function needs at least one handler.'

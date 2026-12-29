@@ -97,6 +97,7 @@ export function HandlerCards({
                       address={address}
                       limit={limit}
                       focus={setting === added}
+                      wasTimer={Boolean(saved) && readHandler(saved).trigger === 'timer'}
                       problemOf={(field, value) => problemOf(`${setting}.${field}`, value)}
                       onChange={(change) => onChange(setting, changedHandler(saved, text, change))}
                       onRemove={() => {
@@ -159,6 +160,7 @@ function HandlerForm({
   address,
   limit,
   focus,
+  wasTimer,
   problemOf,
   onChange,
   onRemove,
@@ -169,6 +171,8 @@ function HandlerForm({
   limit: string
   /** The reader just added the handler and wants to type its name. */
   focus: boolean
+  /** The server has it as a timer, with a schedule and runs of its own. */
+  wasTimer: boolean
   problemOf: (field: keyof HandlerFields, value: string) => string | undefined
   onChange: (change: Partial<HandlerFields>) => void
   onRemove: () => void
@@ -195,7 +199,14 @@ function HandlerForm({
   const methodsProblem = problemOf('methods', 'chosen')
   return (
     <div className="function-card__fields" role="group" aria-label={title}>
-      <Field label="Handler name" hint="The same name as in the code.">
+      <Field
+        label="Handler name"
+        hint={
+          wasTimer
+            ? 'The same name as in the code. With another name it is a new timer, and the runs until then stay under the old name.'
+            : 'The same name as in the code.'
+        }
+      >
         <input {...name.control} autoFocus={focus} />
         {name.problem}
       </Field>

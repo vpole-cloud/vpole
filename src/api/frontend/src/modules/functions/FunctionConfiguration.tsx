@@ -42,7 +42,8 @@ import {
   scalarLabels,
   secretItems,
   secretVariable,
-  settingsOf,
+  showsSettingsOf,
+  restoredSettings,
   settingText,
   specOf,
   variableItems,
@@ -188,8 +189,17 @@ function Settings({
     const { profile, resources } = readCompute(text)
     const { cpuMillis, memoryMi } = resources.requests
     const current = deployment.resource?.[0]?.compute
+    // Other numbers without a profile come from an older release, whose profile nobody knows. And a function may
+    // have its own numbers, for example from the API: the name of a profile with other ones would confuse.
     const isCurrent =
-      current?.requests.cpuMillis === cpuMillis && current.requests.memoryMi === memoryMi
+      text === saved.compute &&
+      current?.requests.cpuMillis === cpuMillis &&
+      current.requests.memoryMi === memoryMi &&
+      !profiles.some(
+        ({ displayName, resources: { requests } }) =>
+          displayName === current.displayName &&
+          (requests.cpuMillis !== cpuMillis || requests.memoryMi !== memoryMi),
+      )
     const name = profile
       ? profiles.find(({ technicalName }) => technicalName === profile)?.displayName
       : isCurrent && current.displayName
@@ -212,6 +222,7 @@ function Settings({
   }
   const problemOf = (setting: string, value: string) =>
     (tried || value.trim() ? problems[setting] : undefined) || refusalOf[setting] || undefined
+  const computeProblem = problemOf('compute', saved.compute)
   const change = (setting: string, to: string) => {
     // A refusal is about the values that were sent.
     mutation.clearError()
@@ -302,7 +313,8 @@ function Settings({
   }
   const restore = (older: FunctionSettings) => {
     mutation.clearError()
-    for (const [setting, value] of settingsOf(saved, older)) draft.change(setting, value)
+    for (const [setting, value] of restoredSettings(saved, older, profiles))
+      draft.change(setting, value)
   }
 
   const handlers = handlerItems(saved, changed)
@@ -311,6 +323,8 @@ function Settings({
   const hasTimer = release.spec.handlers.some(({ trigger }) => trigger.type === 'timer')
   const address = publicUrl ?? `/functions/${app.functionRoute}`
   const liveRelease = releases.find(({ revisionNumber }) => revisionNumber === live)
+  const liveSettings = liveRelease && savedSettings(liveRelease.spec)
+  const showsLive = Boolean(liveSettings && showsSettingsOf(saved, changed, liveSettings))
 
   const field = (
     name: ScalarName,
@@ -350,11 +364,16 @@ function Settings({
       {accepted && <Notice>The changes are saved. This page is loading the new release.</Notice>}
       {release.status.type === 'failed' && !accepted && (
         <Notice announce={false}>
-          These are the settings of release {release.revisionNumber}, which did not start.{' '}
-          {live ? `Release ${live} is live.` : 'No release is live.'}
-          {canConfigure && liveRelease && (
+          Release {release.revisionNumber} did not start.{' '}
+          {live ? `Release ${live} is live.` : 'No release is live.'}{' '}
+          {showsLive && dirty
+            ? `The form has the settings of release ${live} now. Nothing is saved yet.`
+            : dirty
+              ? `The form started with the settings of release ${release.revisionNumber}, and your changes are not saved yet.`
+              : `These are the settings of release ${release.revisionNumber}.`}
+          {canConfigure && liveSettings && !showsLive && (
             <div className="row-actions function-restore">
-              <Button onClick={() => restore(savedSettings(liveRelease.spec))}>
+              <Button onClick={() => restore(liveSettings)}>
                 Use the settings of release {live}
               </Button>
             </div>
@@ -464,7 +483,7 @@ function Settings({
                   >
                     <select
                       className="field__control"
-                      aria-invalid={Boolean(refusalOf.compute)}
+                      aria-invalid={Boolean(computeProblem)}
                       value={draft.valueOf('compute')}
                       onChange={({ target }) => change('compute', target.value)}
                     >
@@ -473,7 +492,7 @@ function Settings({
                         !profiles.some(
                           (profile) => chosenProfile(profile) === changed.compute!.to,
                         ) && (
-                          <option value={changed.compute.to} disabled={gone}>
+                          <option value={changed.compute.to} disabled={gone || !chosen}>
                             {gone ? 'Not available' : computeName(changed.compute.to)}
                           </option>
                         )}
@@ -486,7 +505,7 @@ function Settings({
                         </option>
                       ))}
                     </select>
-                    {refusalOf.compute && <span className="field-error">{refusalOf.compute}</span>}
+                    {computeProblem && <span className="field-error">{computeProblem}</span>}
                   </Field>
                   {conflictOf('compute')}
                 </EditedSetting>

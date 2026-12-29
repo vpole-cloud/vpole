@@ -15,7 +15,7 @@ import {
   type Release,
 } from './support/functions'
 import { expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
-import { placement, resourceGroup } from './support/resources'
+import { availableComputeProfile, placement, resourceGroup } from './support/resources'
 import { ada, alpha, groupMemberOf, memberOf } from './support/world'
 
 const group = resourceGroup('group-apps', { name: 'Applications' })
@@ -286,10 +286,17 @@ test('after a failed release the page says whose settings it shows, and can go b
   api.on('PUT', put, () => accepted(6))
   await page.goto(settingsPage)
   await expect(
-    page.getByText('These are the settings of release 5, which did not start. Release 4 is live.'),
+    page.getByText(
+      'Release 5 did not start. Release 4 is live. These are the settings of release 5.',
+    ),
   ).toBeVisible()
   await expect(image(page)).toHaveValue(/1\.5\.0$/)
-  await page.getByRole('button', { name: 'Use the settings of release 4' }).click()
+  const restore = page.getByRole('button', { name: 'Use the settings of release 4' })
+  await restore.click()
+  await expect(
+    page.getByText('The form has the settings of release 4 now. Nothing is saved yet.'),
+  ).toBeVisible()
+  await expect(restore).toBeHidden()
   await expect(image(page)).toHaveValue(/1\.4\.0$/)
   await expect(bar(page)).toContainText(
     'Image from 1.5.0 to 1.4.0, handler new-order removed, new handler create-order, variable LOG_LEVEL, new variable OLD.',
@@ -303,6 +310,80 @@ test('after a failed release the page says whose settings it shows, and can go b
   expect(spec.handlers.map(({ name }) => name).sort()).toEqual(
     live.spec.handlers.map(({ name }) => name).sort(),
   )
+})
+
+test('the settings of the live release come with a profile, because the server would keep the new one', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const large = {
+    requests: { cpuMillis: 2000, memoryMi: 4096 },
+    limits: { cpuMillis: 4000, memoryMi: 8192 },
+  }
+  shopJobs(api, [
+    functionRelease(id, 5, Object.values(shopHandlers), failed, { resources: large }),
+    live,
+  ])
+  const { requests, limits } = live.spec.resources
+  const profile = (technicalName: string) => ({
+    ...availableComputeProfile,
+    id: technicalName,
+    technicalName,
+    displayName: technicalName,
+    isDefault: false,
+    resources: { requests, limits },
+  })
+  const profiles = [profile('batch'), profile('web')]
+  api.on('GET', '/api/v1/compute-profiles/available', () => ({ body: profiles }))
+  api.on('PUT', put, () => accepted(6))
+  await page.goto(settingsPage)
+  await page.getByRole('button', { name: 'Use the settings of release 4' }).click()
+  // Two profiles have these numbers, and nothing says which one it was.
+  await expect(page.getByText('Select a profile. A release records only')).toBeVisible()
+  await save(page).click()
+  await expect(page.getByLabel('Compute profile')).toBeFocused()
+  expect(api.requestsTo('PUT', put)).toHaveLength(0)
+
+  await expect(page.getByLabel('Compute profile').locator('option:checked')).toHaveText(
+    '100 mCPU, 128 MiB',
+  )
+  await page.getByLabel('Compute profile').selectOption({ label: 'web: 100 mCPU, 128 MiB' })
+  await save(page).click()
+  await expect.poll(() => api.requestsTo('PUT', put).length).toBe(1)
+  expect(api.requestsTo('PUT', put)[0].body).toMatchObject({
+    placement: { computeProfile: 'web' },
+    spec: { resources: { requests, limits } },
+  })
+})
+
+test('CPU and memory that no profile has are shown, and a save of something else keeps them', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const own = {
+    requests: { cpuMillis: 150, memoryMi: 300 },
+    limits: { cpuMillis: 700, memoryMi: 900 },
+  }
+  const compute = { profile: { computeProfileId: 'small' }, displayName: 'Small', ...own }
+  shopJobs(api, [
+    functionRelease(id, 4, Object.values(shopHandlers), undefined, { resources: own }),
+  ])
+  api.on('GET', '/api/v1/resource-deployments', () => ({
+    body: [placement(id, group, { compute: { ...compute, extendedResources: [] } })],
+  }))
+  api.on('PUT', put, () => accepted(5))
+  await page.goto(settingsPage)
+  await expect(page.getByLabel('Compute profile').locator('option:checked')).toHaveText(
+    '150 mCPU, 300 MiB',
+  )
+  await page.getByLabel('Max instances').fill('9')
+  await save(page).click()
+  await expect.poll(() => api.requestsTo('PUT', put).length).toBe(1)
+  const { body } = api.requestsTo('PUT', put)[0]
+  expect(body).toMatchObject({ spec: { resources: own, scaling: { maxInstances: 9 } } })
+  expect(body).not.toHaveProperty('placement')
 })
 
 test('a change by somebody else is taken over, and only the same handler asks', async ({

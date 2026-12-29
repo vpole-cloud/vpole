@@ -15,7 +15,9 @@ import {
   rulesText,
   savedSettings,
   saveRefusal,
+  restoredSettings,
   settingsOf,
+  showsSettingsOf,
   specOf,
   triggerText,
   variableText,
@@ -285,6 +287,59 @@ describe('the settings of another release', () => {
     expect(others).toEqual(expected)
     expect(handlers).toHaveLength(2)
     expect(handlers).toEqual(expect.arrayContaining(before))
+  })
+})
+
+describe('the compute profile of an older release', () => {
+  const newest = savedSettings({
+    ...spec,
+    resources: { ...spec.resources, requests: { cpuMillis: 100, memoryMi: 300 } },
+  })
+  const profile = (technicalName: string, resources = spec.resources) => ({
+    id: technicalName,
+    technicalName,
+    displayName: technicalName,
+    description: '',
+    architecture: 'amd64',
+    extendedResources: [],
+    revision: 1,
+    isDefault: false,
+    resources,
+  })
+  const restored = (profiles: Parameters<typeof restoredSettings>[2]) =>
+    restoredSettings(newest, saved, profiles).reduce<FunctionDraft>(
+      (draft, [name, value]) => changeSetting(newest, draft, name, value),
+      {},
+    )
+
+  it('is the only one with the same CPU and memory', () => {
+    const larger = profile('large', {
+      ...spec.resources,
+      limits: { cpuMillis: 4000, memoryMi: 512 },
+    })
+    const draft = restored([profile('small'), larger])
+    expect(draft.compute?.to).toBe('100/128/500/512/small')
+    expect(problemsOf(newest, draft)).toEqual({})
+    expect(showsSettingsOf(newest, draft, saved)).toBe(true)
+  })
+
+  it.each([
+    ['none has them', []],
+    ['several have them', [profile('small'), profile('batch')]],
+  ])('must be selected when %s', (_, profiles) => {
+    const draft = restored(profiles)
+    expect(problemsOf(newest, draft).compute).toMatch('Select a profile')
+    const chosen = changeSetting(newest, draft, 'compute', '100/128/500/512/batch')
+    expect(problemsOf(newest, chosen)).toEqual({})
+    expect(showsSettingsOf(newest, chosen, saved)).toBe(true)
+  })
+
+  it('is no longer that release after another change', () => {
+    const draft = restored([profile('small')])
+    expect(showsSettingsOf(newest, {}, saved)).toBe(false)
+    expect(showsSettingsOf(newest, changeSetting(newest, draft, 'maxInstances', '9'), saved)).toBe(
+      false,
+    )
   })
 })
 
