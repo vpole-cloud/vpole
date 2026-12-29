@@ -1,12 +1,17 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { podErrors } from '../modules/operations/deploymentStatus'
+import { podErrors, waitingForNetworkPolicy } from '../modules/operations/deploymentStatus'
 import { inInstanceOrder } from '../modules/operations/instanceOrder'
 import type { ObservedPods } from '../modules/operations/useObservedPods'
 import { Button, Notice } from './components'
 import { AttentionIcon, CheckIcon, UpdatingIcon } from './icons'
-import { kubernetesReason, observationProblem, workloadReason } from './workloadReasons'
+import {
+  kubernetesReason,
+  observationProblem,
+  waitsForNetworkRules,
+  workloadReason,
+} from './workloadReasons'
 
 /** The observed pods as numbered instances. Pod names and numbers belong to the deployment details. */
 export function RunningInstances({ pods }: { pods: ObservedPods }) {
@@ -14,6 +19,9 @@ export function RunningInstances({ pods }: { pods: ObservedPods }) {
   if (!observed) return <NotObserved pods={pods} />
   const names = inInstanceOrder(observed.pods)
   const count = Math.max(observed.desiredReplicas, names.length)
+  const waits = names.some(
+    (pod) => !pod.ready && !podErrors(pod).length && pod.reasons.includes(waitingForNetworkPolicy),
+  )
   return (
     <>
       <ul className="instance-tiles">
@@ -38,6 +46,7 @@ export function RunningInstances({ pods }: { pods: ObservedPods }) {
           )
         })}
       </ul>
+      {waits && <p className="field__hint">{waitsForNetworkRules}</p>}
       {observed.podsTruncated && (
         <p className="field__hint">There are more instances than vPole can show.</p>
       )}

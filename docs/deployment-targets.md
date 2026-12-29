@@ -320,6 +320,17 @@ rules:
 
 Bind the Role to the identity of the platform with a RoleBinding in the same namespace.
 
+#### Upgrade to a version whose pods wait for their network policy
+
+After the upgrade, the pods of all web services and functions restart once. Web services keep serving during this. A
+function stops for some seconds, and a request to it that needs more than 30 seconds is cut.
+
+- Nodes load one more image, see [the wait](#the-start-of-a-pod). If they can reach only your own registry, set
+  `Kubernetes:NetworkPolicyWait:Image` before the upgrade.
+- The start of a function takes longer, about 6 to 9 seconds on K3s. Raise activation timeouts that leave no room for this.
+- If policies on your cluster are in effect from the start of a pod, you can confirm that and turn the wait off. This
+  restarts the pods once more.
+
 ## Platform API
 
 All deployment-target endpoints require the platform-admin role:
@@ -395,6 +406,7 @@ A platform administrator records an operator attestation with
 {
     "enforcement": "Supported",
     "allowIsolationNotEnforced": false,
+    "enforcedFromPodStart": false,
     "revision": 1
 }
 ```
@@ -405,6 +417,99 @@ independent connectivity/conformance test). Pole records `OperatorAttestation`, 
 reason, and server time; this is not an active probe. The evidence is tied to the cluster
 identity and credential version. Credential rotation invalidates the attestation and override;
 record a fresh attestation after validating the new connection.
+
+### The start of a pod
+
+A policy can be enforced and still take effect too late. On K3s with its built-in network policy controller, a new pod
+runs before the rules for it exist. `enforcedFromPodStart` says whether policies on this cluster are in effect from the
+first moment of a pod:
+
+| Value    | Meaning                                                                                              |
+| -------- | ---------------------------------------------------------------------------------------------------- |
+| `false`  | The default, also for clusters that were connected before the setting existed. Pods wait             |
+| `true`   | An administrator has confirmed it. Pods do not wait. Accepted only with `"enforcement": "Supported"` |
+| Left out | The stored value stays                                                                               |
+
+The wait is an init container, `vpole-wait-for-the-network-policy`, in the pods of web services and functions. The code
+of the tenant starts after it. It ends when the DNS server answers and the API server, which these pods may never reach,
+is closed three times in a row. This took 6 to 9 seconds on K3s in our tests. There is no limit: when the policy never takes effect, the
+code never starts, and the instance shows the reason `WaitingForNetworkPolicy`.
+
+**Find the right value.** On K3s with its built-in controller, do not confirm. On another cluster, start pods that try a
+closed address from their first moment:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+    name: policy-check
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+    name: deny-egress
+    namespace: policy-check
+spec:
+    podSelector: {}
+    policyTypes: [Egress]
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+    name: policy-check
+    namespace: policy-check
+spec:
+    parallelism: 10
+    completions: 10
+    template:
+        spec:
+            restartPolicy: Never
+            securityContext:
+                runAsNonRoot: true
+                runAsUser: 65532
+                seccompProfile:
+                    type: RuntimeDefault
+            containers:
+                - name: check
+                  image: docker.io/library/busybox:1.37.0
+                  securityContext:
+                      allowPrivilegeEscalation: false
+                      capabilities:
+                          drop: [ALL]
+                  command:
+                      - sh
+                      - -c
+                      - |
+                          for i in $(seq 20); do
+                            nc -z -w 1 "$KUBERNETES_SERVICE_HOST" "$KUBERNETES_SERVICE_PORT" && echo reached
+                            sleep 0.5
+                          done
+                          echo finished
+```
+
+1. Apply it without the NetworkPolicy. Every pod must print `reached`; otherwise the check proves nothing here. This run
+   also loads the image on the nodes, because a pod that still loads it starts too late to show anything.
+2. Delete the Job, apply everything and read `kubectl logs -n policy-check -l job-name=policy-check --tail=-1`.
+3. Repeat step 2 several times, also while the cluster is busy. Confirm only if no pod ever printed `reached` and all
+   printed `finished`. Then delete the namespace.
+
+What else to know:
+
+- **Restarts.** A change of the value restarts the pods of all web services and functions within minutes. A function
+  stops for some seconds, and a request to it that needs more than 30 seconds is cut.
+- **What keeps and resets it.** It belongs to the connected cluster, so a new credential keeps it. A request with an
+  `enforcement` other than `Supported` resets it to `false`.
+- **What the wait proves.** Only the start of a pod, and only through the address of the API server: with IPv4 and IPv6
+  it says nothing about the other family, and it cannot tell a closed API server from one that does not answer. It does
+  not notice a policy that stops working later.
+- **DNS.** Pods need a DNS server that their policies allow. If pods ask a server outside `kube-system/kube-dns`, such
+  as a cache on the node, list it as the [network destination](#network-destinations) `cluster-dns`; otherwise they
+  never start.
+- **Without enforcement.** With `allowIsolationNotEnforced` and no supported enforcement, pods do not wait, because the
+  wait could never end.
+- **Image.** The wait uses BusyBox, pinned by digest. `Kubernetes:NetworkPolicyWait:Image` replaces it, for example with
+  a copy in your own registry. The image needs BusyBox, and every node must be able to load it without credentials.
+- **Console.** There is no form for this setting yet; use the API. Changes are in the audit log.
 
 The domain stores separate `UnattestedNetworkPolicy` and `AttestedNetworkPolicy` states.
 An attestation requires the observed cluster identity, connection version, and check timestamp;

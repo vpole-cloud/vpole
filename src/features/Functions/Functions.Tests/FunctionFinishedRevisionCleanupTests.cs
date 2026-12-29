@@ -6,6 +6,7 @@ using System.Net;
 using k8s.Models;
 using Microsoft.Extensions.Logging.Abstractions;
 using Pole.Features.Functions.Application.Common;
+using Pole.Features.Functions.Application.Revisions;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Runtime.Kubernetes;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -150,14 +151,15 @@ public sealed class FunctionFinishedRevisionCleanupTests
                 _, _,
                 _) => Task.FromResult<FunctionApp?>(App),
             (_, _) => throw new XunitException("Only deletion loads every revision in the adapter."),
-            (_, _) => throw new XunitException("Only egress needs the revision references."),
+            (_, _) => Task.FromResult(new FunctionAppRevisionReferences(null, null, null)),
             null!,
             new FunctionFinishedRevisionCleanup(
                 (_, _) => Task.FromResult(loadRevisions()),
                 new FixedKubernetesClientProvider(api.CreateClient()),
                 NullLogger<FunctionFinishedRevisionCleanup>.Instance),
             (_, _) => Task.FromResult<ReconcileResourceIngressPolicyOutcome>(new ResourceIngressPolicyApplied()),
-            (_, _) => throw new XunitException("Only egress needs the telemetry destinations."));
+            (_, _) => throw new XunitException("Only egress needs the telemetry destinations."),
+            NullLogger<FunctionResourceDeploymentAdapter>.Instance);
 
     private static void AssertObjects(FakeKubernetesApi api, params FunctionRevision[] revisions)
     {

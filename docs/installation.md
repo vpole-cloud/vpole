@@ -82,6 +82,10 @@ Steps 1 to 5 are only needed when workloads should be reachable from the interne
 6. **Traffic from isolated namespaces.** PostgreSQL and replicated SeaweedFS need the Kubernetes API, and backups
    need their object storage. Declare both as
    [network destinations](deployment-targets.md#network-destinations).
+7. **The start of pods.** Pods of web services and functions wait until their network policy is in effect, about 6 to 9
+   seconds on K3s. K3s with its built-in network policy controller needs this. Other clusters may not: see
+   [the start of a pod](deployment-targets.md#the-start-of-a-pod), also for nodes that can load images only from your
+   own registry.
 
 The bootstrap settings are read only while no deployment target exists. After the first start,
 MongoDB is the source of truth. Change the target through the platform API instead.

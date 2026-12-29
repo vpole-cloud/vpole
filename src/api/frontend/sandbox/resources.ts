@@ -122,7 +122,10 @@ const deploymentStates = {
       rolloutCurrent: false,
       desiredReplicas: 2,
       updatedReplicas: 1,
-      pods: [pod('Running', true), pod('Pending', false, ['ContainerCreating'])],
+      pods: [
+        pod('Running', true),
+        pod('Pending', false, ['WaitingForNetworkPolicy', 'PodInitializing']),
+      ],
     },
     release: { outcome: 'Pending', completedAtUtc: null },
     restarted: false,

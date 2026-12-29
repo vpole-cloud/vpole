@@ -173,7 +173,10 @@ public static class DeploymentTargetDtoExtensions
     {
         var policy = target.WorkloadConfiguration.NetworkPolicy;
         if (policy is not AttestedNetworkPolicy evidence || !policy.Matches(target))
-            return DeploymentTargetNetworkPolicyDto.Unknown;
+            return DeploymentTargetNetworkPolicyDto.Unknown with
+            {
+                EnforcedFromPodStart = target.WorkloadConfiguration.EnforcedFromPodStart,
+            };
 
         var enforcement = evidence.Enforcement switch
         {
@@ -198,7 +201,8 @@ public static class DeploymentTargetDtoExtensions
                 },
             evidence.LastCheckedAtUtc,
             NetworkPolicyEvidenceSource.OperatorAttestation,
-            evidence.AllowIsolationNotEnforced);
+            evidence.AllowIsolationNotEnforced,
+            target.WorkloadConfiguration.EnforcedFromPodStart);
     }
 
     private static DeploymentTargetCapabilitiesDto ToDto(this DeploymentTargetCapabilities capabilities) => new(

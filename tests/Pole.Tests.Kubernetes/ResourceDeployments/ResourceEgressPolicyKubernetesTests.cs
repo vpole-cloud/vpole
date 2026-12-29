@@ -119,7 +119,8 @@ public sealed class ResourceEgressPolicyKubernetesTests : KubernetesIntegrationT
                     return new RuntimeCellIngressBaselineReady();
                 },
                 provider),
-            provider);
+            provider,
+            TimeProvider.System);
         await ApplyAsync(ResourceEgressRules.None);
         await ExpectAsync([], ct);
 
@@ -364,7 +365,8 @@ public sealed class ResourceEgressPolicyKubernetesTests : KubernetesIntegrationT
             NetworkPolicyReason.OperatorAttestedSupported,
             DateTime.UtcNow,
             NetworkPolicyEvidenceSource.OperatorAttestation,
-            false));
+            OverrideEnabled: false,
+            EnforcedFromPodStart: false));
 
     private sealed class OutsideNamespace(
         KubernetesClusterFixture outsideFixture

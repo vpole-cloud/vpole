@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
 using Pole.Features.DeploymentTargets.Application.Admission;
 using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Contracts;
@@ -71,7 +72,7 @@ public sealed class DeploymentTargetNetworkPolicyTests
     {
         var target = Target();
         var checkedAtUtc = target.UpdatedAtUtc.AddMinutes(1);
-        var attested = target.AttestNetworkPolicy(NetworkPolicyEnforcement.Supported, false, checkedAtUtc);
+        var attested = target.AttestNetworkPolicy(NetworkPolicyEnforcement.Supported, false, null, checkedAtUtc);
         var evidence = Assert.IsType<AttestedNetworkPolicy>(attested.WorkloadConfiguration.NetworkPolicy);
 
         Assert.IsType<UnattestedNetworkPolicy>(target.WorkloadConfiguration.NetworkPolicy);
@@ -84,11 +85,84 @@ public sealed class DeploymentTargetNetworkPolicyTests
         Assert.Throws<ArgumentException>(() => target.AttestNetworkPolicy(
             NetworkPolicyEnforcement.Supported,
             false,
+            null,
             target.UpdatedAtUtc.AddSeconds(-1)));
         Assert.Throws<ArgumentOutOfRangeException>(() => target.AttestNetworkPolicy(
             (NetworkPolicyEnforcement)99,
             false,
+            null,
             checkedAtUtc));
+    }
+
+    [Theory]
+    [InlineData(NetworkPolicyEnforcement.Supported, false, null, true)]
+    [InlineData(NetworkPolicyEnforcement.Supported, false, false, true)]
+    [InlineData(NetworkPolicyEnforcement.Supported, false, true, false)]
+    // The override accepts open pods, and a policy that never takes effect would let them wait forever.
+    [InlineData(NetworkPolicyEnforcement.Unsupported, true, null, false)]
+    [InlineData(NetworkPolicyEnforcement.Unknown, true, false, false)]
+    public void PodsWait_UnlessConfirmedOrNotIsolated(
+        NetworkPolicyEnforcement enforcement,
+        bool allow,
+        bool? fromPodStart,
+        bool wait) => Assert.Equal(
+        wait,
+        Attest(Target(), enforcement, allow, fromPodStart).ToLookupDto().NetworkPolicy.PodsWaitForPolicy);
+
+    [Fact]
+    public void ConfirmationFromPodStart_BelongsToTheClusterAndNotToItsCredential()
+    {
+        var confirmed = Attest(Target(), NetworkPolicyEnforcement.Supported, false, fromPodStart: true);
+
+        var rotated = confirmed.ReplaceConnectionCredential(
+            confirmed.ClusterIdentity,
+            DeploymentTargetConnectionFactory.CreateInCluster(2),
+            confirmed.UpdatedAtUtc);
+        Assert.Equal(NetworkPolicyEnforcementStatus.Unknown, rotated.ToNetworkPolicyDto().Enforcement);
+        Assert.True(rotated.ToNetworkPolicyDto().EnforcedFromPodStart);
+        Assert.False(Attest(rotated, NetworkPolicyEnforcement.Supported, false).ToNetworkPolicyDto().PodsWaitForPolicy);
+
+        var reconfigured = confirmed.Reconfigure(
+            "Renamed",
+            enabled: true,
+            acceptsWorkloads: true,
+            DeploymentTargetIngressConfiguration.Create("traefik", "issuer"),
+            DeploymentTargetNetworkSources.None,
+            DeploymentTargetNetworkDestinations.None,
+            confirmed.UpdatedAtUtc);
+        Assert.True(reconfigured.WorkloadConfiguration.EnforcedFromPodStart);
+
+        // Another cluster is another target, and nothing of the first one applies to it.
+        Assert.False(Target().ToNetworkPolicyDto().EnforcedFromPodStart);
+    }
+
+    [Fact]
+    public void AClusterStoredWithoutTheConfirmation_IsNotConfirmed()
+    {
+        var stored = Attest(Target(), NetworkPolicyEnforcement.Supported, false, fromPodStart: true).ToBsonDocument();
+        var configuration = stored["WorkloadConfiguration"].AsBsonDocument;
+        Assert.True(configuration.Contains("EnforcedFromPodStart"));
+        configuration.Remove("EnforcedFromPodStart");
+
+        var target = BsonSerializer.Deserialize<DeploymentTarget>(stored);
+
+        Assert.True(target.ToNetworkPolicyDto().PodsWaitForPolicy);
+    }
+
+    [Fact]
+    public void ConfirmationFromPodStart_EndsWithTheEnforcement()
+    {
+        var confirmed = Attest(Target(), NetworkPolicyEnforcement.Supported, false, fromPodStart: true);
+
+        var unsupported = Attest(confirmed, NetworkPolicyEnforcement.Unsupported, true);
+
+        Assert.True(
+            Attest(unsupported, NetworkPolicyEnforcement.Supported, false).ToNetworkPolicyDto().PodsWaitForPolicy);
+        Assert.Throws<ArgumentException>(() => Attest(
+            confirmed,
+            NetworkPolicyEnforcement.Unknown,
+            true,
+            fromPodStart: true));
     }
 
     [Fact]
@@ -141,5 +215,6 @@ public sealed class DeploymentTargetNetworkPolicyTests
     internal static DeploymentTarget Attest(
         DeploymentTarget target,
         NetworkPolicyEnforcement enforcement,
-        bool allow) => target.AttestNetworkPolicy(enforcement, allow, target.UpdatedAtUtc);
+        bool allow,
+        bool? fromPodStart = null) => target.AttestNetworkPolicy(enforcement, allow, fromPodStart, target.UpdatedAtUtc);
 }

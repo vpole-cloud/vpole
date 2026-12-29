@@ -70,6 +70,7 @@ public sealed record WebServiceResourceDeploymentMetadata(
 ///     Keyed hash of the values that the pod loads by reference, so a new value restarts it. Null without such values.
 /// </param>
 /// <param name="TelemetryReceiverHost">Null when the operator has not opened the way to the telemetry collector.</param>
+/// <param name="NetworkPolicyWaitImage">Null when the pods need not wait for their network policy.</param>
 public readonly record struct WebServiceInKubernetes(
     WebService WebService,
     string Namespace,
@@ -78,7 +79,8 @@ public readonly record struct WebServiceInKubernetes(
     int FixedReplicas,
     WorkloadIdentityLabels PlacementIdentity,
     string? ConfigurationHash,
-    string? TelemetryReceiverHost
+    string? TelemetryReceiverHost,
+    string? NetworkPolicyWaitImage
 )
 {
     public const string RevisionAnnotation = PoleMetadataKeys.Prefix + "revision";
@@ -141,7 +143,8 @@ public readonly record struct WebServiceInKubernetes(
             fixedReplicas,
             placementIdentity,
             ConfigurationHash: null,
-            TelemetryReceiverHost: null);
+            TelemetryReceiverHost: null,
+            NetworkPolicyWaitImage: null);
     }
 
     private Dictionary<string, string> IdentityLabels() => PlacementIdentity.ToDictionary();
@@ -225,10 +228,13 @@ public readonly record struct WebServiceInKubernetes(
         var podSpec = new V1PodSpec
         {
             AutomountServiceAccountToken = false,
+            // Kubernetes would add variables for every other Service of the namespace, which nobody has configured.
+            EnableServiceLinks = false,
             SecurityContext = podSecurity,
             ImagePullSecrets = image.SecretName is null
                 ? null
                 : [new V1LocalObjectReference { Name = image.SecretName }],
+            InitContainers = NetworkPolicyWait.ForWorkload(NetworkPolicyWaitImage),
             Containers =
             [
                 new V1Container

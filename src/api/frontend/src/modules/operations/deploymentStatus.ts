@@ -64,8 +64,12 @@ export function deploymentStatus(placement: Placement): DeploymentStatus {
   return { kind: 'normal', label: 'Deployed', tone: 'done' }
 }
 
-/** What Kubernetes reports for a pod that starts normally. `Other` hides an unknown word, so it proves no error. */
+/** vPole reports it for a pod that waits for its network policy, which is a normal part of its start. */
+export const waitingForNetworkPolicy = 'WaitingForNetworkPolicy'
+
+/** What is reported for a pod that starts normally. `Other` hides an unknown word, so it proves no error. */
 const ordinaryReasons = [
+  waitingForNetworkPolicy,
   'ContainerCreating',
   'PodInitializing',
   'ContainersNotReady',

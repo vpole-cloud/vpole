@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using k8s;
 using k8s.Models;
+using Microsoft.Extensions.Options;
 using Pole.Features.ContainerRegistries.Contracts;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
@@ -30,7 +31,8 @@ public sealed class WebServiceResourceDeploymentAdapter(
     EnsureConsumerSecretProjections ensureSecretProjections,
     ComputeConsumerConfigurationHash computeConfigurationHash,
     LookupDeploymentTarget lookupDeploymentTarget,
-    LoadEffectiveTelemetryDestinations loadTelemetryDestinations
+    LoadEffectiveTelemetryDestinations loadTelemetryDestinations,
+    IOptions<NetworkPolicyWaitOptions> networkPolicyWait
 ) : IResourceDeploymentAdapter
 {
     public async Task<ResourceEgressRules> ResolveEgressAsync(
@@ -234,6 +236,7 @@ public sealed class WebServiceResourceDeploymentAdapter(
                 ResolvedEnvironment = [.. resolvedEnvironment.OrderBy(item => item.Name, StringComparer.Ordinal)],
                 ConfigurationHash = configurationHash,
                 TelemetryReceiverHost = target.WorkloadConfiguration.NetworkDestinations.TelemetryReceiverHost(),
+                NetworkPolicyWaitImage = target.NetworkPolicy.PodsWaitForPolicy ? networkPolicyWait.Value.Image : null,
             };
         var metadata = WebServiceResourceDeploymentMetadata.Create(
             desired.ReleaseId,

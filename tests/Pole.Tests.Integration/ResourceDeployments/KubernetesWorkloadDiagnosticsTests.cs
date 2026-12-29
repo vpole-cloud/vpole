@@ -116,6 +116,15 @@ public sealed class KubernetesWorkloadDiagnosticsTests
                                     Reason = "private-reason-canary", Message = "private-native-message-canary",
                                     Count = 4,
                                 },
+                                new Corev1Event
+                                {
+                                    InvolvedObject = new V1ObjectReference
+                                    {
+                                        Uid = "pod-uid",
+                                        FieldPath = "spec.initContainers{vpole-wait-for-the-network-policy}",
+                                    },
+                                    Type = "Warning", Reason = "BackOff",
+                                },
                             ],
                         }));
         using var client = Client(handler);
@@ -132,9 +141,8 @@ public sealed class KubernetesWorkloadDiagnosticsTests
         Assert.True(instance.Containers[0].PreviousAvailable);
         Assert.True(result.InstancesTruncated);
         Assert.True(result.EventsTruncated);
-        var warning = Assert.Single(result.Events);
-        Assert.Equal("Other", warning.Reason);
-        Assert.Equal("Pod", warning.ObjectKind);
+        Assert.Equal(["Other", "WaitingForNetworkPolicy"], result.Events.Select(warning => warning.Reason));
+        Assert.All(result.Events, warning => Assert.Equal("Pod", warning.ObjectKind));
         Assert.DoesNotContain("canary", JsonSerializer.Serialize(result));
         foreach (var key in Identity.ToDictionary().Keys)
             Assert.Contains(

@@ -109,7 +109,17 @@ public class MongoReplicaSetFixture : IAsyncLifetime
         return new ContainerBuilder(mongoImage).WithTestOwnership(TestRunIdentity.Create())
             .WithPortBinding(port, port)
             .WithWaitStrategy(Wait.ForUnixContainer().UntilInternalTcpPortIsAvailable(port))
-            .WithCommand("mongod", "--replSet", "rs0", "--bind_ip_all", "--port", port.ToString())
+            // Tests use fixed dates. Without this MongoDB deletes a record whose TTL index says that it has expired, once a
+            // minute and so sometimes between the write and the read of a test.
+            .WithCommand(
+                "mongod",
+                "--replSet",
+                "rs0",
+                "--bind_ip_all",
+                "--port",
+                port.ToString(),
+                "--setParameter",
+                "ttlMonitorEnabled=false")
             .Build();
     }
 

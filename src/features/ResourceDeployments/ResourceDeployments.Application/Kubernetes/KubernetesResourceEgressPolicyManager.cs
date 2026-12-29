@@ -13,9 +13,13 @@ namespace Pole.Features.ResourceDeployments.Application.Kubernetes;
 /// <summary>Keeps the one policy that lets a deployment's pods reach each other and the platform addresses.</summary>
 internal sealed class KubernetesResourceEgressPolicyManager(
     KubernetesResourcePolicyWriter writer,
-    IKubernetesClientProvider kubernetesClientProvider
+    IKubernetesClientProvider kubernetesClientProvider,
+    TimeProvider timeProvider
 )
 {
+    private const int MaximumAddressReads = 4;
+    private static readonly TimeSpan AddressReadPause = TimeSpan.FromSeconds(2);
+
     public async Task<ReconcileResourceEgressPolicyOutcome> InvokeAsync(
         ResourceEgressPolicyRequest request,
         CancellationToken cancellationToken = default)
@@ -30,6 +34,13 @@ internal sealed class KubernetesResourceEgressPolicyManager(
                     request.Identity.DeploymentTargetId,
                     cancellationToken);
                 apiServer = await KubernetesApiServerAddresses.ReadAsync(kubernetes, cancellationToken);
+                // A single API server that has just started can answer before it publishes its address. A failure would
+                // stop the traffic of a function until the next retry.
+                for (var read = 1; apiServer.Count == 0 && read < MaximumAddressReads; read++)
+                {
+                    await Task.Delay(AddressReadPause, timeProvider, cancellationToken);
+                    apiServer = await KubernetesApiServerAddresses.ReadAsync(kubernetes, cancellationToken);
+                }
             }
             catch (HttpOperationException exception) when (exception.Response?.StatusCode is HttpStatusCode.Forbidden)
             {

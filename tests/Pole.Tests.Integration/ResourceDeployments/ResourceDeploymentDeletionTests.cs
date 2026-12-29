@@ -313,7 +313,8 @@ public sealed class ResourceDeploymentDeletionTests(
             baseline,
             new KubernetesResourceEgressPolicyManager(
                 new KubernetesResourcePolicyWriter(loadDeployment, lookupTarget, baseline, provider),
-                provider).InvokeAsync,
+                provider,
+                _clock).InvokeAsync,
             new KubernetesResourceIngressPolicyManager(
                 loadDeployment,
                 lookupTarget,
@@ -348,7 +349,8 @@ public sealed class ResourceDeploymentDeletionTests(
                 NetworkPolicyReason.OperatorAttestedSupported,
                 DateTime.UnixEpoch,
                 NetworkPolicyEvidenceSource.OperatorAttestation,
-                false),
+                OverrideEnabled: false,
+                EnforcedFromPodStart: false),
         };
     }
 

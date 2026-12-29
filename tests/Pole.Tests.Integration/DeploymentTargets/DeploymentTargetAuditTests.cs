@@ -85,9 +85,23 @@ public sealed class DeploymentTargetAuditTests(
             [
                 Value("networkPolicy.enforcement", null, "Supported"),
                 Value("networkPolicy.allowIsolationNotEnforced", null, "false"),
+                Value("networkPolicy.enforcedFromPodStart", null, "false"),
             ],
             record.Changes);
         Assert.Empty(await Records($"{Namespace}.updated"));
+
+        using var confirmed = await Client.PutAsJsonAsync(
+            $"{Targets}/{target.Id}/network-policy",
+            new UpdateDeploymentTargetNetworkPolicyBody(
+                NetworkPolicyEnforcement.Supported,
+                false,
+                target.Revision + 1,
+                EnforcedFromPodStart: true));
+
+        Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
+        Assert.Contains(
+            await Records($"{Namespace}.network-policy-attested"),
+            item => item.Changes.Contains(Value("networkPolicy.enforcedFromPodStart", "false", "true")));
     }
 
     [Fact]

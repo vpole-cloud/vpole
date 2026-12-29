@@ -25,6 +25,8 @@ public sealed class FunctionRevisionActivator(
     TimeProvider timeProvider
 ) : IFunctionRevisionActivator
 {
+    private static readonly TimeSpan WaitCheckTimeout = TimeSpan.FromSeconds(1);
+
     private readonly ConcurrentDictionary<string, Task<FunctionRevisionActivationOutcome>> activations
         = new(StringComparer.Ordinal);
 
@@ -181,14 +183,33 @@ public sealed class FunctionRevisionActivator(
             }
             catch (OperationCanceledException) when (timeoutCancellation.IsCancellationRequested)
             {
-                return ActivationTimeout(timeout);
+                return await NotReadyInTimeAsync(subject, timeout);
             }
         }
 
-        return ActivationTimeout(timeout);
+        return await NotReadyInTimeAsync(subject, timeout);
+    }
+
+    /// <summary>
+    ///     The time limit covers the wait for the network policy, so a short limit can end during it. The limit itself is
+    ///     not extended; only the question why the instance is not ready may take a moment.
+    /// </summary>
+    private async Task<FunctionRevisionActivationError> NotReadyInTimeAsync(
+        FunctionRevisionInKubernetes subject,
+        TimeSpan timeout)
+    {
+        using var limit = new CancellationTokenSource(WaitCheckTimeout, timeProvider);
+        return await kubernetesManager.IsWaitingForNetworkPolicyAsync(subject, limit.Token)
+            ? new FunctionActivationTimedOut(
+                $"{NotReadyMessage(timeout)} Its instance was still waiting for its network rules, which normally " +
+                "takes a few seconds. Allow more time for the activation. If that does not help, ask your platform " +
+                "administrator.")
+            : ActivationTimeout(timeout);
     }
 
     private static FunctionRevisionActivationError ActivationTimeout(TimeSpan timeout) =>
-        new FunctionActivationTimedOut(
-            $"Function revision did not become ready before the activation deadline ({timeout.TotalSeconds:0} seconds).");
+        new FunctionActivationTimedOut(NotReadyMessage(timeout));
+
+    private static string NotReadyMessage(TimeSpan timeout) =>
+        $"Function revision did not become ready before the activation deadline ({timeout.TotalSeconds:0} seconds).";
 }

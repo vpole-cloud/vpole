@@ -199,7 +199,8 @@ public sealed class PrivateAccessGatewayResourcesTests
             NetworkPolicyReason.OperatorAttestedSupported,
             DateTime.UtcNow,
             NetworkPolicyEvidenceSource.OperatorAttestation,
-            false));
+            OverrideEnabled: false,
+            EnforcedFromPodStart: false));
 
     private sealed class FixedKubernetesProvider(
         IKubernetes client

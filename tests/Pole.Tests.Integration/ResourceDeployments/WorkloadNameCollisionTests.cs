@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using k8s;
 using k8s.Models;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Functions.Domain;
@@ -267,7 +268,8 @@ public sealed class WorkloadNameCollisionTests
         (id, _) => Task.FromResult<LookupDeploymentTargetOutcome>(FunctionTarget(id)),
         (_, _) => Task.FromResult<EnsureRuntimeCellIngressBaselineOutcome>(new RuntimeCellIngressBaselineReady()),
         [],
-        new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
+        new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+        Options.Create(new NetworkPolicyWaitOptions()));
 
     private static DeploymentTargetLookupDto FunctionTarget(string id) => new(
         id,
@@ -295,5 +297,6 @@ public sealed class WorkloadNameCollisionTests
             NetworkPolicyReason.EnforcementNotEstablished,
             DateTime.UnixEpoch,
             NetworkPolicyEvidenceSource.OperatorAttestation,
-            false));
+            OverrideEnabled: false,
+            EnforcedFromPodStart: false));
 }

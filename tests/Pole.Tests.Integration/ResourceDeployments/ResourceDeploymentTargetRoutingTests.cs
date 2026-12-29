@@ -362,7 +362,8 @@ public sealed class ResourceDeploymentTargetRoutingTests(
                     NetworkPolicyReason.EnforcementNotEstablished,
                     DateTime.UnixEpoch,
                     NetworkPolicyEvidenceSource.OperatorAttestation,
-                    false),
+                    OverrideEnabled: false,
+                    EnforcedFromPodStart: false),
             }));
 
     private ReconciliationCapabilities CreateReconciliationCapabilities(ResourceDeploymentSettings settings)

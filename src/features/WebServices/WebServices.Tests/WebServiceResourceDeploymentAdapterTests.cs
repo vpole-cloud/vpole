@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Options;
 using k8s.Models;
 using Pole.Features.ContainerRegistries.Contracts;
 using Pole.Features.Core.Kubernetes;
@@ -84,7 +85,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             },
             (_, _) => throw new InvalidOperationException("Unresolved references must not be hashed."),
             LookupTarget,
-            NoTelemetry);
+            NoTelemetry,
+            Options.Create(new NetworkPolicyWaitOptions()));
         var result = Assert.IsType<ResourceDeploymentAdapterResult.Failed>(
             await subject.ApplyAsync(CreateContext(includeIngress: true)));
         Assert.Equal(pending ? "SecretProjectionPending" : "SecretConfigurationUnavailable", result.FailureCode);
@@ -140,7 +142,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
                     NetworkPolicyReason.OperatorAttestedSupported,
                     DateTime.UnixEpoch,
                     NetworkPolicyEvidenceSource.OperatorAttestation,
-                    false))));
+                    OverrideEnabled: false,
+                    EnforcedFromPodStart: false))));
 
     [Fact]
     public async Task Apply_retries_later_without_a_native_write_when_the_values_cannot_be_hashed()
@@ -260,7 +263,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
                 ])),
             hash,
             LookupTarget,
-            NoTelemetry);
+            NoTelemetry,
+            Options.Create(new NetworkPolicyWaitOptions()));
     }
 
     [Theory]
@@ -283,7 +287,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences,
             FixedHash,
             LookupTarget,
-            NoTelemetry);
+            NoTelemetry,
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         var result = await subject.ApplyAsync(CreateContext(includeIngress: true));
 
@@ -386,7 +391,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences,
             FixedHash,
             lookupTarget,
-            loadTelemetryDestinations);
+            loadTelemetryDestinations,
+            Options.Create(new NetworkPolicyWaitOptions()));
     }
 
     [Theory]
@@ -409,7 +415,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences,
             FixedHash,
             LookupTarget,
-            NoTelemetry);
+            NoTelemetry,
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         var rules = await subject.ResolveEgressAsync(CreateContext(includeIngress: true));
 
@@ -463,7 +470,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences,
             FixedHash,
             LookupTarget,
-            NoTelemetry);
+            NoTelemetry,
+            Options.Create(new NetworkPolicyWaitOptions()));
         var context = CreateContext(includeIngress: true);
 
         var result = await subject.ApplyAsync(context);
@@ -538,7 +546,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences,
             FixedHash,
             LookupTarget,
-            NoTelemetry);
+            NoTelemetry,
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         var result = await subject.ApplyAsync(CreateContext(includeIngress: false));
 
@@ -582,7 +591,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences,
             FixedHash,
             LookupTarget,
-            NoTelemetry);
+            NoTelemetry,
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         var result = await subject.ApplyAsync(CreateContext(includeIngress: false));
 
@@ -617,7 +627,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences,
             FixedHash,
             LookupTarget,
-            NoTelemetry);
+            NoTelemetry,
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         var result = await subject.ApplyAsync(CreateContext(includeIngress: false));
 
@@ -645,7 +656,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences,
             FixedHash,
             LookupTarget,
-            NoTelemetry);
+            NoTelemetry,
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         var result = await subject.ApplyAsync(CreateContext(includeIngress: true));
 
@@ -672,7 +684,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences,
             FixedHash,
             LookupTarget,
-            NoTelemetry);
+            NoTelemetry,
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         var applyTask = subject.ApplyAsync(CreateContext(includeIngress: true));
         await read.Reached.WaitAsync(TimeSpan.FromSeconds(5));
@@ -709,7 +722,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences,
             FixedHash,
             LookupTarget,
-            NoTelemetry);
+            NoTelemetry,
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         var applyTask = subject.ApplyAsync(CreateContext(includeIngress: true));
         await write.Reached.WaitAsync(TimeSpan.FromSeconds(5));
@@ -746,7 +760,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences,
             FixedHash,
             LookupTarget,
-            NoTelemetry);
+            NoTelemetry,
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         var applyTask = subject.ApplyAsync(CreateContext(includeIngress: true));
         await write.Reached.WaitAsync(TimeSpan.FromSeconds(5));
@@ -796,7 +811,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences,
             FixedHash,
             LookupTarget,
-            NoTelemetry);
+            NoTelemetry,
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         var applyTask = subject.ApplyAsync(CreateContext(includeIngress: true));
         await write.Reached.WaitAsync(TimeSpan.FromSeconds(5));
@@ -841,7 +857,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences,
             FixedHash,
             LookupTarget,
-            NoTelemetry);
+            NoTelemetry,
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         var result = await subject.ApplyAsync(CreateContext(includeIngress: true));
 
@@ -888,7 +905,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences,
             FixedHash,
             LookupTarget,
-            NoTelemetry);
+            NoTelemetry,
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         var result = await subject.ApplyAsync(CreateContext(includeIngress: false));
 
@@ -918,7 +936,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences,
             FixedHash,
             LookupTarget,
-            NoTelemetry);
+            NoTelemetry,
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         var context = CreateContext(includeIngress: true);
         Assert.IsType<ResourceDeploymentAdapterResult.Succeeded>(await subject.ApplyAsync(context));
@@ -958,7 +977,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences,
             FixedHash,
             LookupTarget,
-            NoTelemetry);
+            NoTelemetry,
+            Options.Create(new NetworkPolicyWaitOptions()));
         var context = CreateContext(includeIngress: true);
         Assert.IsType<ResourceDeploymentAdapterResult.Succeeded>(await subject.ApplyAsync(context));
         api.Modify<V1Service>(
@@ -1004,7 +1024,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences,
             FixedHash,
             LookupTarget,
-            NoTelemetry);
+            NoTelemetry,
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         var result = await subject.DeleteAsync(CreateContext(includeIngress: true));
 
@@ -1043,7 +1064,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences,
             FixedHash,
             LookupTarget,
-            NoTelemetry);
+            NoTelemetry,
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         var result = await subject.DeleteAsync(CreateContext(includeIngress: false));
 
@@ -1130,7 +1152,47 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         Assert.Null(api.Get<V1ConfigMap>(KubernetesNamespace, $"web-{name}-config"));
     }
 
-    private static WebServiceResourceDeploymentAdapter NamedAdapter(string name, k8s.IKubernetes kubernetes)
+    [Theory]
+    [InlineData(NetworkPolicyReadiness.EnforcementAttested, false, true)]
+    [InlineData(NetworkPolicyReadiness.EnforcementAttested, true, false)]
+    // The policy may never take effect there, so the pods would wait forever.
+    [InlineData(NetworkPolicyReadiness.IsolationNotEnforced, false, false)]
+    public async Task Pods_wait_for_their_policy_unless_the_cluster_needs_no_wait(
+        NetworkPolicyReadiness readiness,
+        bool enforcedFromPodStart,
+        bool waits)
+    {
+        var api = CreateApi();
+        using var kubernetes = api.CreateClient();
+        var adapter = NamedAdapter(
+            "orders",
+            kubernetes,
+            async (id, ct) =>
+            {
+                var target = Assert.IsType<DeploymentTargetLookupDto>((await LookupTarget(id, ct)).Value);
+                return target with
+                {
+                    NetworkPolicy = target.NetworkPolicy with
+                    {
+                        Readiness = readiness,
+                        EnforcedFromPodStart = enforcedFromPodStart,
+                    },
+                };
+            });
+
+        Assert.IsType<ResourceDeploymentAdapterResult.Succeeded>(
+            await adapter.ApplyAsync(CreateContext(includeIngress: true)));
+
+        var pod = Assert.Single(api.List<V1Deployment>(KubernetesNamespace)).Spec.Template.Spec;
+        Assert.Equal(
+            waits ? ["registry.example.test/busybox"] : [],
+            (pod.InitContainers ?? []).Select(container => container.Image));
+    }
+
+    private static WebServiceResourceDeploymentAdapter NamedAdapter(
+        string name,
+        k8s.IKubernetes kubernetes,
+        LookupDeploymentTarget? lookupTarget = null)
     {
         var reader = new RecordingReader(CreateWebService() with { Name = name });
         return new WebServiceResourceDeploymentAdapter(
@@ -1143,8 +1205,9 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptyConnectionReferences,
             EmptySecretReferences,
             FixedHash,
-            LookupTarget,
-            NoTelemetry);
+            lookupTarget ?? LookupTarget,
+            NoTelemetry,
+            Options.Create(new NetworkPolicyWaitOptions { Image = "registry.example.test/busybox" }));
     }
 
     private static ResourceDeploymentReconciliationContext CreateContext(bool includeIngress)

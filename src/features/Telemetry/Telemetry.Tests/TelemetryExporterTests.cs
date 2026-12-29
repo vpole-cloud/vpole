@@ -372,6 +372,7 @@ public sealed class TelemetryExporterTests
         Assert.False(pod.AutomountServiceAccountToken);
         Assert.Null(pod.ServiceAccountName);
         Assert.True(pod.SecurityContext.RunAsNonRoot);
+        Assert.Equal(TelemetryExporterManifest.NetworkContainer, pod.InitContainers[^1].Name);
         Assert.All(
             pod.InitContainers.Concat(pod.Containers),
             container =>

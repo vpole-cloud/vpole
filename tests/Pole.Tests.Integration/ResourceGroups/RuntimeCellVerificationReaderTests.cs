@@ -5,8 +5,10 @@ using System.Collections.Immutable;
 using k8s;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Events.Abstractions;
@@ -253,7 +255,8 @@ public sealed class RuntimeCellVerificationReaderTests(
                 new KubernetesRuntimeCellNamespaceManager(new FixedKubernetesClientProvider(client)).EnsureCreatedAsync)
             .InvokeAsync(cell.TenantId, cell.Id, cell.DeploymentTargetId, cell.KubernetesNamespace),
         [],
-        new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
+        new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+        Options.Create(new NetworkPolicyWaitOptions()));
 
     private static Task<LookupDeploymentTargetOutcome> Target(string id)
     {
@@ -270,7 +273,8 @@ public sealed class RuntimeCellVerificationReaderTests(
                         NetworkPolicyReason.EnforcementNotEstablished,
                         DateTime.UnixEpoch,
                         NetworkPolicyEvidenceSource.OperatorAttestation,
-                        false),
+                        OverrideEnabled: false,
+                        EnforcedFromPodStart: false),
                     WorkloadConfiguration = target.WorkloadConfiguration with
                     {
                         NetworkSources = new DeploymentTargetNetworkSourcesDto(

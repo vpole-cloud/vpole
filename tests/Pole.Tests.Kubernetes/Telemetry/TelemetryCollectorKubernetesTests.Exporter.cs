@@ -226,9 +226,7 @@ public sealed partial class TelemetryCollectorKubernetesTests
         // The last pod is lost, so the revision without one more destination cannot finish. The other pod gets it anyway.
         await LosePodAsync(export, TelemetryExporterManifest.Replicas - 1, ct);
         routes = [.. routes.Where(route => Token(route) != RedirectedToken)];
-        Assert.Equal(
-            new TelemetryExporterPassResult(true, false),
-            await reconciler.RunAsync(new TelemetryExporterPass(true), ct));
+        await StartRevisionAsync(reconciler, ct);
         await WaitForPodAsync(export, TelemetryExporterManifest.Replicas - 1, pod => pod.Status.Phase == "Pending", ct);
         var survivor = await WaitForPodAsync(export, 0, IsReady, ct);
         Assert.False((await reconciler.RunAsync(new TelemetryExporterPass(false), ct)).Settled);
@@ -254,7 +252,7 @@ public sealed partial class TelemetryCollectorKubernetesTests
                     ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty),
             },
         };
-        await reconciler.RunAsync(new TelemetryExporterPass(true), ct);
+        await RunFullTurnAsync(reconciler, ct);
         await WaitForNoPodsAsync(export, ct);
         Assert.False(await AnySecretContainsAsync(export, KeptToken, ct));
 
@@ -601,12 +599,41 @@ public sealed partial class TelemetryCollectorKubernetesTests
         return pod;
     }
 
+    /// <summary>
+    ///     A full turn. Kubernetes can write the status of the StatefulSet while the turn replaces it, which refuses the
+    ///     replacement. vPole repeats such a turn later.
+    /// </summary>
+    private static async Task<(TelemetryExporterPassResult Result, int Conflicts)> RunFullTurnAsync(
+        TelemetryExporterReconciler reconciler,
+        CancellationToken ct)
+    {
+        for (var conflicts = 0;; conflicts++)
+            try
+            {
+                var result = await reconciler.RunAsync(new TelemetryExporterPass(true), ct);
+                Record(Fact.ConflictsOfFullTurn, conflicts);
+                return (result, conflicts);
+            }
+            catch (HttpOperationException exception) when (conflicts < 3 && exception.Response?.StatusCode ==
+                                                           HttpStatusCode.Conflict)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2), ct);
+            }
+    }
+
+    private static async Task StartRevisionAsync(TelemetryExporterReconciler reconciler, CancellationToken ct)
+    {
+        var (result, conflicts) = await RunFullTurnAsync(reconciler, ct);
+        Assert.False(result.Settled);
+        // A repeated turn can find the revision that an earlier one has started. Then it reports no new one.
+        if (conflicts == 0)
+            Assert.True(result.RolledOut);
+    }
+
     /// <summary>One turn that may start a revision, then turns that only observe it, as the schedule gives them.</summary>
     private async Task RollOutAsync(TelemetryExporterReconciler reconciler, CancellationToken ct)
     {
-        Assert.Equal(
-            new TelemetryExporterPassResult(true, false),
-            await reconciler.RunAsync(new TelemetryExporterPass(true), ct));
+        await StartRevisionAsync(reconciler, ct);
         var started = Stopwatch.GetTimestamp();
         while (Stopwatch.GetElapsedTime(started) < Patience)
         {

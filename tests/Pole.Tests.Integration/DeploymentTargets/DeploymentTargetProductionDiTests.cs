@@ -5,9 +5,11 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.Audit.Application;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Application;
 using Pole.Features.DeploymentTargets.Application.Admission;
 using Pole.Features.DeploymentTargets.Application.Bootstrap;
@@ -204,7 +206,8 @@ public sealed class DeploymentTargetProductionDiTests(
                 (request, ct) =>
                     Task.FromResult<EnsureRuntimeCellIngressBaselineOutcome>(new RuntimeCellIngressBaselineReady()),
                 [],
-                new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>()).ApplyAsync(
+                new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+                Options.Create(new NetworkPolicyWaitOptions())).ApplyAsync(
                 new FunctionRevisionInKubernetes(
                     null!,
                     null!,

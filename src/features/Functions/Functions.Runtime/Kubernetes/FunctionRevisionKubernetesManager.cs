@@ -7,6 +7,7 @@ using k8s;
 using k8s.Autorest;
 using k8s.Models;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Functions.Application.Common;
@@ -20,6 +21,15 @@ namespace Pole.Features.Functions.Runtime.Kubernetes;
 public interface IFunctionRevisionKubernetesManager
 {
     Task<FunctionRevisionKubernetesMutationOutcome> ApplyAsync(
+        FunctionRevisionInKubernetes revision,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     Adds or removes the wait for the network policy in the Deployment of a revision, after the setting of the
+    ///     cluster has changed. It changes nothing else, because the configuration of a revision never changes: a full
+    ///     apply would also renew its Secrets, its trusted keys and the address of the telemetry collector.
+    /// </summary>
+    Task<FunctionRevisionKubernetesMutationOutcome> UpdateNetworkPolicyWaitAsync(
         FunctionRevisionInKubernetes revision,
         CancellationToken cancellationToken = default);
 
@@ -42,6 +52,11 @@ public interface IFunctionRevisionKubernetesManager
         CancellationToken cancellationToken = default);
 
     Task<FunctionReplicaStateOutcome> ReadReplicaStateAsync(
+        FunctionRevisionInKubernetes revision,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Only for the message of a failed start, so false also when there is no answer.</summary>
+    Task<bool> IsWaitingForNetworkPolicyAsync(
         FunctionRevisionInKubernetes revision,
         CancellationToken cancellationToken = default);
 }
@@ -68,7 +83,8 @@ public sealed class FunctionRevisionKubernetesManager(
     LookupDeploymentTarget lookupDeploymentTarget,
     EnsureRuntimeCellIngressBaseline ensureRuntimeCellIngressBaseline,
     IEnumerable<IFunctionAgentTrustBundleProvider> trustBundleProviders,
-    IServiceScopeFactory scopes
+    IServiceScopeFactory scopes,
+    IOptions<NetworkPolicyWaitOptions> networkPolicyWait
 ) : IFunctionRevisionKubernetesManager
 {
     private readonly FunctionAgentTrustBundle? trustBundle = trustBundleProviders.SingleOrDefault()?.GetTrustBundle();
@@ -95,10 +111,12 @@ public sealed class FunctionRevisionKubernetesManager(
 
         try
         {
+            var admitted = (WorkloadAdmitted)target.Value;
             var deployment = revision.ToDeployment(
                 trustBundle,
                 ((FunctionSecretProjections)projections.Value).Environment,
-                ((WorkloadAdmitted)target.Value).TelemetryReceiverHost);
+                admitted.TelemetryReceiverHost,
+                admitted.NetworkPolicyWaitImage);
             var service = revision.ToService();
             await CreateOrReplaceAsync(
                 () => kubernetes.AppsV1.CreateNamespacedDeploymentAsync(
@@ -147,6 +165,66 @@ public sealed class FunctionRevisionKubernetesManager(
         catch (Exception exception)
         {
             return FunctionRevisionKubernetesFailures.Classify("Unable to apply the Function revision", exception);
+        }
+    }
+
+    public async Task<FunctionRevisionKubernetesMutationOutcome> UpdateNetworkPolicyWaitAsync(
+        FunctionRevisionInKubernetes revision,
+        CancellationToken cancellationToken = default)
+    {
+        var target = await TargetAdmissionAsync(revision.Placement.DeploymentTargetId, cancellationToken);
+        if (target is FunctionRevisionKubernetesOperationError targetFailure)
+            return targetFailure;
+        var clientResult = await ResolveKubernetesAsync(revision.Placement.DeploymentTargetId, cancellationToken);
+        if (clientResult is FunctionRevisionKubernetesOperationError clientFailure)
+            return clientFailure;
+        var kubernetes = (IKubernetes)clientResult.Value;
+
+        try
+        {
+            var wanted = NetworkPolicyWait.ForWorkload(((WorkloadAdmitted)target.Value).NetworkPolicyWaitImage);
+            for (var attempt = 0; attempt < 5; attempt++)
+            {
+                var deployment = await kubernetes.AppsV1.ReadNamespacedDeploymentAsync(
+                    revision.DeploymentName,
+                    revision.Namespace,
+                    cancellationToken: cancellationToken);
+                if (IsSameWait(deployment.Spec.Template.Spec.InitContainers, wanted))
+                    return new FunctionRevisionKubernetesMutationCompleted();
+
+                deployment.Spec.Template.Spec.InitContainers = wanted!;
+                try
+                {
+                    await kubernetes.AppsV1.ReplaceNamespacedDeploymentAsync(
+                        deployment,
+                        deployment.Metadata.Name,
+                        revision.Namespace,
+                        cancellationToken: cancellationToken);
+                    return new FunctionRevisionKubernetesMutationCompleted();
+                }
+                catch (HttpOperationException exception) when
+                    (exception.Response?.StatusCode == HttpStatusCode.Conflict)
+                {
+                    // The scaler or a controller changed the Deployment. Read it again, so that its change stays.
+                }
+            }
+
+            return Unavailable("The Function revision changed repeatedly while updating its network policy wait.");
+        }
+        catch (HttpOperationException exception) when (exception.Response?.StatusCode == HttpStatusCode.NotFound)
+        {
+            // The first apply of the revision creates the Deployment with the current setting.
+            return new FunctionRevisionKubernetesMutationCompleted();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            return FunctionRevisionKubernetesFailures.Classify(
+                "Unable to update the network policy wait of the Function revision",
+                exception);
         }
     }
 
@@ -355,6 +433,29 @@ public sealed class FunctionRevisionKubernetesManager(
         }
     }
 
+    public async Task<bool> IsWaitingForNetworkPolicyAsync(
+        FunctionRevisionInKubernetes revision,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var clientResult = await ResolveKubernetesAsync(revision.Placement.DeploymentTargetId, cancellationToken);
+            if (clientResult is not IKubernetes kubernetes)
+                return false;
+            var pods = await kubernetes.CoreV1.ListNamespacedPodAsync(
+                revision.Namespace,
+                labelSelector: revision.PodSelector,
+                limit: KubernetesWorkloadObservation.MaximumPods,
+                cancellationToken: cancellationToken);
+            return pods.Items?.Any(NetworkPolicyWait.Holds) == true;
+        }
+        catch (Exception)
+        {
+            // The answer only adds a sentence to the message of a failure, so it must never replace that failure.
+            return false;
+        }
+    }
+
     private async Task<FunctionSecretProjectionOutcome> ResolveSecretsAsync(
         FunctionRevisionInKubernetes subject,
         CancellationToken ct)
@@ -415,7 +516,9 @@ public sealed class FunctionRevisionKubernetesManager(
             return new FunctionRevisionKubernetesOperationError(
                 new FunctionRevisionGatewaySourceUnavailable(
                     "The Function gateway source is not configured for this target."));
-        return new WorkloadAdmitted(target.WorkloadConfiguration.NetworkDestinations.TelemetryReceiverHost());
+        return new WorkloadAdmitted(
+            target.WorkloadConfiguration.NetworkDestinations.TelemetryReceiverHost(),
+            target.NetworkPolicy.PodsWaitForPolicy ? networkPolicyWait.Value.Image : null);
     }
 
     private async Task<WorkloadAdmission> BaselineAdmissionAsync(
@@ -484,6 +587,13 @@ public sealed class FunctionRevisionKubernetesManager(
         }
     }
 
+    // Kubernetes fills in further fields of the stored container, so only what decides the behavior is compared.
+    private static bool IsSameWait(IList<V1Container>? current, IList<V1Container>? wanted) =>
+        (current ?? []).Select(Behavior).SequenceEqual((wanted ?? []).Select(Behavior));
+
+    private static (string Name, string Image, string Command) Behavior(V1Container container) => (container.Name,
+        container.Image, string.Join('\0', container.Command ?? []));
+
     private static void PreserveServiceOwnedFields(V1Service desired, V1Service existing)
     {
         desired.Metadata.ResourceVersion = existing.Metadata.ResourceVersion;
@@ -515,7 +625,8 @@ public sealed class FunctionRevisionKubernetesManager(
     }
 
     private sealed record WorkloadAdmitted(
-        string? TelemetryReceiverHost = null
+        string? TelemetryReceiverHost = null,
+        string? NetworkPolicyWaitImage = null
     );
 
     private union WorkloadAdmission(WorkloadAdmitted, FunctionRevisionKubernetesOperationError);

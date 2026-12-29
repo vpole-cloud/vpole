@@ -13,6 +13,7 @@ internal static class DeploymentTargetTestData
     public static DeploymentTarget AttestForTests(this DeploymentTarget target) => target.AttestNetworkPolicy(
         NetworkPolicyEnforcement.Supported,
         false,
+        null,
         target.UpdatedAtUtc);
 
     public static DeploymentTargetWorkloadConfiguration CreateWorkloadConfiguration(
