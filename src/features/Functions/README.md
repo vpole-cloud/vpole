@@ -165,6 +165,13 @@ Every permission applies in the app's resource group, following the
   reconciliation stay tenant-scoped. All-groups pages use `IX_FunctionApps_Tenant_CreatedAt`; selected
   groups and their counts use `IX_FunctionApps_Tenant_ResourceGroup`.
 
+`FunctionAppName` and `FunctionRoute` in `Functions.Application/Common` are the rules for a new app, for the API and for
+manifests: a technical name of at most 30 characters, and a route of 3 to 63 characters that is not reserved.
+
+The reads of an app return its version as `revision`, and `GET /{id}` also as an `ETag` with the app's ID. The version is
+the number of the newest accepted revision. Every change by a user or Git moves it. A revision that becomes active or
+fails, scaling and Git plans do not.
+
 The reads of an app return `handlerCounts`: how many HTTP and timer handlers its active revision has, or its newest
 one when none is active. `revisionNumber` and `isActive` say which revision that is. It is null for an app without a revision.
 

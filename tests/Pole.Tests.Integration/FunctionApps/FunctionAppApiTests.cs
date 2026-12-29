@@ -4,9 +4,11 @@
 using System.Collections.Immutable;
 using System.Net;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Endpoints;
+using Pole.Features.Functions.Application.Lifecycle;
 using Pole.Features.Functions.Domain;
 using Pole.Tests.Integration.Http;
 using Pole.Tests.Integration.Infrastructure;
@@ -49,6 +51,69 @@ public sealed class FunctionAppApiTests(
         Assert.Equal(created.RevisionId, details.FunctionApp.PendingRevisionId);
         Assert.IsType<HttpFunctionTriggerSpec>(details.PendingRevision!.Spec.Handlers[0].Trigger);
         Assert.IsType<TimerFunctionTriggerSpec>(details.PendingRevision.Spec.Handlers[1].Trigger);
+    }
+
+    [Fact]
+    public async Task Version_counts_accepted_changes_and_not_the_progress_of_a_revision()
+    {
+        var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
+        using var createResponse = await Client.PostAsJsonAsync(
+            "/api/v1/function-apps/",
+            new CreateFunctionAppRequestBody(
+                "versioned",
+                $"versioned-{Data.TenantId}",
+                group.Id,
+                RevisionRequest(),
+                []));
+        var created = (await createResponse.Content.ReadFromJsonAsync<CreateFunctionAppResponse>())!;
+        var app = $"/api/v1/function-apps/{created.FunctionAppId}";
+        await AssertVersionAsync(1);
+
+        await PromoteAsync(created.RevisionId);
+        await AssertVersionAsync(1);
+
+        using var updateResponse = await Client.PutAsJsonAsync(
+            app,
+            new UpdateFunctionAppRequestBody(
+                RevisionRequest() with { Image = new FunctionImageRequest("registry.example", "team/functions", "v2") },
+                []));
+        Assert.Equal(HttpStatusCode.Accepted, updateResponse.StatusCode);
+        var updated = (await updateResponse.Content.ReadFromJsonAsync<UpdateFunctionAppResponse>())!;
+        await AssertVersionAsync(2);
+
+        await FailAsync(updated.RevisionId);
+        await AssertVersionAsync(2);
+
+        async Task AssertVersionAsync(int revision)
+        {
+            using var response = await Client.GetAsync(app);
+            Assert.Equal($"\"{created.FunctionAppId}.{revision}\"", response.Headers.ETag!.ToString());
+            var details = (await response.Content.ReadFromJsonAsync<FunctionAppDetailsDto>())!;
+            Assert.Equal(revision, details.FunctionApp.Revision);
+        }
+
+        async Task PromoteAsync(string revisionId)
+        {
+            using var scope = ApiServices.CreateScope();
+            (await scope.ServiceProvider.GetRequiredService<MarkFunctionRevisionReady>()(
+                Data.TenantId,
+                created.FunctionAppId,
+                revisionId)).RequireLifecycleSuccess();
+            (await scope.ServiceProvider.GetRequiredService<PromoteFunctionRevision>()(
+                Data.TenantId,
+                created.FunctionAppId,
+                revisionId)).RequireLifecycleSuccess();
+        }
+
+        async Task FailAsync(string revisionId)
+        {
+            using var scope = ApiServices.CreateScope();
+            (await scope.ServiceProvider.GetRequiredService<FailFunctionRevision>()(
+                Data.TenantId,
+                created.FunctionAppId,
+                revisionId,
+                new FunctionRevisionFailure("image-pull", "Image unavailable"))).RequireLifecycleSuccess();
+        }
     }
 
     [Fact]

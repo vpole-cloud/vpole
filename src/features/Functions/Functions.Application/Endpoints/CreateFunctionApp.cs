@@ -336,17 +336,22 @@ public sealed class CreateFunctionAppRequestValidator : AbstractValidator<Create
 
 public sealed class CreateFunctionAppRequestBodyValidator : AbstractValidator<CreateFunctionAppRequestBody>
 {
-    private static readonly HashSet<string> ReservedRoutes = new(StringComparer.OrdinalIgnoreCase)
-        { "api", "functions", "health", "internal", "_pole" };
-
     public CreateFunctionAppRequestBodyValidator()
     {
-        RuleFor(body => body.Name).NotEmpty().MaximumLength(63).Matches("^[a-z][a-z0-9-]{2,62}$");
+        RuleFor(body => body.Name)
+            .Must(FunctionAppName.IsValid)
+            .WithMessage(
+                "Name must start with a lowercase letter, end with a letter or digit, and contain only lowercase " +
+                $"letters, digits and hyphens (maximum {FunctionAppName.MaximumLength} characters).");
         RuleFor(body => body.FunctionRoute)
-            .NotEmpty()
-            .Matches("^[a-z][a-z0-9-]{2,62}$")
-            .Must(route => !ReservedRoutes.Contains(route))
-            .WithMessage("Function route is reserved.");
+            .Cascade(CascadeMode.Stop)
+            .Must(route => !FunctionRoute.IsReserved(route))
+            .WithMessage("Function route is reserved.")
+            .Must(FunctionRoute.IsValid)
+            .WithMessage(
+                "Function route must start with a lowercase letter, end with a letter or digit, and contain only " +
+                $"lowercase letters, digits and hyphens ({FunctionRoute.MinimumLength} to " +
+                $"{FunctionRoute.MaximumLength} characters).");
         RuleFor(body => body.ResourceGroupId).NotEmpty().MongoObjectId("Resource group ID");
         RuleFor(body => body.Spec).NotNull().SetValidator(new FunctionRevisionSpecInputValidator());
         RuleFor(body => body.Tags).NotNull();

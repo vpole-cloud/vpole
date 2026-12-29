@@ -32,11 +32,13 @@ public static class GetFunctionAppById
                     var result = await mediator.Send(request, cancellationToken);
                     return result.ToHttpResult(outcome => outcome switch
                     {
-                        FunctionAppDetailsDto details => Results.Ok(details),
+                        FunctionAppDetailsDto details => Results.Ok(details)
+                            .WithETag(new ResourceVersion(details.FunctionApp.Id, details.FunctionApp.Revision)),
                         FunctionAppNotFound notFound => MapNotFound(notFound),
                     });
                 })
             .WithName("GetFunctionAppById")
+            .WithDescription("Gets a Function App by its ID. The ETag is its version.")
             .Produces<FunctionAppDetailsDto>();
         return app;
     }

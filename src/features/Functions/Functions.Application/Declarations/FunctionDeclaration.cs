@@ -87,10 +87,7 @@ internal static class FunctionDeclarationJson
     {
         var value = Read(spec);
         DeclarationJson.Require(DeclarationNames.Valid(value.ResourceGroup), DeclarationFieldPaths.ResourceGroup);
-        DeclarationJson.Require(
-            DeclarationNames.Valid(value.FunctionRoute) && value.FunctionRoute.Length >= 3 &&
-            value.FunctionRoute is not ("api" or "functions" or "health" or "internal" or "_pole"),
-            "spec.functionRoute");
+        DeclarationJson.Require(FunctionRoute.IsValid(value.FunctionRoute), "spec.functionRoute");
         DeclarationJson.Require(
             value.Placement is not null && DeclarationNames.Valid(value.Placement.ComputeProfile),
             DeclarationFieldPaths.PlacementComputeProfile);

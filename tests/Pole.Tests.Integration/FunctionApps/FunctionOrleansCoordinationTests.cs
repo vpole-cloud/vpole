@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Net;
-using System.Net.Sockets;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -13,6 +12,7 @@ using Orleans.Configuration;
 using Pole.Features.Functions.Runtime.Coordination;
 using Pole.Features.Functions.Runtime.Gateway;
 using Pole.Server.Extensions;
+using Pole.Testing.Kubernetes;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 using TestResourceScope = Pole.Testing.TestResourceScope;
@@ -22,8 +22,12 @@ namespace Pole.Tests.Integration.FunctionApps;
 [Collection(IntegrationTestCollection.Global2)]
 public sealed class FunctionOrleansCoordinationTests(
     MongoReplicaSetFixture fixture
-) : MongoIntegrationTestBase(fixture)
+) : MongoIntegrationTestBase(fixture), IDisposable
 {
+    private readonly ReservedSiloPorts ports = new();
+
+    public void Dispose() => ports.Dispose();
+
     [Fact]
     public async Task Expired_scale_down_barrier_requires_activation_fence_until_applied()
     {
@@ -422,7 +426,6 @@ public sealed class FunctionOrleansCoordinationTests(
         FunctionCoordinationOptions? coordinationOptions = null,
         TimeProvider? trafficTimeProvider = null)
     {
-        var siloPort = GetFreePort();
         var builder = Host.CreateApplicationBuilder();
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
         builder.Configuration.AddInMemoryCollection(
@@ -434,7 +437,7 @@ public sealed class FunctionOrleansCoordinationTests(
                 [$"{FunctionOrleansOptions.SectionName}:CollectionPrefix"] = collectionPrefix,
                 [$"{FunctionOrleansOptions.SectionName}:UseKubernetesHosting"] = "false",
                 [$"{FunctionOrleansOptions.SectionName}:AdvertisedAddress"] = IPAddress.Loopback.ToString(),
-                [$"{FunctionOrleansOptions.SectionName}:SiloPort"] = siloPort.ToString(),
+                [$"{FunctionOrleansOptions.SectionName}:SiloPort"] = ports.Next().ToString(),
                 [$"{FunctionOrleansOptions.SectionName}:GatewayPort"] = "0",
                 [$"{FunctionOrleansOptions.SectionName}:ResponseTimeoutSeconds"] = "10",
             });
@@ -457,16 +460,8 @@ public sealed class FunctionOrleansCoordinationTests(
             });
         builder.Services.Configure<SiloOptions>(options => options.SiloName = siloName);
         builder.AddFunctionOrleansHosting();
+        ports.UseIn(builder.Services);
         return builder.Build();
-    }
-
-    private static int GetFreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
     }
 
     private sealed class ManualTrafficTimeProvider : TimeProvider
