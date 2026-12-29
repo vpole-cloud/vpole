@@ -17,6 +17,8 @@ open Pole.Features.Postgres.Application.Common
 open Pole.Features.Secrets.Contracts
 open Pole.Features.Secrets.Primitives
 open Pole.Features.GitOps.Contracts
+open Pole.Features.Postgres.Application.Commands
+open Pole.Features.Postgres.Application.Creation
 open Pole.Features.Postgres.Application.Declarations
 open Pole.Features.Postgres.Application.ManagedDatabases
 open Pole.Features.Postgres.Contracts
@@ -67,6 +69,33 @@ module PostgresPersistenceRegistration =
         )
         |> ignore
 
+        services.AddScoped<MongoLoadPostgresClusterByName>() |> ignore
+
+        services.AddScoped<LoadPostgresClusterByName>(
+            Func<IServiceProvider, LoadPostgresClusterByName>(fun serviceProvider ->
+                LoadPostgresClusterByName(fun tenantId name ct ->
+                    serviceProvider.GetRequiredService<MongoLoadPostgresClusterByName>().InvokeAsync(tenantId, name, ct)))
+        )
+        |> ignore
+
+        services.AddScoped<MongoReloadPostgresCluster>() |> ignore
+
+        services.AddScoped<ReloadPostgresCluster>(
+            Func<IServiceProvider, ReloadPostgresCluster>(fun serviceProvider ->
+                ReloadPostgresCluster(fun read session ct ->
+                    serviceProvider.GetRequiredService<MongoReloadPostgresCluster>().InvokeAsync(read, session, ct)))
+        )
+        |> ignore
+
+        services.AddScoped<MongoAdoptPostgresCluster>() |> ignore
+
+        services.AddScoped<AdoptPostgresCluster>(
+            Func<IServiceProvider, AdoptPostgresCluster>(fun serviceProvider ->
+                AdoptPostgresCluster(fun cluster bootstrap session ct ->
+                    serviceProvider.GetRequiredService<MongoAdoptPostgresCluster>().InvokeAsync(cluster, bootstrap, session, ct)))
+        )
+        |> ignore
+
         services.AddScoped<MongoLoadPostgresClusterPage>() |> ignore
 
         services.AddScoped<LoadPostgresClusterPage>(
@@ -88,6 +117,10 @@ module PostgresPersistenceRegistration =
                         .InvokeAsync(session, cluster, cancellationToken)))
         )
         |> ignore
+
+        services.AddScoped<PostgresClusterPlacer>() |> ignore
+        services.AddScoped<PostgresProvisioning>() |> ignore
+        services.AddScoped<PostgresCommandTransaction>() |> ignore
 
         services.AddScoped<MongoPersistUpdatedPostgresCluster>() |> ignore
 

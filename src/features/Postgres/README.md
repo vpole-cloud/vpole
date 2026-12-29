@@ -40,6 +40,40 @@ selected resource groups use such a scope; a `TenantId`/`ResourceGroupId`/`Name`
 would reduce that count to the selected groups' keys. `PostgresReadScopeContractTests` applies the shared
 API contract.
 
+## Commands
+
+`Postgres.Application/Commands` holds the mutations that GitOps and users share. Each command names a cluster by tenant
+and name, checks it, and writes the cluster, its placement, quota usage, audit record and events in one transaction.
+
+| Command             | What it does                                                                                        |
+| ------------------- | --------------------------------------------------------------------------------------------------- |
+| `PreparePostgres`   | Creates a prepared cluster and its placement. Nothing runs, but other resources may refer to it.    |
+| `ConfigurePostgres` | Changes the instances, storage, replication mode or compute profile, and starts a prepared cluster. |
+| `DeletePostgres`    | Accepts the deletion of a cluster and its data.                                                     |
+
+GitOps is the only sender today; the REST endpoints still have writes of their own until
+[#346](https://github.com/vpole-cloud/vpole/issues/346) ends. The rules that are easy to break:
+
+- **Names and accepted IDs.** A user's IDs come only from the authorization of the names in the command. Git has no role
+  in a group, so its commands carry the IDs that its plan accepted, and a reused name cannot replace them. An automation
+  actor without accepted IDs is refused.
+- **The bootstrap Secret** needs only read access in `PreparePostgres`. The password can be used only after a
+  `SecretBinding` to this cluster exists, and creating that needs more.
+- **What refuses a stale change.** The platform moves the revision of a placement by itself, so a command reads the
+  placement again inside its transaction and does not refuse a user for that. A moved `PlanningFence` of the cluster does
+  refuse a user: a plan or a managed database started to rely on it. A Git run moves the fence itself before it sends its
+  command, so for Git only the revision counts.
+- **Equal values** of a user write nothing, but still ask whether Git owns the cluster. A Git run sends the command only
+  when its plan found a difference, which can also be in the placement, so it always writes.
+- **Records.** A user who starts a prepared cluster gets an audit record, also with the same values. Git starts every
+  cluster that it prepared, so its record of the creation is enough.
+- **Deletion.** `DeletePostgres` only accepts the deletion. `FinalizePostgresClusterDeletionConsumer` erases the cluster
+  later, when nothing of it runs any more. A user confirms the connections that the deletion removes; Git reviewed them
+  in its plan. A repeated deletion succeeds and changes nothing.
+
+`PostgresCommandBoundaryTests` and `ResourceCommandFSharpBoundaryTests` reject a declaration that changes a cluster
+without a command. They are separate from `ResourceCommandBoundaryTests`, which reads only C#.
+
 ## Backup and recovery
 
 The [Backups feature](../Backups/README.md) owns tenant policies, S3 destinations and operation history.
@@ -223,7 +257,7 @@ Connection-string reads require `pole/postgres.credentials.read` and password ro
 the owning PostgreSQL identity; callers never supply a native Kubernetes Secret name.
 
 Creation, updates, password changes and deletion requests append one `pole/postgresql` audit
-record in their mutation transaction; GitOps runs record as their source and run. Each disclosed
+record in their mutation transaction; GitOps runs are recorded with their source and run. Each disclosed
 connection string appends an `Administrators` record that commits before the response, which
 carries `Cache-Control: no-store`; if the record cannot be written, the credential is not returned.
 Passwords and connection strings never reach a record. See the [Audit README](../Audit/README.md).

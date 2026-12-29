@@ -76,17 +76,21 @@ module PostgresAudit =
 
     let user (user: CurrentUser) : AuditActor = AuditUserActor(user.UserId, user.Email)
 
-    let gitOps sourceId runId = AuditSourceTypes.GitOpsRun(sourceId, runId)
+    let private subject (cluster: PostgresCluster) =
+        AuditSubject(PostgresResourceDeployment.ResourceType.Value, cluster.Id, cluster.Name, cluster.ResourceGroupId)
 
     let record (cluster: PostgresCluster) actionId (actor: AuditActor) (changes: AuditChange list) =
         AppendTenantAuditRecordRequest(
             cluster.TenantId,
             actionId,
             actor,
-            ResizeArray
-                [ AuditSubject(PostgresResourceDeployment.ResourceType.Value, cluster.Id, cluster.Name, cluster.ResourceGroupId) ],
+            ResizeArray [ subject cluster ],
             ResizeArray changes
         )
+
+    /// The record of a command. Its transaction adds the actor.
+    let entry (cluster: PostgresCluster) actionId (changes: AuditChange list) =
+        ActorAuditEntry(actionId, ResizeArray [ subject cluster ], ResizeArray changes)
 
     let private number (value: int) = value.ToString(CultureInfo.InvariantCulture)
 

@@ -26,7 +26,6 @@ type PostgresClusterDeletionConflict =
 type BeginPostgresClusterDeletionRequest =
     { Current: PostgresCluster
       Replacement: PostgresCluster
-      Authority: GitLifecycleAuthority
       ReviewedConnections: System.Collections.Generic.IReadOnlyList<ResourceConnectionPlanningVersion> }
 
 type BeginPostgresClusterDeletion =
@@ -41,7 +40,7 @@ type MongoBeginPostgresClusterDeletion
         clusters: IMongoCollection<PostgresCluster>,
         fenceRegisteredResource: FenceRegisteredResource,
         cascadeConnections: CascadeConnectionsForResourceDeletion,
-        git: IGitOpsMutations,
+        git: IGitOwnership,
         ensureBindingsRemovable: EnsureConsumerSecretBindingRemoval,
         databaseGuard: PostgresManagedDatabaseGuard
     ) =
@@ -61,24 +60,11 @@ type MongoBeginPostgresClusterDeletion
                 databaseGuard.HasLiveDependenciesAsync(current.TenantId, current.Id, session, cancellationToken)
 
             let! authorized =
-                if not (isNull request.Authority) && isNull request.ReviewedConnections then
-                    Task.FromResult false
-                else
-                    git.AuthorizeAsync(
-                        AuthorizeGitResourceMutationRequest(
-                            current.TenantId,
-                            "PostgresCluster",
-                            current.Id,
-                            Lifecycle = request.Authority,
-                            LifecycleEffect =
-                                if isNull request.Authority then
-                                    Nullable()
-                                else
-                                    Nullable(GitLifecycleMutationEffect.Remove)
-                        ),
-                        session,
-                        cancellationToken
-                    )
+                git.AllowsRemovalAsync(
+                    GitOwnedResourceRequest(current.TenantId, PostgresClusterKind.Name, current.Id),
+                    session,
+                    cancellationToken
+                )
 
             if hasDependencies then
                 return PostgresError { ClusterId = current.Id; Reason = PostgresMutationConflictReason.ManagedDatabaseDependency }

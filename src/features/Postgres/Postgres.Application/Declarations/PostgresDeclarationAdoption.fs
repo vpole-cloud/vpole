@@ -7,7 +7,7 @@ open System.Threading
 open MongoDB.Driver
 open Pole.Features.GitOps.Contracts
 open Pole.Features.GitOps.Primitives
-open Pole.Features.Outbox.Contracts
+open Pole.Features.Postgres.Application.Clusters
 open Pole.Features.Postgres.Application.Common
 open Pole.Features.Postgres.Application.Mongo
 open Pole.Features.Postgres.Domain
@@ -22,7 +22,7 @@ type PostgresDeclarationAdoption
         reader: PostgresPlanningReader,
         planner: PostgresDeclarationPlanner,
         git: IGitOpsMutations,
-        outbox: StoreOutboxWrites,
+        adoptCluster: AdoptPostgresCluster,
         resolveTarget: ResolveOnlyDeploymentTarget,
         findComputeId: FindComputeProfileId,
         findStorageId: FindStorageProfileId,
@@ -310,27 +310,13 @@ type PostgresDeclarationAdoption
                                     credential.SecretId
                                 )
 
-                            let next = current.AdoptConfigured(bootstrap)
+                            let! adopted = adoptCluster.Invoke(current, bootstrap, session, ct)
 
-                            let! replaced =
-                                resources.ReplaceOneAsync(
-                                    session,
-                                    PostgresFilters.atRevision current,
-                                    next,
-                                    cancellationToken = ct
-                                )
-
-                            if replaced.ModifiedCount <> 1L then
-                                return AdoptLifecycleResourceOutcome(DeclarationPreconditionsChanged())
-                            else
-                                do!
-                                    outbox.Invoke(
-                                        session,
-                                        [| OutboxWrite.Create(PostgresClusterEvents.updated current next) |],
-                                        ct
-                                    )
-
-                                return AdoptLifecycleResourceOutcome(GitLifecycleResourceAdopted())
+                            return
+                                if adopted then
+                                    AdoptLifecycleResourceOutcome(GitLifecycleResourceAdopted())
+                                else
+                                    AdoptLifecycleResourceOutcome(DeclarationPreconditionsChanged())
                         | (:? ConfiguredPostgresProvisioning), _
                         | (:? PreparedPostgresProvisioning), _ ->
                             return AdoptLifecycleResourceOutcome(GitLifecycleResourceAdopted())

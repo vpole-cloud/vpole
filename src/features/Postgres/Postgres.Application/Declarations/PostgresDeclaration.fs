@@ -84,7 +84,7 @@ type PostgresProjectionInput =
 [<RequireQualifiedAccess>]
 module PostgresDeclarations =
     [<Literal>]
-    let Kind = "PostgresCluster"
+    let Kind = PostgresClusterKind.Name
 
     [<Literal>]
     let private BootstrapPasswordField = "spec.bootstrapPassword"

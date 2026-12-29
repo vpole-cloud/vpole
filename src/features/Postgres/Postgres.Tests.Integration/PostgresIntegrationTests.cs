@@ -151,8 +151,7 @@ public sealed class PostgresIntegrationTests(
             var result = await persist.Invoke(
                 new PersistUpdatedPostgresClusterRequest(
                     current,
-                    current.UpdateDesiredState(2, 30, current.Spec.ReplicationMode),
-                    null),
+                    current.UpdateDesiredState(2, 30, current.Spec.ReplicationMode)),
                 transaction.Session,
                 ct);
             return transaction.Commit(result.IsPostgresError);
@@ -186,7 +185,7 @@ public sealed class PostgresIntegrationTests(
             DbContext.RunOutcomeInTransactionAsync<Unit>(async (transaction, cancellationToken) =>
             {
                 _ = await persistUpdated.Invoke(
-                    new PersistUpdatedPostgresClusterRequest(current, replacement, null),
+                    new PersistUpdatedPostgresClusterRequest(current, replacement),
                     transaction.Session,
                     cancellationToken);
                 return transaction.Commit(Unit.Value);

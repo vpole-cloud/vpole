@@ -11,6 +11,12 @@ open Pole.Features.ResourceDeployments.Contracts
 open Pole.Features.StorageProfiles.Contracts
 open Pole.Workloads
 
+/// The kind of a PostgreSQL cluster in Git and in commands.
+[<RequireQualifiedAccess>]
+module PostgresClusterKind =
+    [<Literal>]
+    let Name = "PostgresCluster"
+
 [<AbstractClass; Sealed>]
 type PostgresResourceDeployment =
     static member ResourceType = PostgresResourceType.Id

@@ -225,9 +225,7 @@ module private CreatePostgresClusterWorkflow =
 
     let execute
         (quotaAdmissionExecutor: IQuotaAdmissionExecutor)
-        (persistCreatedCluster: PersistCreatedPostgresCluster)
-        (resourceRegistrar: IResourceRegistrar)
-        (createResourceDeployment: CreateResourceDeployment)
+        (placer: PostgresClusterPlacer)
         (createBoundSecret: CreateBoundManagedSecret)
         (appendAuditRecord: AppendTenantAuditRecord)
         (authority: PostgresCreationAuthority)
@@ -242,130 +240,105 @@ module private CreatePostgresClusterWorkflow =
                 (fun error -> PostgresCreationOutcome.Rejected(CreateQuota error)),
                 (fun transaction ct ->
                     task {
-                        let! persisted = persistCreatedCluster.Invoke(transaction.Session, plan.Cluster, ct)
+                        let! placed =
+                            placer.PlaceAsync(
+                                plan.Cluster,
+                                CreateResourceDeploymentRequest(
+                                    plan.DeploymentId,
+                                    plan.Cluster.TenantId,
+                                    PostgresResourceDeployment.ResourceType,
+                                    plan.Cluster.Id,
+                                    plan.Cluster.ResourceGroupId,
+                                    plan.IsolationScopeId |> Option.toObj,
+                                    plan.Target,
+                                    plan.Compute,
+                                    plan.Storage,
+                                    ResourcePlacementCapability.SingleTarget,
+                                    FixedReplicas = plan.Cluster.Spec.Instances,
+                                    ResourceRevision = plan.Cluster.Revision,
+                                    StorageSizeGb = Nullable plan.Cluster.Spec.Storage
+                                ),
+                                transaction.Session,
+                                ct
+                            )
 
-                        match persisted with
-                        | PostgresError error ->
-                            return transaction.Abort(PostgresCreationOutcome.Rejected(CreateNameAlreadyExists error))
-                        | PostgresSuccess() ->
-                            let! registrationResult =
-                                resourceRegistrar.RegisterAsync(
-                                    RegisterResourceRequest(
-                                        plan.Cluster.TenantId,
+                        match placed with
+                        | Error error -> return transaction.Abort(PostgresCreationOutcome.Rejected error)
+                        | Ok deployment when not (PostgresCreationAuthority.acceptsPlacement authority deployment.RuntimeCellId) ->
+                            return transaction.Abort(
+                                PostgresCreationOutcome.Rejected(CreateState PostgresClusterRestorePlacementChanged))
+                        | Ok deployment ->
+                            let! secretResult =
+                                createBoundSecret.Invoke(
+                                    CreateBoundManagedSecretRequest(
+                                        plan.Credential,
                                         plan.Cluster.ResourceGroupId,
-                                        ResourceRegistrationDescriptor(
-                                            PostgresResourceDeployment.ResourceType,
-                                            plan.Cluster.Id,
-                                            plan.Cluster.Name
-                                        )
+                                        deployment.IsolationScopeId,
+                                        deployment.DeploymentId
                                     ),
                                     transaction.Session,
                                     ct
                                 )
 
-                            match TypedResultInterop.resourceRegistration registrationResult with
-                            | Error error ->
-                                return transaction.Abort(PostgresCreationOutcome.Rejected(CreateRegistration error))
-                            | Ok _ ->
-                                let! deploymentResult =
-                                    createResourceDeployment.Invoke(
-                                        CreateResourceDeploymentRequest(
-                                            plan.DeploymentId,
-                                            plan.Cluster.TenantId,
-                                            PostgresResourceDeployment.ResourceType,
-                                            plan.Cluster.Id,
-                                            plan.Cluster.ResourceGroupId,
-                                            plan.IsolationScopeId |> Option.toObj,
-                                            plan.Target,
-                                            plan.Compute,
-                                            plan.Storage,
-                                            ResourcePlacementCapability.SingleTarget,
-                                            FixedReplicas = plan.Cluster.Spec.Instances,
-                                            ResourceRevision = plan.Cluster.Revision,
-                                            StorageSizeGb = Nullable plan.Cluster.Spec.Storage
-                                        ),
-                                        transaction.Session,
-                                        ct
+                            match secretResult.Value with
+                            | :? ManagedSecretFailure as error ->
+                                return
+                                    transaction.Abort(
+                                        PostgresCreationOutcome.Rejected(
+                                            CreateCredential(
+                                                PostgresCredentialErrors.fromManaged plan.Cluster.Id error
+                                            )
+                                        )
                                     )
-
-                                match TypedResultInterop.createResourceDeployment deploymentResult with
-                                | Error error ->
-                                    return transaction.Abort(PostgresCreationOutcome.Rejected(CreateDeployment error))
-                                | Ok deployment when not (PostgresCreationAuthority.acceptsPlacement authority deployment.RuntimeCellId) ->
-                                    return transaction.Abort(
-                                        PostgresCreationOutcome.Rejected(CreateState PostgresClusterRestorePlacementChanged))
-                                | Ok deployment ->
-                                    let! secretResult =
-                                        createBoundSecret.Invoke(
-                                            CreateBoundManagedSecretRequest(
-                                                plan.Credential,
-                                                plan.Cluster.ResourceGroupId,
-                                                deployment.IsolationScopeId,
-                                                deployment.DeploymentId
+                            | :? ManagedSecretMutationSucceeded ->
+                                let! creation =
+                                    match authority with
+                                    | PostgresCreationAuthority.NewCluster _ ->
+                                        System.Threading.Tasks.Task.FromResult(RestoreTargetCreationDecision.Recorded)
+                                    | PostgresCreationAuthority.Recovery(origin, _, record) ->
+                                        record.Invoke(
+                                            RecordRestoreTargetCreationRequest(
+                                                plan.Cluster.TenantId,
+                                                origin.OperationId,
+                                                origin.ArchiveId,
+                                                plan.Cluster.Id
                                             ),
                                             transaction.Session,
                                             ct
                                         )
 
-                                    match secretResult.Value with
-                                    | :? ManagedSecretFailure as error ->
-                                        return
-                                            transaction.Abort(
-                                                PostgresCreationOutcome.Rejected(
-                                                    CreateCredential(
-                                                        PostgresCredentialErrors.fromManaged plan.Cluster.Id error
-                                                    )
-                                                )
+                                match creation with
+                                | RestoreTargetCreationDecision.Recorded ->
+                                    // A recovery target is recorded by its restore (#145), not as a creation.
+                                    match authority with
+                                    | PostgresCreationAuthority.NewCluster(_, actor) ->
+                                        do!
+                                            appendAuditRecord.Invoke(
+                                                PostgresAudit.record
+                                                    plan.Cluster
+                                                    PostgresAudit.Created
+                                                    actor
+                                                    (PostgresAudit.creationChanges
+                                                        plan.Cluster
+                                                        plan.StorageProfileName
+                                                        plan.Compute.DisplayName),
+                                                transaction.Session,
+                                                ct
                                             )
-                                    | :? ManagedSecretMutationSucceeded ->
-                                        let! creation =
-                                            match authority with
-                                            | PostgresCreationAuthority.NewCluster _ ->
-                                                System.Threading.Tasks.Task.FromResult(RestoreTargetCreationDecision.Recorded)
-                                            | PostgresCreationAuthority.Recovery(origin, _, record) ->
-                                                record.Invoke(
-                                                    RecordRestoreTargetCreationRequest(
-                                                        plan.Cluster.TenantId,
-                                                        origin.OperationId,
-                                                        origin.ArchiveId,
-                                                        plan.Cluster.Id
-                                                    ),
-                                                    transaction.Session,
-                                                    ct
-                                                )
+                                    | PostgresCreationAuthority.Recovery _ -> ()
 
-                                        match creation with
-                                        | RestoreTargetCreationDecision.Recorded ->
-                                            // A recovery target is recorded by its restore (#145), not as a creation.
-                                            match authority with
-                                            | PostgresCreationAuthority.NewCluster(_, actor) ->
-                                                do!
-                                                    appendAuditRecord.Invoke(
-                                                        PostgresAudit.record
-                                                            plan.Cluster
-                                                            PostgresAudit.Created
-                                                            actor
-                                                            (PostgresAudit.creationChanges
-                                                                plan.Cluster
-                                                                plan.StorageProfileName
-                                                                plan.Compute.DisplayName),
-                                                        transaction.Session,
-                                                        ct
-                                                    )
-                                            | PostgresCreationAuthority.Recovery _ -> ()
-
-                                            return transaction.Commit(
-                                                PostgresCreationOutcome.Created
-                                                    { Cluster = plan.Cluster
-                                                      Deployment = deployment })
-                                        | RestoreTargetCreationDecision.AlreadyRecorded ->
-                                            return transaction.Abort(
-                                                PostgresCreationOutcome.Rejected(CreateState PostgresClusterRestoreTargetAlreadyCreated))
-                                        | RestoreTargetCreationDecision.OperationUnavailable ->
-                                            return transaction.Abort(
-                                                PostgresCreationOutcome.Rejected(CreateState PostgresClusterRestoreOperationUnavailable))
-                                        | _ -> return invalidOp "Unexpected restore target creation decision."
-                                    | _ -> return invalidOp "Unexpected managed Secret creation outcome."
+                                    return transaction.Commit(
+                                        PostgresCreationOutcome.Created
+                                            { Cluster = plan.Cluster
+                                              Deployment = deployment })
+                                | RestoreTargetCreationDecision.AlreadyRecorded ->
+                                    return transaction.Abort(
+                                        PostgresCreationOutcome.Rejected(CreateState PostgresClusterRestoreTargetAlreadyCreated))
+                                | RestoreTargetCreationDecision.OperationUnavailable ->
+                                    return transaction.Abort(
+                                        PostgresCreationOutcome.Rejected(CreateState PostgresClusterRestoreOperationUnavailable))
+                                | _ -> return invalidOp "Unexpected restore target creation decision."
+                            | _ -> return invalidOp "Unexpected managed Secret creation outcome."
                     })
             ),
             cancellationToken
@@ -373,14 +346,12 @@ module private CreatePostgresClusterWorkflow =
 
 type PostgresClusterCreator
     (
-        persistCreatedCluster: PersistCreatedPostgresCluster,
-        resourceRegistrar: IResourceRegistrar,
+        placer: PostgresClusterPlacer,
         resolveStorageProfile: ResolveStorageProfile,
         createCredential: CreatePostgresCredential,
         quotaAdmissionExecutor: IQuotaAdmissionExecutor,
         admitDeploymentTarget: AdmitDeploymentTargetForNewWorkload,
         resolveComputeProfile: ResolveComputeProfile,
-        createResourceDeployment: CreateResourceDeployment,
         createBoundSecret: CreateBoundManagedSecret,
         appendAuditRecord: AppendTenantAuditRecord
     ) =
@@ -402,9 +373,7 @@ type PostgresClusterCreator
                 return!
                     CreatePostgresClusterWorkflow.execute
                         quotaAdmissionExecutor
-                        persistCreatedCluster
-                        resourceRegistrar
-                        createResourceDeployment
+                        placer
                         createBoundSecret
                         appendAuditRecord
                         request.Authority

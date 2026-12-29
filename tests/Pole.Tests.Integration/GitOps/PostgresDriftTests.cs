@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.FSharp.Core;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Actors;
 using Pole.Features.Audit.Domain;
 using Pole.Features.GitOps.Application.Endpoints.Sources;
 using Pole.Features.GitOps.Application.Sources;
@@ -38,6 +39,40 @@ public sealed class PostgresDriftTests(
     MongoReplicaSetFixture fixture
 ) : DeclarativePipelineTestBase(fixture)
 {
+    /// <summary>Changes the answer of a placement step after it wrote, when everything before it is in the transaction.</summary>
+    private Func<CreateResourceDeploymentRequest, IClientSessionHandle, CreateResourceDeploymentOutcome,
+        Task<CreateResourceDeploymentOutcome>>? afterCreation;
+
+    private Func<ResourceDeploymentSetApplyRequest, IClientSessionHandle, ResourceDeploymentSetMutationOutcome,
+        Task<ResourceDeploymentSetMutationOutcome>>? afterApply;
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        var create = Registered<CreateResourceDeployment>();
+        services.AddScoped<CreateResourceDeployment>(provider => async (
+            request, session,
+            ct) =>
+        {
+            var result = await create(provider)(request, session, ct);
+            return afterCreation is null ? result : await afterCreation(request, session, result);
+        });
+        var apply = Registered<RequestResourceDeploymentSetApply>();
+        services.AddScoped<RequestResourceDeploymentSetApply>(provider => async (
+            request, session,
+            ct) =>
+        {
+            var result = await apply(provider)(request, session, ct);
+            return afterApply is null ? result : await afterApply(request, session, result);
+        });
+
+        Func<IServiceProvider, T> Registered<T>()
+        {
+            var factory = services.Last(item => item.ServiceType == typeof(T)).ImplementationFactory!;
+            return provider => (T)factory(provider);
+        }
+    }
+
     [Fact]
     public async Task PostgresBootstrapSameCommitRepairsCapacityPolicyThenNoOpPreservesBusinessState()
     {
@@ -208,14 +243,15 @@ public sealed class PostgresDriftTests(
     {
         await SeedPostgresPlanningCatalog();
         var resource = await InitializePostgres();
+        Services.GetRequiredService<ActorContext>()
+            .Establish(new UserActor(Data.User.UserId, Data.User.Email, IsPlatformAdministrator: false));
         using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();
         var update = await Services.GetRequiredService<PersistUpdatedPostgresCluster>()
             .Invoke(
                 new PersistUpdatedPostgresClusterRequest(
                     resource,
-                    resource.UpdateDesiredState(1, 4, resource.Spec.ReplicationMode),
-                    null),
+                    resource.UpdateDesiredState(1, 4, resource.Spec.ReplicationMode)),
                 session,
                 default);
         Assert.Equal(
@@ -223,7 +259,7 @@ public sealed class PostgresDriftTests(
             Assert.IsType<PostgresOutcome<Unit, PostgresClusterUpdateConflict>.PostgresError>(update).Item.Reason);
         var delete = await Services.GetRequiredService<BeginPostgresClusterDeletion>()
             .Invoke(
-                new BeginPostgresClusterDeletionRequest(resource, resource.BeginDeletion(DateTime.UtcNow), null, null),
+                new BeginPostgresClusterDeletionRequest(resource, resource.BeginDeletion(DateTime.UtcNow), null),
                 session,
                 default);
         Assert.Equal(
@@ -286,27 +322,18 @@ public sealed class PostgresDriftTests(
     public async Task PostgresPrepareRollsBackRootPlacementRegistrationAndEventsOnPlacementFailure()
     {
         await SeedPostgresPlanningCatalog();
-        var original = Services.GetRequiredService<CreateResourceDeployment>();
         var called = false;
-        CreateResourceDeployment rejectAfterCreate = async (
+        afterCreation = async (
             request, session,
-            ct) =>
+            result) =>
         {
-            var result = await original(request, session, ct);
             Assert.IsType<PlacementSummaryDto>(result.Value);
-            var prepared = await PostgresResources.Find(session, item => item.Id == request.ResourceId).SingleAsync(ct);
+            var prepared = await PostgresResources.Find(session, item => item.Id == request.ResourceId).SingleAsync();
             Assert.True(prepared.IsPrepared);
             called = true;
             return new CreateResourceDeploymentError(new ResourcePlacementUnavailable(request.ResourceGroupId));
         };
-        var execution = ActivatorUtilities.CreateInstance<PostgresDeclarationExecution>(Services, rejectAfterCreate);
-        var failing = ActivatorUtilities.CreateInstance<DeclarativePostgresProvider>(Services, execution);
-        var providers = Services.GetServices<IDeclarativeResourceProvider>();
-        var registry
-            = new DeclarativeProviderRegistry(
-                providers.Select(item => item.Kind == "PostgresCluster" ? failing : item));
-        var result = await new RepositoryPipelineDriver(Services, Fixture, Data, repository, customProviders: registry)
-            .SubmitAsync(new GitSourceIdentity(Data.TenantId, source), PostgresSnapshot());
+        var result = await Apply(PostgresSnapshot());
         Assert.True(called);
         Assert.Equal(RepositoryPipelineStatus.Blocked, result.Status);
         Assert.Equal(
@@ -387,34 +414,18 @@ public sealed class PostgresDriftTests(
             .SingleAsync();
         var bootstrap = Assert.IsType<PreparedPostgresProvisioning>(prepared.Provisioning).Bootstrap;
         await Supply("initial-private-value");
-        var original = Services.GetRequiredService<RequestResourceDeploymentSetApply>();
         var called = false;
-        RequestResourceDeploymentSetApply rejectAfterActivation = async (
+        afterApply = async (
             request, session,
-            ct) =>
+            result) =>
         {
-            var result = await original(request, session, ct);
             Assert.IsType<MutatedResourceDeployments>(result.Value);
-            Assert.Equal(
-                1,
-                await Secrets.CountDocumentsAsync(
-                    session,
-                    item => item.Id == bootstrap.CredentialId,
-                    cancellationToken: ct));
+            Assert.Equal(1, await Secrets.CountDocumentsAsync(session, item => item.Id == bootstrap.CredentialId));
             called = true;
             return new ResourceDeploymentMutationError(new ResourceDeploymentPlacementUnavailable(request.ResourceId));
         };
-        var execution = ActivatorUtilities.CreateInstance<PostgresDeclarationExecution>(
-            Services,
-            rejectAfterActivation);
-        var failing = ActivatorUtilities.CreateInstance<DeclarativePostgresProvider>(Services, execution);
-        var providers = Services.GetServices<IDeclarativeResourceProvider>();
-        var registry
-            = new DeclarativeProviderRegistry(
-                providers.Select(item => item.Kind == "PostgresCluster" ? failing : item));
         var events = await BusinessEvents();
-        var result = await new RepositoryPipelineDriver(Services, Fixture, Data, repository, customProviders: registry)
-            .SubmitAsync(new GitSourceIdentity(Data.TenantId, source), PostgresSnapshot());
+        var result = await Apply(PostgresSnapshot());
         Assert.True(called);
         Assert.Equal(RepositoryPipelineStatus.Blocked, result.Status);
         Assert.Equal(0, await Secrets.CountDocumentsAsync(item => item.Id == bootstrap.CredentialId));
@@ -424,6 +435,7 @@ public sealed class PostgresDriftTests(
         Assert.IsType<PreparedResourceDeploymentState>(
             (await DbContext.ResourceDeployments.Find(item => item.ResourceId == prepared.Id).SingleAsync()).State);
         Assert.Equal(events, await BusinessEvents());
+        afterApply = null;
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(PostgresSnapshot())).Status);
         Assert.Equal(1, await Secrets.CountDocumentsAsync(item => item.Id == bootstrap.CredentialId));
     }

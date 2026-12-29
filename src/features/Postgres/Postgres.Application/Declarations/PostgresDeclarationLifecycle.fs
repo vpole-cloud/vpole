@@ -10,34 +10,27 @@ open System.Security.Cryptography
 open System.Text.Json
 open System.Threading
 open MongoDB.Driver
-open Pole.Features.Audit.Contracts
 open Pole.Features.GitOps.Contracts
 open Pole.Features.GitOps.Primitives
 open Pole.Features.Postgres.Application
 open Pole.Features.Postgres.Application.Clusters
+open Pole.Features.Postgres.Application.Commands
 open Pole.Features.Postgres.Application.Common
 open Pole.Features.Postgres.Application.Mongo
 open Pole.Features.Postgres.Application.ManagedDatabases
-open Pole.Features.Postgres.Application.Lifecycle
 open Pole.Features.Postgres.Domain
-open Pole.Features.Quotas.Contracts
 open Pole.Features.ResourceConnections.Contracts
 open Pole.Features.ResourceDeployments.Contracts
+open Pole.Mediator
 
 type PostgresDeclarationLifecycle
     (
         resources: IMongoCollection<PostgresCluster>,
         loadPlacements: LoadResourceDeploymentPlanningSnapshot,
-        fencePlacements: FenceResourceDeploymentPlanningSnapshot,
-        beginDeletion: BeginPostgresClusterDeletion,
-        deletePlacement: RequestResourceDeploymentDeletion,
-        releaseQuota: IQuotaUsageRelease,
-        git: IGitOpsMutations,
         guard: IGitLifecyclePlanGuard,
         loadCascade: LoadResourceConnectionCascadePlanning,
-        clock: TimeProvider,
         databaseGuard: PostgresManagedDatabaseGuard,
-        appendAuditRecord: AppendTenantAuditRecord
+        mediator: IMediator
     ) =
 
     let placementVersions (item: ResourceDeploymentPlanningItem) (current: PostgresCluster) =
@@ -118,6 +111,56 @@ type PostgresDeclarationLifecycle
             .OrderBy(fun item -> item.DocumentId)
             .SequenceEqual(right.Documents.OrderBy(fun item -> item.DocumentId))
 
+    /// The connections that the approved plan removes or replaces. The plan may remove those of other resources too.
+    let approvedConnections (scope: GitLifecycleApprovedScope) =
+        scope.Resources
+        |> Seq.filter (fun item ->
+            item.Resource.Address.Kind = "ResourceConnection"
+            && (item.Action = GitLifecycleAction.Remove || item.Action = GitLifecycleAction.Replace))
+        |> Seq.map (fun (item: GitLifecycleApprovedResource) ->
+            ResourceConnectionPlanningVersion.FromDocuments(
+                item.Resource.ResourceId,
+                item.Expected.Documents.ToDictionary((fun value -> value.DocumentId), (fun value -> value.Revision))
+            )
+            |> Option.ofObj
+            |> Option.defaultWith (fun () -> invalidOp "An approved connection requires its exact planning version."))
+        |> Seq.toArray
+
+    let refused error =
+        match error with
+        | PostgresCommandError.Declined _
+        | PostgresCommandError.Conflict(_, PostgresMutationConflictReason.GitOwnedConfiguration) ->
+            RemoveLifecycleResourceOutcome(StaleGitExecution())
+        | PostgresCommandError.Conflict(_, PostgresMutationConflictReason.SecretBindingsRequireRemoval)
+        | PostgresCommandError.Conflict(_, PostgresMutationConflictReason.ManagedDatabaseDependency) ->
+            RemoveLifecycleResourceOutcome(DeclarationReadBlocked(GitLifecycleDependencyRetained()))
+        | PostgresCommandError.DeletionPlacementMissing _ ->
+            RemoveLifecycleResourceOutcome(PostgresDeclarations.blocked PostgresDeclarationError.PlacementUnavailable)
+        | PostgresCommandError.Placement error when (error.Value :? ResourceDeploymentPlacementUnavailable) ->
+            RemoveLifecycleResourceOutcome(PostgresDeclarations.blocked PostgresDeclarationError.PlacementUnavailable)
+        | PostgresCommandError.Conflict _
+        | PostgresCommandError.Placement _
+        | PostgresCommandError.NameNotFound _
+        | PostgresCommandError.RevisionChanged _
+        | PostgresCommandError.ConnectionsNotConfirmed _ ->
+            RemoveLifecycleResourceOutcome(DeclarationPreconditionsChanged())
+        | PostgresCommandError.Quota _ ->
+            RemoveLifecycleResourceOutcome(PostgresDeclarations.blocked PostgresDeclarationError.QuotaUnavailable)
+        // Only a creation or a change has these answers.
+        | PostgresCommandError.ClusterDeleting _
+        | PostgresCommandError.SynchronousHaRequired _
+        | PostgresCommandError.StorageShrinkUnsupported _
+        | PostgresCommandError.ComputeRuntimeClassUnsupported
+        | PostgresCommandError.ComputeProfileNameUnavailable _
+        | PostgresCommandError.Compute _
+        | PostgresCommandError.Storage _
+        | PostgresCommandError.Creation _
+        | PostgresCommandError.BootstrapSecretUnavailable _
+        | PostgresCommandError.BootstrapSecretChanged
+        | PostgresCommandError.BootstrapProtectionUnavailable
+        | PostgresCommandError.BootstrapValuesTooLarge ->
+            RemoveLifecycleResourceOutcome(PostgresDeclarations.blocked PostgresDeclarationError.UnexpectedOperation)
+
     member _.ReadAsync(request: ReadLifecycleResourceRequest, session: IClientSessionHandle, ct: CancellationToken) =
         task {
             let! current =
@@ -181,163 +224,56 @@ type PostgresDeclarationLifecycle
             | :? GitLifecycleResourceSnapshot as snapshot when not (same snapshot.Version request.Expected) ->
                 return RemoveLifecycleResourceOutcome(DeclarationPreconditionsChanged())
             | :? GitLifecycleResourceSnapshot as snapshot ->
-                let! authorized =
-                    git.AuthorizeAsync(
-                        AuthorizeGitResourceMutationRequest(
-                            request.Authority.TenantId,
-                            PostgresDeclarations.Kind,
-                            request.Resource.ResourceId,
-                            Lifecycle = request.Authority,
-                            LifecycleEffect = Nullable(GitLifecycleMutationEffect.Remove)
-                        ),
-                        session,
-                        ct
-                    )
+                let! approved = guard.ReadScopeAsync(request.Authority, session, ct)
 
-                if not authorized then
-                    return RemoveLifecycleResourceOutcome(StaleGitExecution())
-                elif snapshot.Presence = GitLifecyclePresence.Deleting then
-                    return RemoveLifecycleResourceOutcome(GitLifecycleRemovalRequested())
-                else
-                    let! approved = guard.ReadScopeAsync(request.Authority, session, ct)
+                match approved.Value with
+                | :? StaleGitExecution as stale -> return RemoveLifecycleResourceOutcome(stale)
+                | :? GitLifecycleApprovedScope as scope ->
+                    let reviewed = approvedConnections scope
 
-                    match approved.Value with
-                    | :? StaleGitExecution as stale -> return RemoveLifecycleResourceOutcome(stale)
-                    | :? GitLifecycleApprovedScope as scope ->
-                        let reviewed =
-                            scope.Resources
-                            |> Seq.filter (fun item ->
-                                item.Resource.Address.Kind = "ResourceConnection"
-                                && (item.Action = GitLifecycleAction.Remove
-                                    || item.Action = GitLifecycleAction.Replace))
-                            |> Seq.map (fun (item: GitLifecycleApprovedResource) ->
-                                ResourceConnectionPlanningVersion.FromDocuments(
-                                    item.Resource.ResourceId,
-                                    item.Expected.Documents.ToDictionary(
-                                        (fun value -> value.DocumentId),
-                                        (fun value -> value.Revision)
-                                    )
-                                )
-                                |> Option.ofObj
-                                |> Option.defaultWith (fun () ->
-                                    invalidOp "An approved connection requires its exact planning version."))
-                            |> Seq.toArray
+                    let! affected =
+                        loadCascade.Invoke(
+                            LoadResourceConnectionCascadePlanningRequest(
+                                request.Authority.TenantId,
+                                PostgresResourceDeployment.ResourceType,
+                                request.Resource.ResourceId
+                            ),
+                            session,
+                            ct
+                        )
 
-                        let! affected =
-                            loadCascade.Invoke(
-                                LoadResourceConnectionCascadePlanningRequest(
-                                    request.Authority.TenantId,
-                                    PostgresResourceDeployment.ResourceType,
-                                    request.Resource.ResourceId
-                                ),
-                                session,
-                                ct
-                            )
+                    if
+                        snapshot.Presence <> GitLifecyclePresence.Deleting
+                        && affected |> Seq.exists (fun item -> not (Array.contains item reviewed))
+                    then
+                        return RemoveLifecycleResourceOutcome(DeclarationReadBlocked(GitLifecycleApprovalStale()))
+                    else
+                        let command: DeletePostgres =
+                            { TenantId = request.Authority.TenantId
+                              Name = request.Resource.Address.Name
+                              ExpectedVersions = None
+                              ConfirmedConnections = None
+                              Accepted =
+                                Some
+                                    { ClusterId = request.Resource.ResourceId
+                                      Connections = affected } }
 
-                        let cascadesMatch =
-                            affected |> Seq.forall (fun item -> reviewed |> Array.contains item)
+                        let! sent = mediator.Send(command, ct)
 
-                        let! current =
-                            resources
-                                .Find(
-                                    session,
-                                    PostgresFilters.byId request.Authority.TenantId request.Resource.ResourceId
-                                )
-                                .SingleAsync(ct)
-
-                        let! placements =
-                            loadPlacements.Invoke(
-                                ResourceDeploymentPlanningRequest(
-                                    current.TenantId,
-                                    PostgresResourceDeployment.ResourceType,
-                                    current.Id
-                                ),
-                                session,
-                                ct
-                            )
-
-                        match placements.Value with
-                        | _ when not cascadesMatch ->
-                            return RemoveLifecycleResourceOutcome(DeclarationReadBlocked(GitLifecycleApprovalStale()))
-                        | :? ResourceDeploymentPlanningSnapshot as placed when placed.Items.Count = 1 ->
-                            let! fenced = fencePlacements.Invoke(placed, session, ct)
-
-                            if not (fenced.Value :? ResourceDeploymentPlanningFenced) then
-                                return RemoveLifecycleResourceOutcome(DeclarationPreconditionsChanged())
-                            else
-                                let! removed =
-                                    beginDeletion.Invoke(
-                                        { Current = current
-                                          Replacement = current.BeginDeletion(clock.GetUtcNow().UtcDateTime)
-                                          Authority = request.Authority
-                                          ReviewedConnections = affected },
-                                        session,
-                                        ct
-                                    )
-
-                                match removed with
-                                | PostgresError conflict when
-                                    (conflict.Reason = PostgresMutationConflictReason.SecretBindingsRequireRemoval ||
-                                     conflict.Reason = PostgresMutationConflictReason.ManagedDatabaseDependency)
-                                    ->
-                                    return
-                                        RemoveLifecycleResourceOutcome(
-                                            DeclarationReadBlocked(GitLifecycleDependencyRetained())
-                                        )
-                                | PostgresError _ ->
-                                    return RemoveLifecycleResourceOutcome(DeclarationPreconditionsChanged())
-                                | PostgresSuccess() ->
-                                    let compute = placed.Items[0].Compute
-
-                                    let quota =
-                                        PostgresQuotaInput.create
-                                            compute.Requests.CpuMillis
-                                            compute.Requests.MemoryMi
-                                            (int64 current.Spec.Storage)
-                                            (int64 current.Spec.Instances)
-
-                                    do!
-                                        releaseQuota.ReleaseAsync(
-                                            ReleaseQuotaUsageRequest<PostgresQuotaInput>(current.TenantId, quota),
-                                            session,
-                                            ct
-                                        )
-
-                                    let! deployment =
-                                        deletePlacement.Invoke(
-                                            ResourceDeploymentMutationRequest(
-                                                current.TenantId,
-                                                PostgresResourceDeployment.ResourceType,
-                                                current.Id,
-                                                ComputeProfileReference(compute.ComputeProfileId)
-                                            ),
-                                            session,
-                                            ct
-                                        )
-
-                                    match deployment.Value with
-                                    | :? PlacementSummaryDto ->
-                                        do!
-                                            appendAuditRecord.Invoke(
-                                                PostgresAudit.record
-                                                    current
-                                                    PostgresAudit.DeletionRequested
-                                                    (PostgresAudit.gitOps
-                                                        request.Authority.SourceId
-                                                        request.Authority.RunId)
-                                                    [],
-                                                session,
-                                                ct
-                                            )
-
-                                        return RemoveLifecycleResourceOutcome(GitLifecycleRemovalRequested())
-                                    | _ -> return RemoveLifecycleResourceOutcome(DeclarationPreconditionsChanged())
-                        | _ ->
-                            return
+                        return
+                            match sent.Value with
+                            | :? PostgresCommandOutcome as outcome ->
+                                match outcome with
+                                | PostgresCommandSaved _ ->
+                                    RemoveLifecycleResourceOutcome(GitLifecycleRemovalRequested())
+                                | PostgresCommandRefused error -> refused error
+                            // The removal's actor covers exactly this command, so the pipeline has no reason to refuse it.
+                            | :? PipelineRejected ->
                                 RemoveLifecycleResourceOutcome(
-                                    PostgresDeclarations.blocked PostgresDeclarationError.PlacementUnavailable
+                                    PostgresDeclarations.blocked PostgresDeclarationError.UnexpectedOperation
                                 )
-                    | _ -> return invalidOp "Unsupported PostgreSQL lifecycle scope outcome."
+                            | _ -> invalidOp "Unsupported PostgreSQL command result."
+                | _ -> return invalidOp "Unsupported PostgreSQL lifecycle scope outcome."
             | _ -> return invalidOp "Unsupported PostgreSQL lifecycle read outcome."
         }
 

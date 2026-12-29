@@ -27,8 +27,7 @@ type PostgresClusterUpdateConflict =
 
 type PersistUpdatedPostgresClusterRequest =
     { Current: PostgresCluster
-      Replacement: PostgresCluster
-      Mutation: GitMutationContext option }
+      Replacement: PostgresCluster }
 
 type PersistUpdatedPostgresCluster =
     delegate of
@@ -41,7 +40,7 @@ type MongoPersistUpdatedPostgresCluster
     (
         clusters: IMongoCollection<PostgresCluster>,
         storeOutboxWrites: StoreOutboxWrites,
-        git: IGitOpsMutations,
+        git: IGitOwnership,
         fenceRegistration: FenceRegisteredResource,
         databaseGuard: PostgresManagedDatabaseGuard
     ) =
@@ -60,13 +59,8 @@ type MongoPersistUpdatedPostgresCluster
                     databaseGuard.HasLiveDependenciesAsync(current.TenantId, current.Id, session, cancellationToken)
 
             let! authorized =
-                git.AuthorizeAsync(
-                    AuthorizeGitResourceMutationRequest(
-                        current.TenantId,
-                        "PostgresCluster",
-                        current.Id,
-                        request.Mutation |> Option.toObj
-                    ),
+                git.AllowsApplyAsync(
+                    GitOwnedResourceRequest(current.TenantId, PostgresClusterKind.Name, current.Id),
                     session,
                     cancellationToken
                 )
