@@ -40,6 +40,8 @@ public static class FunctionAppPersistenceRegistration
         services.AddCapability<
             MongoLoadFunctionAppRevisionReferences, LoadFunctionAppRevisionReferences>(implementation =>
             implementation.InvokeAsync);
+        services.AddCapability<MongoLoadFunctionHandlerCounts, LoadFunctionHandlerCounts>(implementation =>
+            implementation.InvokeAsync);
         services.AddCapability<MongoLoadFunctionInvocations, LoadFunctionInvocations>(implementation =>
             implementation.InvokeAsync);
         services.AddCapability<MongoLoadFunctionUsage, LoadFunctionUsage>(implementation => implementation.InvokeAsync);

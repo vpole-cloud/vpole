@@ -14575,7 +14575,7 @@
         "enum": ["Enabled", "Suspended", "Deleting", "Prepared"]
       },
       "FunctionAppDetailsDto": {
-        "required": ["functionApp", "activeRevision", "pendingRevision"],
+        "required": ["functionApp", "activeRevision", "pendingRevision", "publicUrl"],
         "type": "object",
         "properties": {
           "functionApp": {
@@ -14600,6 +14600,9 @@
                 "$ref": "#/components/schemas/FunctionRevisionDto"
               }
             ]
+          },
+          "publicUrl": {
+            "type": ["null", "string"]
           }
         }
       },
@@ -14620,7 +14623,8 @@
           "tags",
           "createdAtUtc",
           "updatedAtUtc",
-          "gitOps"
+          "gitOps",
+          "handlerCounts"
         ],
         "type": "object",
         "properties": {
@@ -14685,6 +14689,16 @@
                 "$ref": "#/components/schemas/GitResourceStatus"
               }
             ]
+          },
+          "handlerCounts": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FunctionHandlerCountsDto"
+              }
+            ]
           }
         }
       },
@@ -14711,6 +14725,30 @@
       },
       "FunctionExposure": {
         "enum": ["Internal", "Public"]
+      },
+      "FunctionHandlerCountsDto": {
+        "required": ["revisionNumber", "isActive", "http", "timer"],
+        "type": "object",
+        "properties": {
+          "revisionNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "http": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "timer": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          }
+        }
       },
       "FunctionHandlerRequest": {
         "required": ["name", "maxConcurrencyPerInstance", "trigger"],

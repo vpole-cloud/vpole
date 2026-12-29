@@ -97,6 +97,13 @@ internal static class FunctionRevisionFilters
             Builders<FunctionRevision>.Filter.Eq(revision => revision.TenantId, tenantId),
             Builders<FunctionRevision>.Filter.Eq(revision => revision.FunctionAppId, functionAppId));
 
+    /// <summary>One revision of each app: the active one, or the newest one when none is active.</summary>
+    public static FilterDefinition<FunctionRevision>
+        ShownInList(string tenantId, IEnumerable<FunctionApp> functionApps) => Builders<FunctionRevision>.Filter.Or(
+        functionApps.Select(app => ByFunctionApp(tenantId, app.Id) & (app.ActiveRevisionId is { } activeId
+            ? Builders<FunctionRevision>.Filter.Eq(revision => revision.Id, activeId)
+            : Builders<FunctionRevision>.Filter.Eq(revision => revision.RevisionNumber, app.NextRevisionNumber - 1))));
+
     public static FilterDefinition<FunctionRevision> ByFunctionAppAndIds(
         string tenantId,
         string functionAppId,

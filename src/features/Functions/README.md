@@ -98,6 +98,10 @@ A request whose path matches but whose method does not gets `405 function_method
 header lists the methods of every matching route on that listener. An unknown path, or a route that exists
 only with the other exposure, gets `404 function_route_not_found`.
 
+`GET /api/v1/function-apps/{id}` returns `publicUrl`: the optional installation setting `Functions:PublicUrl`
+followed by `/functions/{functionRoute}`. The route of a public handler follows it. It is null when the setting is empty.
+It does not prove that the app has a public handler or answers, and vPole does not check that the address leads to the gateway.
+
 Exposure selects a network listener; it is not end-user authentication. The current gateway does
 not authenticate Function callers and deliberately does not forward `Authorization`, `Cookie`,
 `Host`, or Pole tenant headers. Other request headers must be in the gateway's configured allowlist.
@@ -160,6 +164,9 @@ Every permission applies in the app's resource group, following the
 - App writes update individual fields and never change `ResourceGroupId`. Workers, triggers and
   reconciliation stay tenant-scoped. All-groups pages use `IX_FunctionApps_Tenant_CreatedAt`; selected
   groups and their counts use `IX_FunctionApps_Tenant_ResourceGroup`.
+
+The reads of an app return `handlerCounts`: how many HTTP and timer handlers its active revision has, or its newest
+one when none is active. `revisionNumber` and `isActive` say which revision that is. It is null for an app without a revision.
 
 Create and update return `202 Accepted` because Kubernetes provisioning happens asynchronously
 through the outbox and a MassTransit consumer. Delete also returns `202 Accepted` after persisting
@@ -235,6 +242,8 @@ The feature uses:
 - Kubernetes Deployments, Services, EndpointSlices, probes, and scale subresources;
 - Orleans, co-hosted in every `Pole.Server` instance, for distributed ownership and coordination;
 - an RSA signing key for authenticated Pole-to-Agent protocol calls.
+
+The optional `Functions:PublicUrl` is the address of the public gateway for callers. It is validated during startup.
 
 Function runtime options live under `Functions:Gateway`, `Functions:Coordination`,
 `Functions:Scaler`, `Functions:Timers`, `Functions:Orleans`, and
