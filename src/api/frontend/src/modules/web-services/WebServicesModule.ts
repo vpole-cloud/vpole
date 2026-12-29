@@ -7,6 +7,7 @@ import { lazy } from 'react'
 import { inAnyGroup } from '../../shell/permissions'
 import { webServicesArticle } from './article'
 import { movedSection, webServiceSections, webServiceType } from './pages'
+import { telemetryForm } from '../telemetry/pages'
 import { webServicePermissions } from './permissions'
 const WebServicesListPage = lazy(() =>
   import('./WebServicesListPage').then((module) => ({ default: module.WebServicesListPage })),
@@ -38,7 +39,7 @@ export const webServicesModule: AppModule = {
         new: NewWebServicePage,
         resource: {
           component: WebServicePage,
-          sections: webServiceSections,
+          sections: [...webServiceSections, telemetryForm],
           moved: movedSection,
         },
       },

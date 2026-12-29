@@ -165,10 +165,21 @@ public sealed class TelemetryDeclarationTests(
     }
 
     [Fact]
-    public async Task A_binding_made_by_a_user_blocks_the_declaration_of_its_service()
+    public async Task A_user_binds_a_service_of_the_repository_and_blocks_its_declaration_until_the_choice_is_removed()
     {
         var service = await ApplyServiceAsync();
-        await Bindings.InsertOneAsync(UserBinding(service, new OptedOutDelivery()));
+        await using var scope = Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<ActorContext>().Establish(new UserActor(Data.UserId, null, false));
+        var bindings = scope.ServiceProvider.GetRequiredService<TelemetryBindingWrites>();
+        var chosen = Assert.IsType<TelemetryBinding>(
+            (await bindings.SetAsync(
+                new SetTelemetryBindingCommand(
+                    Data.TenantId,
+                    WebServiceResourceDeployment.ResourceType.Value,
+                    service.Id,
+                    0,
+                    new OptedOutDelivery()),
+                default)).Value);
 
         var files = ReadExample("telemetry");
         await Apply(files);
@@ -177,6 +188,18 @@ public sealed class TelemetryDeclarationTests(
         Assert.Equal(RepositoryPipelineStatus.Blocked, (await Apply(files)).Status);
         Assert.Contains("telemetry-binding-exists", await DiagnosticsAsync());
         Assert.IsType<OptedOutDelivery>((await BindingAsync()).Delivery);
+
+        // What "Default of the group" in the console does.
+        Assert.IsType<TelemetryBindingRemoved>(
+            (await bindings.RemoveAsync(
+                new RemoveTelemetryBindingCommand(
+                    Data.TenantId,
+                    chosen.ResourceType,
+                    chosen.ResourceId,
+                    chosen.Revision),
+                default)).Value);
+        await AssertAppliedAsync(files);
+        Assert.IsType<DestinationDelivery>((await BindingAsync()).Delivery);
     }
 
     [Fact]

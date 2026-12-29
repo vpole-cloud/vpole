@@ -16,6 +16,7 @@ export const typesWithActivity: readonly string[] = [
   'pole/resource-group',
   'pole/gitops-source',
   'pole/domain-zone',
+  'pole/telemetry-destination',
 ]
 
 /** The pages of a subject. A hidden subject and a type without a page have none. */

@@ -10,6 +10,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { strictFetch } from '../../test/http'
 import { TestAppShell } from '../../test/tenantAccess'
 import { withTenantAccess } from '../../test/tenantAccessFetch'
+import { withoutTelemetry } from '../../test/telemetryFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { useQuerySession, type QuerySession } from '../../data/querySession'
 import type { ResourceDeletionConnections } from '../../data/resourceDeletion'
@@ -332,7 +333,7 @@ beforeEach(() => {
     if (url.pathname.endsWith('/retry')) return json({})
     return requests.unhandled(input, init)
   })
-  vi.stubGlobal('fetch', withTenantAccess(fetchMock))
+  vi.stubGlobal('fetch', withTenantAccess(withoutTelemetry(fetchMock)))
 })
 afterEach(async () => {
   await act(async () => root.unmount())

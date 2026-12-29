@@ -6,6 +6,7 @@ import type { AppModule } from '../../shell/contracts'
 import { lazy } from 'react'
 import { inAnyGroup } from '../../shell/permissions'
 import { seaweedFSSections } from './pages'
+import { telemetryForm } from '../telemetry/pages'
 import { seaweedFSPermissions } from './permissions'
 const SeaweedFSListPage = lazy(() =>
   import('./SeaweedFSListPage').then((module) => ({ default: module.SeaweedFSListPage })),
@@ -28,7 +29,7 @@ export const seaweedFSModule: AppModule = {
       component: SeaweedFSListPage,
       pages: {
         new: NewSeaweedFSPage,
-        resource: { component: SeaweedFSPage, sections: seaweedFSSections },
+        resource: { component: SeaweedFSPage, sections: [...seaweedFSSections, telemetryForm] },
       },
       access: 'tenant',
     },

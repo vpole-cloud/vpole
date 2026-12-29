@@ -58,6 +58,14 @@ ones: the overview shows the counts and says nothing about restarts. A deleted i
 says "Deleted" with a deadline and offers the restore until then, and "Deleting" after it, when the server still uses
 one word for both. The credentials of the instance and of a bucket are read on request and disappear when the reader leaves the page.
 
+Telemetry contributes the list, creation and pages of destinations (`pole/telemetry-destination`), and the blocks and forms
+with which services and groups choose one. `ServiceTelemetry` stands on Overview of a service and `GroupTelemetry` on
+Configuration of a group; both lead to the section `telemetry` of the same page, which has no tab. The host mounts the form
+in every section: it shows nothing until it is asked for, keeps a draft while the reader looks at another section, and
+the host marks the tab that leads back to it. `texts.ts` has every word for a delivery state and its reason. That state never
+changes the status of a service. Secret values are typed only in `NewSecretDialog.tsx`, which clears them after five
+minutes away.
+
 Domains contributes its list, reservation and zone pages with the sections Overview and Activity.
 Nothing of a zone can change after the reservation. Its page lists the addresses that use it, each with its web
 service, group and the persisted status of the service. The list shows `addressCount`, which the server counts for the

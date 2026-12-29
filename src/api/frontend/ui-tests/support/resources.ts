@@ -96,6 +96,7 @@ export const webService = (
       portMappings: [{ name: 'http', servicePort: 80, targetPort: '80', protocol: 'TCP' }],
     },
     internetAccess: false,
+    metrics: null,
     autoscaling: {
       minReplicas: 1,
       maxReplicas: 1,

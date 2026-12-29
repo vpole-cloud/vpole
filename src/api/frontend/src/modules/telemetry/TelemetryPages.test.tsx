@@ -13,6 +13,7 @@ import { accessFor } from '../../test/permissionCatalog'
 import { TestAppShell } from '../../test/tenantAccess'
 import { overrideTenantAccess, withTenantAccess } from '../../test/tenantAccessFetch'
 import type { TenantRole } from '../../types'
+import { guideModule } from '../guide/GuideModule'
 import { DestinationListPage } from './DestinationListPage'
 import { DestinationPage } from './DestinationPage'
 import { NewDestinationPage } from './NewDestinationPage'
@@ -46,6 +47,7 @@ const place = (id: string, resourceType: string, label: string) => ({
   resourceTypes: [{ id: resourceType, label, viewId: id }],
 })
 const registry = createAppRegistry([
+  guideModule,
   {
     ...telemetryModule,
     views: telemetryModule.views.map((view) => ({

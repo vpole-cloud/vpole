@@ -27,6 +27,9 @@ import { ResourceActivity } from '../audit/ResourceActivity'
 import { isUnsettled } from '../operations/deploymentStatus'
 import { computeText } from '../operations/instanceFacts'
 import { resourceDeploymentPermissions } from '../operations/permissions'
+import { telemetrySection } from '../telemetry/pages'
+import { ServiceTelemetry } from '../telemetry/ServiceTelemetry'
+import { ServiceTelemetryForm } from '../telemetry/ServiceTelemetryForm'
 import { useDeploymentRetry } from '../operations/useDeploymentRetry'
 import { useObservedPods, type ObservedPods } from '../operations/useObservedPods'
 import { BucketList } from './BucketList'
@@ -179,6 +182,7 @@ function Instance({
   const [bucketDirty, setBucketDirty] = useState(false)
   const addingBucket = section === 'buckets' && item === newBucket
   const [configurationDirty, setConfigurationDirty] = useState(false)
+  const [telemetryDirty, setTelemetryDirty] = useState(false)
   if (section === 'configuration' && !configured) setConfigured(true)
   const [detailsOpen, setDetailsOpen] = useState(false)
   const afterWrite = async () => {
@@ -228,6 +232,13 @@ function Instance({
     : []
   const canConfigure = canEditDesiredConfiguration(can.write, gitOps) && active && Boolean(deployed)
   const failure = mutation.error instanceof Error ? mutation.error.message : null
+  const telemetry = {
+    resourceType: seaweedFSType,
+    resourceId: id,
+    resourceGroupId,
+    name: instance.name,
+    deleting: retained,
+  }
   return (
     <ResourcePage
       id={id}
@@ -335,12 +346,13 @@ function Instance({
           )}
         </>
       }
-      section={section}
+      section={section === telemetrySection ? 'overview' : section}
       sections={seaweedFSSections
         .filter((entry) => entry.id !== 'credentials' || can.credentialsRead)
         .map((entry) => ({
           ...entry,
           dirty:
+            (entry.id === 'overview' && telemetryDirty) ||
             (entry.id === 'configuration' && configurationDirty) ||
             (entry.id === 'buckets' && bucketDirty),
         }))}
@@ -373,6 +385,7 @@ function Instance({
               allHref={navigation.href('seaweedfs', id, 'activity')}
             />
           </div>
+          <ServiceTelemetry service={telemetry} />
           {deployed && (
             <Disclosure title="Deployment details" open={detailsOpen} onToggle={setDetailsOpen}>
               <DeploymentDetails
@@ -436,6 +449,11 @@ function Instance({
           />
         </div>
       )}
+      <ServiceTelemetryForm
+        service={telemetry}
+        shown={section === telemetrySection}
+        onDirtyChange={setTelemetryDirty}
+      />
       {section === 'activity' && (
         <ResourceActivity
           resourceType={seaweedFSType}

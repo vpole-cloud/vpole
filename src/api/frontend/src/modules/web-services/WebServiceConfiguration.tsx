@@ -451,6 +451,23 @@ export function WebServiceConfiguration({
         onChanged={onChanged}
       />
       <SettingsSection
+        title="Metrics"
+        description="Where vPole reads metrics in the Prometheus format. Leave the port empty if there are none."
+      >
+        {text('Metrics port', ['metricsPort'], { numeric: true })}
+        {text('Metrics path', ['metricsPath'], { wide: true })}
+        {settings.exposure === 'Public' &&
+          settings.metricsPort.trim() !== '' &&
+          settings.metricsPort.trim() === settings.targetPort.trim() && (
+            <div className="settings-section__wide">
+              <Notice tone="warning">
+                <strong>Anyone on the internet can read these metrics.</strong> Port{' '}
+                {settings.metricsPort} is public. Use another port to keep them private.
+              </Notice>
+            </div>
+          )}
+      </SettingsSection>
+      <SettingsSection
         title="Variables"
         description="The application reads them when an instance starts."
       >

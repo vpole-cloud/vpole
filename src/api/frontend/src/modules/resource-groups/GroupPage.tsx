@@ -15,6 +15,9 @@ import { ChevronIcon } from '../../ui/icons'
 import { Menu } from '../../ui/Menu'
 import { PageHeader, ResourceNotFound, ResourcePage } from '../../ui/ResourcePage'
 import { ResourceActivity } from '../audit/ResourceActivity'
+import { GroupTelemetry } from '../telemetry/GroupTelemetry'
+import { GroupTelemetryForm } from '../telemetry/GroupTelemetryForm'
+import { telemetrySection } from '../telemetry/pages'
 import { DeleteGroup } from './DeleteGroup'
 import { GroupConfiguration } from './GroupConfiguration'
 import { GroupIsolation } from './GroupIsolation'
@@ -99,6 +102,7 @@ function LoadedGroup({
   const [visited, setVisited] = useState(section === 'configuration')
   const [dirty, setDirty] = useState(false)
   const [scopeDirty, setScopeDirty] = useState(false)
+  const [telemetryDirty, setTelemetryDirty] = useState(false)
   if (section === 'configuration' && !visited) setVisited(true)
   // The message of an empty group offers the same action.
   const empty =
@@ -151,10 +155,12 @@ function LoadedGroup({
           )}
         </>
       }
-      section={section}
+      section={section === telemetrySection ? 'configuration' : section}
       sections={groupSections.map((item) => ({
         ...item,
-        dirty: (item.id === 'configuration' && dirty) || (item.id === 'isolation' && scopeDirty),
+        dirty:
+          (item.id === 'configuration' && (dirty || telemetryDirty)) ||
+          (item.id === 'isolation' && scopeDirty),
       }))}
     >
       {section === 'overview' && (
@@ -189,6 +195,12 @@ function LoadedGroup({
           )}
         </div>
       )}
+      {section === 'configuration' && <GroupTelemetry resourceGroupId={id} />}
+      <GroupTelemetryForm
+        group={group}
+        shown={section === telemetrySection}
+        onDirtyChange={setTelemetryDirty}
+      />
       {section === 'activity' && (
         <ResourceActivity resourceType={groupType} resourceId={id} resourceGroupId={id} />
       )}

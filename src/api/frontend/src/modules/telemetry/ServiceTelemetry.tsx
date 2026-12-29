@@ -4,7 +4,9 @@
 import type { ReactNode } from 'react'
 import { useNow } from '../../hooks/useNow'
 import { useAppServices } from '../../shell/AppContext'
+import { guideViewId } from '../../shell/articles'
 import { Button, Notice, StatusBadge } from '../../ui/components'
+import { telemetryArticle } from './article'
 import { both, chosen, listOf } from './choice'
 import { deliveryMeaning } from './DeliveryState'
 import { kindOf } from './kinds'
@@ -15,7 +17,7 @@ import './telemetry.css'
 import { clockTime } from './times'
 import type { ResourceTelemetry, TelemetrySignal } from './types'
 import { useServiceTelemetry } from './useChoices'
-import { useGroupNames } from './useGroupNames'
+import { useGroupName } from './useGroupNames'
 
 /** A service as its page knows it. */
 export interface TelemetryServiceOnPage {
@@ -91,7 +93,7 @@ function Effective({
   telemetry: ResourceTelemetry
 }) {
   const { navigation } = useAppServices()
-  const groupName = useGroupNames()(service.resourceGroupId)
+  const groupName = useGroupName(service.resourceGroupId)
   const group = (
     <a
       href={navigation.resourceHref({
@@ -172,6 +174,7 @@ function DroppedData({
   dropped: NonNullable<ResourceTelemetry['droppedWithoutHeader']>
   chosen: Record<TelemetrySignal, boolean>
 }) {
+  const { navigation } = useAppServices()
   const now = useNow()
   const parts = signalOrder.flatMap((signal) => {
     const drop = signals[signal] && dropped[signal]
@@ -191,7 +194,10 @@ function DroppedData({
       )}{' '}
       since {clockTime(since, now)} came without the header <code>x-vpole-deployment</code>. If the
       application sets its own OTLP headers, add this one from{' '}
-      <code>OTEL_EXPORTER_OTLP_HEADERS</code>.
+      <code>OTEL_EXPORTER_OTLP_HEADERS</code>.{' '}
+      <a href={`${navigation.href(guideViewId, telemetryArticle.id)}#the-header-of-vpole`}>
+        Read more
+      </a>
     </Notice>
   )
 }

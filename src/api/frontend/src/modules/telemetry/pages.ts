@@ -3,6 +3,7 @@
 
 import type { ListKind } from '../../ui/listState'
 import { inAnyGroup } from '../../shell/permissions'
+import { telemetryArticle } from './article'
 import { telemetryPermissions } from './permissions'
 
 export const telemetryType = 'pole/telemetry-destination'
@@ -23,6 +24,7 @@ export const destinationKind = {
   many: 'destinations',
   purpose:
     'A destination receives logs, metrics and traces of your services, for example at your monitoring provider.',
+  article: telemetryArticle,
   read: telemetryPermissions.read,
   create: {
     label: 'New destination',

@@ -12,6 +12,7 @@ import { inMenu } from '../../test/inMenu'
 import { requiredLabels } from '../../test/requiredLabels'
 import { TestAppShell } from '../../test/tenantAccess'
 import { withTenantAccess } from '../../test/tenantAccessFetch'
+import { withoutTelemetry } from '../../test/telemetryFetch'
 import type { ResourceDeploymentState, ResourceRegistration } from '../../api/types'
 import { resourceGroupsModule } from '../platform/PlatformModules'
 import type { WorkloadObservation } from '../operations/types'
@@ -300,7 +301,7 @@ beforeEach(() => {
     }
     return jsonResponse(found)
   })
-  vi.stubGlobal('fetch', withTenantAccess(fetchMock))
+  vi.stubGlobal('fetch', withTenantAccess(withoutTelemetry(fetchMock)))
 })
 afterEach(async () => {
   await act(async () => root.unmount())

@@ -5,6 +5,7 @@ import { lazy } from 'react'
 import type { AppModule } from '../../shell/contracts'
 import { inAnyGroup } from '../../shell/permissions'
 import { TelemetryIcon } from '../../ui/icons'
+import { telemetryArticle } from './article'
 import { destinationSections, telemetryList, telemetryType } from './pages'
 import { telemetryPermissions } from './permissions'
 const DestinationListPage = lazy(() =>
@@ -17,9 +18,9 @@ const DestinationPage = lazy(() =>
   import('./DestinationPage').then((module) => ({ default: module.DestinationPage })),
 )
 
-/** Not in `modules/index.ts` yet: it becomes available with the pages of the services (#198). */
 export const telemetryModule: AppModule = {
   id: 'telemetry',
+  articles: [telemetryArticle],
   views: [
     {
       id: 'telemetry',

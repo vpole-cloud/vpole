@@ -11,12 +11,12 @@ import { TestAppShell } from '../../test/tenantAccess'
 import type { ResourceDeletionConnections } from '../../data/resourceDeletion'
 import { useQuerySession, type QuerySession } from '../../data/querySession'
 import { withTenantAccess } from '../../test/tenantAccessFetch'
+import { withoutTelemetry } from '../../test/telemetryFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { webService } from '../../test/fixtures'
 import { resourceNameRule } from '../../data/resourceName'
 import { seaweedFSModule } from './SeaweedFSModule'
 import { NewSeaweedFSPage } from './NewSeaweedFSPage'
-import { seaweedFSSections } from './pages'
 import { SeaweedFSListPage } from './SeaweedFSListPage'
 import { SeaweedFSPage } from './SeaweedFSPage'
 import type { SeaweedFSBucket } from './types'
@@ -38,7 +38,7 @@ const registry = createAppRegistry([
       component: SeaweedFSListPage,
       pages: {
         new: NewSeaweedFSPage,
-        resource: { component: ObservedPage, sections: seaweedFSSections },
+        resource: { ...view.pages!.resource, component: ObservedPage },
       },
     })),
   },
@@ -233,7 +233,7 @@ beforeEach(() => {
       })
     return requests.unhandled(input, init)
   })
-  vi.stubGlobal('fetch', withTenantAccess(requests.fetch))
+  vi.stubGlobal('fetch', withTenantAccess(withoutTelemetry(requests.fetch)))
 })
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -289,6 +289,18 @@ it.each([
     window.dispatchEvent(new Event('blur'))
   })
   expect(container.textContent).not.toContain('only-test-value')
+})
+
+it('shows where its telemetry goes and lets the reader choose', async () => {
+  await render('Owner')
+  expect(container.textContent).toContain(
+    'This service has no choice of its own, and Apps has no default.',
+  )
+  expect(visible('Choose a destination')?.getAttribute('href')).toBe(
+    '/seaweedfs/instance/telemetry',
+  )
+  await act(async () => visible('Choose a destination')!.click())
+  expect(container.textContent).toContain('Where to send telemetry')
 })
 
 it('offers every key only to administrators', async () => {

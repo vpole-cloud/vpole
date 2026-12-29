@@ -7,6 +7,7 @@ import { ResourceEndpoints } from '../../ui/ResourceEndpoints'
 import { UsedResources } from '../../ui/UsedResources'
 import { RecentChanges } from '../audit/RecentChanges'
 import { resourceConnectionPermissions } from '../operations/permissions'
+import { ServiceTelemetry, type TelemetryServiceOnPage } from '../telemetry/ServiceTelemetry'
 import { webServiceType } from './pages'
 import { RunningNow } from './RunningNow'
 import type { WebService } from './types'
@@ -15,10 +16,12 @@ import { WithPods } from './WithPods'
 /** What runs now, where it answers and what it uses. */
 export function WebServiceOverview({
   service,
+  telemetry,
   canConfigure,
   onRefresh,
 }: {
   service: WebService
+  telemetry: TelemetryServiceOnPage
   canConfigure: boolean
   /** Reads the service again. */
   onRefresh: () => Promise<unknown>
@@ -49,6 +52,7 @@ export function WebServiceOverview({
           />
         )}
       </div>
+      <ServiceTelemetry service={telemetry} />
       <RecentChanges
         resourceType={webServiceType}
         resourceId={id}

@@ -5,6 +5,7 @@ import type { PaginatedResponse, Tenant, TenantRole } from '../../src/types'
 import { openCluster } from '../../src/test/cluster'
 import { accessFor, groupAccessFor } from '../../src/test/permissionCatalog'
 import type { FakePoleApi, RecordedRequest } from './fakePoleApi'
+import { serviceTelemetry } from './telemetry'
 
 export const alpha: Tenant = { id: 'tenant-a', name: 'Alpha', role: 'Owner', isDefault: true }
 export const beta: Tenant = { id: 'tenant-b', name: 'Beta', role: 'Viewer', isDefault: false }
@@ -27,6 +28,17 @@ export const gitOpsPage = <T>(request: RecordedRequest, items: T[] = [], hasMore
   hasMore,
 })
 
+/** Nobody has chosen where telemetry goes. */
+const noTelemetry = (api: FakePoleApi) => {
+  api.on('GET', '/api/v1/telemetry/bindings', ({ query }) => ({
+    body: serviceTelemetry(query.get('resourceType')!, query.get('resourceId')!),
+  }))
+  api.problem('GET', /^\/api\/v1\/telemetry\/group-defaults\/[^/]+$/, 404, {
+    detail: 'The resource group has no default.',
+    code: 'telemetry.group-default-not-found',
+  })
+}
+
 /**
  * The tenants the signed-in user belongs to, and the effective permissions the API answers for
  * each tenant's role. Another tenant is refused as the API refuses a non-member.
@@ -45,6 +57,8 @@ export const memberOf = (api: FakePoleApi, ...tenants: Tenant[]) => {
   })
   // Every tenant member may read it, and every creation form does.
   api.json('GET', '/api/v1/cluster', openCluster)
+  // The pages of all services and groups do.
+  noTelemetry(api)
   return api.json('GET', '/api/v1/tenants', tenants)
 }
 

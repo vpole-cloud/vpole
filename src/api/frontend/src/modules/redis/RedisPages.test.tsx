@@ -10,6 +10,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { strictFetch } from '../../test/http'
 import { TestAppShell } from '../../test/tenantAccess'
 import { withTenantAccess } from '../../test/tenantAccessFetch'
+import { withoutTelemetry } from '../../test/telemetryFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { useQuerySession, type QuerySession } from '../../data/querySession'
 import type { RedisService } from '../../types'
@@ -18,7 +19,6 @@ import { guideModule } from '../guide/GuideModule'
 import { redisModule } from './RedisModule'
 import { overviewModule } from '../platform/PlatformModules'
 import { NewRedisPage } from './NewRedisPage'
-import { redisSections } from './pages'
 import { RedisListPage } from './RedisListPage'
 import { RedisPage } from './RedisPage'
 import { isResourceName, resourceNamePattern } from '../../data/resourceName'
@@ -44,7 +44,7 @@ const registry = createAppRegistry([
       component: observed(RedisListPage),
       pages: {
         new: observed(NewRedisPage),
-        resource: { component: observed(RedisPage), sections: redisSections },
+        resource: { ...view.pages!.resource, component: observed(RedisPage) },
       },
     })),
   },
@@ -316,7 +316,7 @@ beforeEach(() => {
       return json({ items: [], totalCount: 0, pageNumber: 1, pageSize: 8 })
     return requests.unhandled(input, init)
   })
-  vi.stubGlobal('fetch', withTenantAccess(fetchMock))
+  vi.stubGlobal('fetch', withTenantAccess(withoutTelemetry(fetchMock)))
 })
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -422,6 +422,20 @@ async function open() {
   await render()
   await click('orders')
 }
+
+it('shows where its telemetry goes and lets the reader choose, with one read of the group', async () => {
+  await open()
+  expect(text()).toContain(
+    'This service has no choice of its own, and Applications has no default.',
+  )
+  const reads = fetchMock.mock.calls.filter(([url]) =>
+    String(url).endsWith('/resource-groups/group'),
+  )
+  expect(reads).toHaveLength(1)
+  await click('Choose a destination')
+  expect(window.location.pathname).toBe('/redis/database/telemetry')
+  expect(text()).toContain('Where to send telemetry')
+})
 
 it('shows the Redis service activity from its resource history', async () => {
   await open()

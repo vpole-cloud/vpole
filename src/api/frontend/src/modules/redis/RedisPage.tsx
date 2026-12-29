@@ -26,6 +26,9 @@ import { ResourceActivity } from '../audit/ResourceActivity'
 import { isUnsettled } from '../operations/deploymentStatus'
 import { computeText, restarts } from '../operations/instanceFacts'
 import { resourceDeploymentPermissions } from '../operations/permissions'
+import { telemetrySection } from '../telemetry/pages'
+import { ServiceTelemetry } from '../telemetry/ServiceTelemetry'
+import { ServiceTelemetryForm } from '../telemetry/ServiceTelemetryForm'
 import { useDeploymentRetry } from '../operations/useDeploymentRetry'
 import { useObservedPods, type ObservedPods } from '../operations/useObservedPods'
 import { redisList, redisSections, redisType } from './pages'
@@ -153,6 +156,7 @@ function Service({
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [visited, setVisited] = useState(section === 'configuration')
   const [configurationDirty, setConfigurationDirty] = useState(false)
+  const [telemetryDirty, setTelemetryDirty] = useState(false)
   if (section === 'configuration' && !visited) setVisited(true)
   const afterWrite = async () => {
     await Promise.all([
@@ -173,6 +177,13 @@ function Service({
   // A service that Git prepared and never configured can be deleted too.
   const canDelete =
     canEditDesiredConfiguration(can.delete, redis.gitOps) && lifecycle !== 'Deleting'
+  const telemetry = {
+    resourceType: redisType,
+    resourceId: id,
+    resourceGroupId,
+    name: redis.name,
+    deleting: lifecycle === 'Deleting',
+  }
   return (
     <ResourcePage
       id={id}
@@ -261,10 +272,12 @@ function Service({
           )}
         </>
       }
-      section={section}
+      section={section === telemetrySection ? 'overview' : section}
       sections={redisSections.map((item) => ({
         ...item,
-        dirty: item.id === 'configuration' && configurationDirty,
+        dirty:
+          (item.id === 'overview' && telemetryDirty) ||
+          (item.id === 'configuration' && configurationDirty),
       }))}
     >
       {section === 'overview' && (
@@ -292,6 +305,7 @@ function Service({
               allHref={navigation.href('redis', id, 'activity')}
             />
           </div>
+          <ServiceTelemetry service={telemetry} />
           {deployed && (
             <Disclosure title="Deployment details" open={detailsOpen} onToggle={setDetailsOpen}>
               <DeploymentDetails
@@ -323,6 +337,11 @@ function Service({
           />
         </div>
       )}
+      <ServiceTelemetryForm
+        service={telemetry}
+        shown={section === telemetrySection}
+        onDirtyChange={setTelemetryDirty}
+      />
       {section === 'operations' && (
         <ResourceOperations
           live

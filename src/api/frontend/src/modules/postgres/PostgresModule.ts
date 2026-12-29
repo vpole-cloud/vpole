@@ -7,6 +7,7 @@ import { lazy } from 'react'
 import { inAnyGroup } from '../../shell/permissions'
 import { postgresPermissions } from './permissions'
 import { postgresSections } from './pages'
+import { telemetryForm } from '../telemetry/pages'
 const PostgresListPage = lazy(() =>
   import('./PostgresListPage').then((module) => ({ default: module.PostgresListPage })),
 )
@@ -28,7 +29,7 @@ export const postgresModule: AppModule = {
       component: PostgresListPage,
       pages: {
         new: NewPostgresPage,
-        resource: { component: PostgresPage, sections: postgresSections },
+        resource: { component: PostgresPage, sections: [...postgresSections, telemetryForm] },
       },
       access: 'tenant',
     },
