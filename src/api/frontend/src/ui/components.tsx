@@ -147,17 +147,18 @@ export function Field({
   const suffixId = `${labelId}-suffix`
   const marked =
     required || Children.toArray(children).some((child) => isControl(child) && child.props.required)
-  const beside = (control: ReactElement) =>
-    suffix ? (
-      <span className="field__with-suffix">
-        {control}
+  // The same parent with and without a suffix. In another one React would make a new control, without
+  // the focus and the typed text of a user who was faster than the request that brings the suffix.
+  const beside = (control: ReactElement) => (
+    <span className={suffix ? 'field__with-suffix' : 'field__without-suffix'}>
+      {control}
+      {suffix && (
         <span className="field__suffix" id={suffixId}>
           {suffix}
         </span>
-      </span>
-    ) : (
-      control
-    )
+      )}
+    </span>
+  )
   const control = Children.map(children, (child) =>
     isControl(child)
       ? beside(
