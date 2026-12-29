@@ -489,8 +489,10 @@ public sealed class WebServiceCommandTests(
         }
     }
 
-    [Fact]
-    public async Task The_registry_access_stays_only_with_the_same_repository()
+    [Theory]
+    [InlineData("other.test", "application")]
+    [InlineData("example.test", "other")]
+    public async Task The_registry_access_stays_only_with_the_same_repository(string server, string repository)
     {
         await PrepareAsync();
         var service = await CreateAsync();
@@ -510,9 +512,9 @@ public sealed class WebServiceCommandTests(
             await SendAsync(
                 other with
                 {
-                    Spec = other.Spec with { Image = new WebServiceImageReference("example.test", "other", "two") },
+                    Spec = other.Spec with { Image = new WebServiceImageReference(server, repository, "two") },
                 }));
-        Assert.Equal(new ImageInfo("example.test", "other", "two", null), (await ServiceAsync()).Spec.Image);
+        Assert.Equal(new ImageInfo(server, repository, "two", null), (await ServiceAsync()).Spec.Image);
     }
 
     [Fact]
