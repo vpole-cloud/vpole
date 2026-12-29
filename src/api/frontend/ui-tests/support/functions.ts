@@ -11,6 +11,7 @@ import type {
 } from '../../src/modules/functions/types'
 import { lastPlannedTime } from '../../src/data/cronSchedule'
 import type { GitOpsStatus } from '../../src/data/gitOps'
+import type { ResourceDeletionConnections } from '../../src/data/resourceDeletion'
 import type { FakePoleApi } from './fakePoleApi'
 import { auditPage, placement, type resourceGroup } from './resources'
 import { page } from './world'
@@ -322,6 +323,7 @@ export const functionPages = (
     deployment?: Record<string, unknown>
     connections?: unknown[]
     runs?: RunFixture[]
+    deletion?: ResourceDeletionConnections
   },
 ) => {
   const root = `/api/v1/function-apps/${state.app.id}`
@@ -330,6 +332,10 @@ export const functionPages = (
   api.on('GET', `${root}/revisions`, () => ({ body: state.releases }))
   api.on('GET', `${root}/invocations`, ({ query }) => ({
     body: runsOf(state.runs ?? [], query.get('failedOnly')),
+  }))
+  // Commands name the function.
+  api.on('GET', `/api/v1/function-apps/${state.app.name}/deletion`, () => ({
+    body: state.deletion ?? { confirmation: null, visible: [], hiddenCount: 0 },
   }))
   api.on('GET', `${root}/usage`, () => ({
     body: { aggregatedThroughUtc: null, buckets: state.usage ?? [] },

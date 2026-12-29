@@ -1,8 +1,11 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useState } from 'react'
 import { fetchResourceDeploymentSet, fetchResourceGroup } from '../../api'
+import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { useApiScope } from '../../data/useApiScope'
+import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useVisibleRefresh } from '../../hooks/useVisibleRefresh'
@@ -10,6 +13,8 @@ import { groupInterests } from '../../realtime/resourceInterests'
 import { useAppServices } from '../../shell/AppContext'
 import { Button, EmptyState, Notice } from '../../ui/components'
 import { GitOwnershipNotice } from '../../ui/GitOwnershipNotice'
+import { ChevronIcon } from '../../ui/icons'
+import { Menu } from '../../ui/Menu'
 import { PlacementFailure } from '../../ui/PlacementSummary'
 import { PageHeader, ResourceNotFound, ResourcePage } from '../../ui/ResourcePage'
 import { ResourceActivity } from '../audit/ResourceActivity'
@@ -17,12 +22,14 @@ import { isUnsettled } from '../operations/deploymentStatus'
 import { resourceDeploymentPermissions } from '../operations/permissions'
 import { useDeploymentRetry } from '../operations/useDeploymentRetry'
 import { fetchFunction, fetchFunctionReleases } from './api'
+import { FunctionDeletionDialog } from './FunctionDeletionDialog'
 import { FunctionDeployments } from './FunctionDeployments'
 import { FunctionOverview } from './FunctionOverview'
 import { FunctionRuns } from './FunctionRuns'
 import { FunctionStatus } from './FunctionStatus'
 import { handlersText, isChanging, servingRelease } from './model'
 import { functionSections, functionsTitle, functionType } from './pages'
+import { functionPermissions } from './permissions'
 import { ReleaseProblem } from './ReleaseProblem'
 import type { FunctionDetails } from './types'
 import { useRefreshOn } from './useRefreshOn'
@@ -80,6 +87,7 @@ export function FunctionPage({ id, section }: { id: string; section: string }) {
       parent={parent}
       failure={read.failure}
       onRefresh={read.refresh}
+      onRefreshAfterWrite={read.refreshAfterWrite}
     />
   )
 }
@@ -90,6 +98,7 @@ function OpenFunction({
   parent,
   failure,
   onRefresh,
+  onRefreshAfterWrite,
 }: {
   details: FunctionDetails
   section: string
@@ -97,9 +106,10 @@ function OpenFunction({
   /** Why the last read failed. It stays until a read succeeds. */
   failure: string
   onRefresh: () => Promise<unknown>
+  onRefreshAfterWrite: () => Promise<unknown>
 }) {
   const { api, tenant, navigation } = useAppServices()
-  const { credential } = useApiScope(api)
+  const { credential, identity, invalidate } = useProviderInvalidation(api)
   const { functionApp } = details
   const { id, resourceGroupId, handlerCounts, status } = functionApp
   const changing = isChanging(functionApp)
@@ -112,7 +122,12 @@ function OpenFunction({
   })
   // A release appeared, became live or failed.
   useRefreshOn(
-    [status, functionApp.activeRevisionId, functionApp.pendingRevisionId].join(),
+    [
+      status,
+      functionApp.revision,
+      functionApp.activeRevisionId,
+      functionApp.pendingRevisionId,
+    ].join(),
     releases.refreshAfterWrite,
   )
   const group = useScopedQuery({
@@ -123,6 +138,24 @@ function OpenFunction({
     load: (signal) =>
       fetchResourceGroup(api.baseUrl, resourceGroupId, credential(), api.tenantId, signal),
   })
+  const [deleting, setDeleting] = useState(false)
+  const mayDelete = tenant.can(functionPermissions.delete, { resourceGroupId })
+  // A function that Git prepared and never configured can be deleted too.
+  const canDelete =
+    canEditDesiredConfiguration(mayDelete, functionApp.gitOps) && status !== 'Deleting'
+  const afterWrite = async () => {
+    await Promise.all([
+      onRefreshAfterWrite(),
+      invalidate([
+        ['functions', 'inventory'],
+        ['resource-groups'],
+        ['overview'],
+        ['operations'],
+        ['health'],
+        ['audit-records'],
+      ]),
+    ])
+  }
   return (
     <ResourcePage
       id={id}
@@ -144,6 +177,31 @@ function OpenFunction({
         </>
       }
       status={<FunctionStatus status={status} />}
+      actions={
+        canDelete && (
+          <Menu
+            label="More actions"
+            className="ui-menu--actions"
+            trigger={
+              <>
+                More actions <ChevronIcon />
+              </>
+            }
+            groups={[
+              {
+                items: [
+                  {
+                    id: 'delete',
+                    label: 'Delete function',
+                    danger: true,
+                    onSelect: () => setDeleting(true),
+                  },
+                ],
+              },
+            ]}
+          />
+        )
+      }
       notices={
         <>
           <GitOwnershipNotice status={functionApp.gitOps} />
@@ -192,6 +250,15 @@ function OpenFunction({
           resourceType={functionType}
           resourceId={id}
           resourceGroupId={resourceGroupId}
+        />
+      )}
+      {deleting && canDelete && (
+        <FunctionDeletionDialog
+          app={functionApp}
+          scopeKey={`${identity}:${id}:${mayDelete}`}
+          onClose={() => setDeleting(false)}
+          onDeleted={afterWrite}
+          onRefused={onRefreshAfterWrite}
         />
       )}
     </ResourcePage>

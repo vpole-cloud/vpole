@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { ApiError } from '../../api/transport'
 import type { StatusTone } from '../../ui/components'
 import type {
   FunctionApp,
@@ -121,4 +122,21 @@ export function axisTop(highest: number) {
   const power = 10 ** Math.floor(Math.log10(highest))
   const top = [1, 2, 4, 5, 10].map((step) => step * power).find((value) => value >= highest)!
   return top % 2 ? top + 1 : top
+}
+
+const deletionRefusals: Record<string, string> = {
+  'version-changed':
+    'The function got a new release after this page read it, so nothing was deleted. You can delete it with that release now.',
+  'connections-not-confirmed':
+    'Its connections changed, so nothing was deleted. Check the list again before you delete the function.',
+  'deletion-changed':
+    'The function changed at the same moment, so nothing was deleted. You can try again.',
+  'secret-bindings-removal-required':
+    'Git manages the access of this function to a secret, so nothing was deleted. Remove that binding in the Git repository first, and then delete the function.',
+}
+/** Why the server did not delete a function. */
+export function deletionRefusal(error: unknown) {
+  if (!(error instanceof Error)) return undefined
+  const code = error instanceof ApiError ? error.code.replace('function-apps.', '') : ''
+  return Object.hasOwn(deletionRefusals, code) ? deletionRefusals[code] : error.message
 }

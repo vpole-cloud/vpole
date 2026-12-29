@@ -123,6 +123,12 @@ const byId = <T extends { id: string }>(
   })
 }
 
+const connected = (end: { resourceType: string; resourceId: string; name: string }) => ({
+  resourceType: end.resourceType,
+  resourceId: end.resourceId,
+  name: end.name,
+})
+
 /**
  * What the deletion dialog of a kind asks to confirm. Only the first resource has connections, so both forms of the
  * dialog can be seen.
@@ -425,6 +431,23 @@ export const tenantReads = (
   }))
   byId(api, functions, known.functions, ({ app, releases }) => functionDetails(app, releases))
   byId(api, functions, known.functions, ({ releases }) => releases, '/revisions')
+  api.on('GET', new RegExp(`^${functions}/[^/]+/deletion$`), ({ path }) => {
+    const item = known.functions.find(({ name }) => `${functions}/${name}/deletion` === path)
+    if (!item) return notFound
+    const visible = known.connections.filter(({ source }) => source.resourceId === item.id)
+    return {
+      body: {
+        confirmation: visible.length ? 'sandbox-connections' : null,
+        visible: visible.map(({ id, name, source, destination }) => ({
+          id,
+          name,
+          source: connected(source),
+          destination: connected(destination),
+        })),
+        hiddenCount: 0,
+      },
+    }
+  })
   byId(
     api,
     functions,

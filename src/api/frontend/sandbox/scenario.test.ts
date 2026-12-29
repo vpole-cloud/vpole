@@ -72,6 +72,8 @@ const details = [
   '/function-apps/fn-shop-jobs/invocations?take=200&failedOnly=true',
   '/function-apps/fn-shop-jobs/usage?fromUtc=2026-11-01T09:00:00.000Z',
   '/function-apps/fn-nightly-jobs',
+  '/function-apps/shop-jobs/deletion',
+  '/function-apps/webhooks/deletion',
   '/resource-deployments/?resourceType=pole/function-app&resourceId=fn-shop-jobs',
   '/web-services/svc-checkout',
   '/web-services/svc-checkout/changes',

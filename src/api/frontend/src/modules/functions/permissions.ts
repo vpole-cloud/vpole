@@ -6,5 +6,6 @@ import { groupPermission } from '../../shell/permissions'
 export const functionPermissions = {
   read: groupPermission('pole/functions.read'),
   write: groupPermission('pole/functions.write'),
+  delete: groupPermission('pole/functions.delete'),
   logsRead: groupPermission('pole/functions.logs.read'),
 }
