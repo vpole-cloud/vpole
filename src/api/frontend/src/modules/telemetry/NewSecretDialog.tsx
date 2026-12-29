@@ -47,7 +47,6 @@ export function NewSecretDialog({
   const dialog = useRef<HTMLDialogElement>(null)
   const first = useRef<HTMLInputElement>(null)
   const titleId = useId()
-  useModalDialog(dialog, first)
   const scopes = useSecretQuery(
     eligibilityKeys.scopes(group.id),
     (token, signal) => fetchIsolationScopes(api.baseUrl, group.id, token, api.tenantId, signal),
@@ -68,6 +67,13 @@ export function NewSecretDialog({
     },
     [clear, cancel],
   )
+  // Back can hide the section with this dialog. A request that is being sent then finishes, because canceled, its
+  // result is unknown: its secret still gets into the draft, and a refusal is shown when the section is back.
+  const onHidden = () => {
+    clear('left')
+    if (!mutation.busy) onClose()
+  }
+  useModalDialog(dialog, onHidden, first)
   const stillEntered = useClearOnLeave(forget, values.filled)
   useUnsavedChanges(Boolean(name || values.filled), 'New secret')
   const [{ key, value }] = values.rows

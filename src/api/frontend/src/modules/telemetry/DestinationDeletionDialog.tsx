@@ -73,7 +73,7 @@ function InUse({ destination, groupName, onClose }: Props) {
   const users = read.resource?.visible
   const usage = destination.usedBy
   const visible = Boolean(usage && (usage.groupDefaults || usage.resources))
-  useModalDialog(dialog)
+  useModalDialog(dialog, onClose)
   return (
     <dialog className="ui-dialog" ref={dialog} aria-labelledby={titleId} onCancel={onClose}>
       <h2 id={titleId}>{destination.name} is in use</h2>

@@ -4,7 +4,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { deferred, jsonResponse, strictFetch } from '../../test/http'
 import { inMenu } from '../../test/inMenu'
@@ -856,8 +856,9 @@ it('asks for the value of a secret, and keeps the dialog after a refusal', async
   expect(text()).toContain('Enter the value.')
   expect(writes()).toEqual([])
   await fill('Value', 'Bearer something')
-  refusal = { status: 409, body: { code: 'secrets.name-exists', title: 'Exists' } }
+  refusal = { status: 409, body: { code: 'secrets.name-already-exists' } }
   await submit('dialog form')
+  expect(text()).toContain('Another secret in this tenant already has this name.')
   expect(field('Name').value).toBe('fresh-secret')
 })
 
@@ -890,22 +891,50 @@ it('clears the value after five minutes away and says why', async () => {
   vi.mocked(document.hasFocus).mockRestore()
 })
 
+/** jsdom has no layout, so this reports hidden sections to the open dialogs as the browser does. */
+const reportSections = () => {
+  const reports = new Set<() => void>()
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      private readonly report: () => void
+      constructor(report: () => void) {
+        this.report = report
+      }
+      observe() {
+        reports.add(this.report)
+      }
+      disconnect() {
+        reports.delete(this.report)
+      }
+    },
+  )
+  Object.defineProperty(Element.prototype, 'checkVisibility', {
+    configurable: true,
+    value: function (this: Element) {
+      return shown(this)
+    },
+  })
+  return () => act(async () => reports.forEach((report) => report()))
+}
+const back = () =>
+  act(async () => {
+    const left = new Promise((resolve) =>
+      window.addEventListener('popstate', resolve, { once: true }),
+    )
+    window.history.back()
+    await left
+  })
+
 it('closes the dialogs of the configuration when the Back button shows another section', async () => {
+  const report = reportSections()
   await open('/telemetry/main')
   await click('Configuration')
   await fill('OTLP endpoint', 'https://eu.otlp.example.net')
-  const back = () =>
-    act(async () => {
-      const left = new Promise((resolve) =>
-        window.addEventListener('popstate', resolve, { once: true }),
-      )
-      window.history.back()
-      await left
-    })
-  // A hidden modal dialog would block the page.
   await click('New secret')
   await fill('Value', 'Bearer something')
   await back()
+  await report()
   expect(window.location.pathname).toBe('/telemetry/main')
   expect(container.querySelector('dialog')).toBeNull()
   await click('Configuration ●, unsaved changes')
@@ -917,7 +946,49 @@ it('closes the dialogs of the configuration when the Back button shows another s
   await click('Discard')
   expect(text()).toContain('Discard the changes?')
   await back()
+  await report()
   expect(container.querySelector('dialog')).toBeNull()
+})
+
+describe('a secret that is being created while Back shows another section', () => {
+  let answer: ReturnType<typeof deferred<void>>
+  let report: () => Promise<void>
+  const dialog = () => container.querySelector('dialog')
+  beforeEach(async () => {
+    report = reportSections()
+    await open('/telemetry/main')
+    await click('Configuration')
+    await click('New secret')
+    await fill('Name', 'fresh-secret')
+    await fill('Value', 'Bearer something')
+    answer = deferred<void>()
+    held = answer.promise
+    await submit('dialog form')
+    await back()
+    await report()
+  })
+
+  it('leaves no value in the page, and is selected in the draft when it exists', async () => {
+    expect(dialog()!.open).toBe(false)
+    expect(dialog()!.querySelector<HTMLInputElement>('input[type=password]')?.value ?? '').toBe('')
+    expect(container.innerHTML).not.toContain('Bearer something')
+    await act(async () => answer.resolve())
+    expect(dialog()).toBeNull()
+    await click('Configuration ●, unsaved changes')
+    expect(text()).toContain('fresh-secret')
+    expect(writes()).toHaveLength(1)
+  })
+
+  it('is shown again with the reason when the server refused it', async () => {
+    refusal = { status: 409, body: { code: 'secrets.name-already-exists' } }
+    await act(async () => answer.resolve())
+    await click('Configuration')
+    await report()
+    expect(dialog()!.open).toBe(true)
+    expect(dialog()!.textContent).toContain('Another secret in this tenant already has this name.')
+    expect(dialog()!.textContent).toContain('because you left the form')
+    expect(field('Name').value).toBe('fresh-secret')
+  })
 })
 
 it('says why a secret cannot be created in the scope of the destination', async () => {

@@ -61,7 +61,6 @@ const textsFor = ({ endpoint, protocol, headers, authority }: Connection) => ({
 
 export function DestinationConfiguration({
   destination,
-  shown,
   secrets,
   mayWrite,
   mayUseSecrets,
@@ -69,8 +68,6 @@ export function DestinationConfiguration({
   onDirtyChange,
 }: {
   destination: TelemetryDestination
-  /** Whether the reader is at this section; its draft stays while they look at another one. */
-  shown: boolean
   secrets: SecretChoices
   /** Whether the access of the reader allows changing destinations of the group. */
   mayWrite: boolean
@@ -110,12 +107,6 @@ export function DestinationConfiguration({
   const [discarding, setDiscarding] = useState(false)
   const [creatingSecret, setCreatingSecret] = useState(false)
   const [created, setCreated] = useState<{ index: number } | null>(null)
-  // The Back button changes the section behind an open dialog. A modal dialog that is hidden with its
-  // section still blocks the page, and it would keep the typed value of a secret.
-  if (!shown && (discarding || creatingSecret)) {
-    setDiscarding(false)
-    setCreatingSecret(false)
-  }
 
   const change = (name: SettingName, value: Connection[SettingName]) => {
     // A refusal is about the values that were sent.
