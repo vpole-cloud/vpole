@@ -35,6 +35,26 @@ public sealed class PostgresRoleMatrixTests(
                 "/api/v1/postgres?PageNumber=1&PageSize=10",
                 PostgresPermissions.Read,
                 TenantRole.Viewer),
+            // A disk that shrinks is refused, so a permitted change changes nothing.
+            new GuardedAction(
+                "update cluster",
+                "PUT",
+                "/api/v1/postgres/role-matrix",
+                PostgresPermissions.Write,
+                TenantRole.Member,
+                new { storage = new { sizeGb = 1 } }),
+            new GuardedAction(
+                "delete cluster",
+                "DELETE",
+                "/api/v1/postgres/role-matrix",
+                PostgresPermissions.Delete,
+                TenantRole.Member),
+            new GuardedAction(
+                "read what deleting a cluster removes",
+                "GET",
+                "/api/v1/postgres/role-matrix/deletion",
+                PostgresPermissions.Delete,
+                TenantRole.Member),
         };
 
     private const string ClusterPlaceholder = "{cluster}";

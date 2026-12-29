@@ -3,260 +3,52 @@
 
 namespace Pole.Features.Postgres.Application.Endpoints
 
-open System
 open System.Runtime.CompilerServices
-open System.Threading.Tasks
-open FluentValidation
 open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Http
 open Microsoft.AspNetCore.Mvc
 open Microsoft.AspNetCore.Routing
 open Pole.ASP.Helpers
-open Pole.Features.Audit.Contracts
-open Pole.Features.Core.Multitenancy
-open Pole.Features.Postgres.Domain
+open Pole.Features.Postgres.Application.Commands
 open Pole.Features.Postgres.Application.Common
-open Pole.Features.Postgres.Application
-open Pole.Features.Postgres.Application.Lifecycle
-open Pole.Features.Postgres.Application.Clusters
-open Pole.Features.Quotas.Contracts
 open Pole.Features.ResourceDeployments.Contracts
 open Pole.Mediator
-open Pole.Validation
+
+type DeletePostgresClusterRequest =
+    { [<FromRoute>]
+      Name: string
+      [<Pole.ASP.Helpers.FromTenantHeader>]
+      TenantId: string
+      [<FromQuery(Name = "confirmedConnections")>]
+      ConfirmedConnections: string
+      [<FromHeader(Name = ResourceETag.IfMatch)>]
+      IfMatch: string }
+
+    member this.ToCommand() : DeletePostgres =
+        { TenantId = this.TenantId
+          Name = this.Name
+          ExpectedVersions = ResourceETag.ParseIfMatch(this.IfMatch) |> Option.ofObj
+          ConfirmedConnections = Option.ofObj this.ConfirmedConnections
+          Accepted = None }
 
 type DeletePostgresClusterResponse =
     { Id: string
       Placement: PlacementSummaryDto }
-
-type DeletePostgresClusterOutcome =
-    | PostgresClusterDeletionAccepted of DeletePostgresClusterResponse
-    | DeletePostgresClusterRejected of DeletePostgresClusterError
-
-[<RequiresTenantPermission(PostgresPermissions.Delete)>]
-type DeletePostgresClusterRequest =
-    { [<FromRoute>]
-      ClusterId: string
-      [<Pole.ASP.Helpers.FromTenantHeader>]
-      TenantId: string
-      User: CurrentUser }
-
-    interface IMediatorRequest<DeletePostgresClusterOutcome>
-
-    interface ITenantOperation with
-        member this.TenantId = this.TenantId
-
-    interface ITenantResourceOperation<PostgresCluster> with
-        member this.ResourceId = this.ClusterId
-
-type private DeletePostgresClusterPlan =
-    { Cluster: PostgresCluster
-      CurrentCompute: CurrentResourceDeploymentComputeDto
-      QuotaInput: PostgresQuotaInput }
-
-type private DeletePostgresClusterPreparation =
-    | Completed of DeletePostgresClusterOutcome
-    | ReadyToDelete of DeletePostgresClusterPlan
-
-[<RequireQualifiedAccess>]
-module private DeletePostgresClusterWorkflow =
-    let prepare
-        (loadCluster: LoadPostgresClusterById)
-        (loadDeployment: LoadResourceDeployment)
-        (loadDeploymentCompute: LoadCurrentResourceDeploymentCompute)
-        (request: DeletePostgresClusterRequest)
-        cancellationToken
-        =
-        task {
-            let! cluster = loadCluster.Invoke(request.TenantId, request.ClusterId, cancellationToken)
-
-            match cluster with
-            | None ->
-                return
-                    Completed(
-                        DeletePostgresClusterRejected(
-                            DeletePostgresClusterState(PostgresClusterDeletionNotFound request.ClusterId)
-                        )
-                    )
-            | Some cluster when (cluster.Lifecycle :? DeletingPostgresClusterLifecycle) ->
-                let! placement =
-                    loadDeployment.FindOptionAsync(
-                        cluster.TenantId,
-                        PostgresResourceDeployment.ResourceType,
-                        cluster.Id,
-                        cancellationToken
-                    )
-
-                match placement with
-                | None ->
-                    return
-                        Completed(
-                            DeletePostgresClusterRejected(
-                                DeletePostgresClusterState(PostgresClusterDeletionResourceDeploymentMissing cluster.Id)
-                            )
-                        )
-                | Some placement ->
-                    return
-                        Completed(
-                            PostgresClusterDeletionAccepted(
-                                { Id = cluster.Id
-                                  Placement = placement }
-                            )
-                        )
-            | Some cluster ->
-                let! currentComputeResult =
-                    loadDeploymentCompute.Invoke(
-                        LoadCurrentResourceDeploymentComputeRequest(
-                            cluster.TenantId,
-                            PostgresResourceDeployment.ResourceType,
-                            cluster.Id
-                        ),
-                        cancellationToken
-                    )
-
-                match TypedResultInterop.currentResourceDeploymentCompute currentComputeResult with
-                | Error error -> return Completed(DeletePostgresClusterRejected(DeletePostgresClusterCompute error))
-                | Ok currentCompute ->
-                    let quotaInput =
-                        PostgresQuotaInput.create
-                            currentCompute.Compute.Requests.CpuMillis
-                            currentCompute.Compute.Requests.MemoryMi
-                            (int64 cluster.Spec.Storage)
-                            (int64 cluster.Spec.Instances)
-
-                    return
-                        ReadyToDelete(
-                            { Cluster = cluster
-                              CurrentCompute = currentCompute
-                              QuotaInput = quotaInput }
-                        )
-        }
-
-    let execute
-        (quotaAdmissionExecutor: IQuotaAdmissionExecutor)
-        (beginDeletion: BeginPostgresClusterDeletion)
-        (requestDeploymentDeletion: RequestResourceDeploymentDeletion)
-        (timeProvider: TimeProvider)
-        (appendAuditRecord: AppendTenantAuditRecord)
-        (actor: AuditActor)
-        (plan: DeletePostgresClusterPlan)
-        cancellationToken
-        =
-        quotaAdmissionExecutor.ExecuteOutcomeAsync<PostgresQuotaInput, DeletePostgresClusterOutcome>(
-            ExecuteQuotaAdmissionRequest<PostgresQuotaInput, DeletePostgresClusterOutcome>(
-                plan.Cluster.TenantId,
-                PostgresQuotaResourceKey.create plan.Cluster.Id,
-                DeleteQuotaMutation<PostgresQuotaInput>(plan.QuotaInput),
-                (fun quotaError -> DeletePostgresClusterRejected(DeletePostgresClusterQuota quotaError)),
-                (fun transaction transactionCancellationToken ->
-                    task {
-                        let deleting = plan.Cluster.BeginDeletion(timeProvider.GetUtcNow().UtcDateTime)
-
-                        let! persisted =
-                            beginDeletion.Invoke(
-                                { Current = plan.Cluster
-                                  Replacement = deleting
-                                  ReviewedConnections = null },
-                                transaction.Session,
-                                transactionCancellationToken
-                            )
-
-                        match persisted with
-                        | PostgresError conflict ->
-                            return
-                                transaction.Abort(
-                                    DeletePostgresClusterRejected(DeletePostgresClusterPersistence conflict)
-                                )
-                        | PostgresSuccess() ->
-                            let! deploymentResult =
-                                requestDeploymentDeletion.Invoke(
-                                    ResourceDeploymentMutationRequest(
-                                        plan.Cluster.TenantId,
-                                        PostgresResourceDeployment.ResourceType,
-                                        plan.Cluster.Id,
-                                        plan.CurrentCompute.Compute.Profile
-                                    ),
-                                    transaction.Session,
-                                    transactionCancellationToken
-                                )
-
-                            match TypedResultInterop.resourceDeploymentMutation deploymentResult with
-                            | Error error ->
-                                return
-                                    transaction.Abort(
-                                        DeletePostgresClusterRejected(DeletePostgresClusterDeployment error)
-                                    )
-                            | Ok deployment ->
-                                do!
-                                    appendAuditRecord.Invoke(
-                                        PostgresAudit.record plan.Cluster PostgresAudit.DeletionRequested actor [],
-                                        transaction.Session,
-                                        transactionCancellationToken
-                                    )
-
-                                return
-                                    transaction.Commit(
-                                        PostgresClusterDeletionAccepted(
-                                            { Id = plan.Cluster.Id
-                                              Placement = deployment }
-                                        )
-                                    )
-                    })
-            ),
-            cancellationToken
-        )
-
-type DeletePostgresClusterHandler
-    (
-        loadCluster: LoadPostgresClusterById,
-        beginDeletion: BeginPostgresClusterDeletion,
-        quotaAdmissionExecutor: IQuotaAdmissionExecutor,
-        requestDeploymentDeletion: RequestResourceDeploymentDeletion,
-        loadDeployment: LoadResourceDeployment,
-        loadDeploymentCompute: LoadCurrentResourceDeploymentCompute,
-        timeProvider: TimeProvider,
-        appendAuditRecord: AppendTenantAuditRecord
-    ) =
-    interface IMediatorOutcomeHandler<DeletePostgresClusterRequest, DeletePostgresClusterOutcome> with
-        member _.HandleAsync(request, cancellationToken) =
-            task {
-                let! preparation =
-                    DeletePostgresClusterWorkflow.prepare
-                        loadCluster
-                        loadDeployment
-                        loadDeploymentCompute
-                        request
-                        cancellationToken
-
-                match preparation with
-                | Completed outcome -> return outcome
-                | ReadyToDelete plan ->
-                    return!
-                        DeletePostgresClusterWorkflow.execute
-                            quotaAdmissionExecutor
-                            beginDeletion
-                            requestDeploymentDeletion
-                            timeProvider
-                            appendAuditRecord
-                            (PostgresAudit.user request.User)
-                            plan
-                            cancellationToken
-            }
-
-type DeletePostgresClusterRequestValidator() as this =
-    inherit AbstractValidator<DeletePostgresClusterRequest>()
-    do this.RuleFor(_.ClusterId).MongoObjectId("PostgreSQL cluster ID") |> ignore
 
 [<AbstractClass; Sealed>]
 type DeletePostgresCluster =
     [<Extension>]
     static member MapDeletePostgresClusterEndpoint(endpoints: IEndpointRouteBuilder) =
         endpoints
-            .MapMethod<DeletePostgresCluster>(
-                "/{ClusterId}",
-                nameof DeletePostgresCluster.Handle,
-                EndpointHttpMethod.Delete
-            )
+            .MapMethod<DeletePostgresCluster>("/{Name}", nameof DeletePostgresCluster.Handle, EndpointHttpMethod.Delete)
             .WithName("DeletePostgresCluster")
+            .WithDescription(
+                "Deletes a PostgreSQL database with its data and connections. When it has connections, "
+                + "confirmedConnections must be the confirmation that GET /postgres/{name}/deletion returned; a missing "
+                + "or outdated one is a 409. With If-Match, only the version that a read returned as its ETag is "
+                + "deleted; otherwise the answer is 412."
+            )
+            .Sends<DeletePostgres>()
             .WithAuditActions(PostgresAudit.DeletionRequested)
             .Produces<DeletePostgresClusterResponse>(StatusCodes.Status202Accepted)
         |> ignore
@@ -270,11 +62,16 @@ type DeletePostgresCluster =
             cancellationToken: System.Threading.CancellationToken
         ) =
         task {
-            let! result = mediator.Send(request, cancellationToken)
+            let! result = mediator.Send(request.ToCommand(), cancellationToken)
 
             return
                 result.ToHttpResult(fun outcome ->
                     match outcome with
-                    | PostgresClusterDeletionAccepted value -> Results.Accepted(value = value)
-                    | DeletePostgresClusterRejected error -> (PostgresHttpMappings.mapDeleteError error).ToHttpResult())
+                    | PostgresCommandSaved saved ->
+                        Results.Accepted(
+                            value =
+                                { DeletePostgresClusterResponse.Id = saved.ClusterId
+                                  Placement = saved.Placement }
+                        )
+                    | PostgresCommandRefused error -> (PostgresHttpMappings.mapCommandError error).ToHttpResult())
         }

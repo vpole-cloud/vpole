@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Features.Postgres.Application.Commands;
 using Pole.Features.Postgres.Application.Common;
 using Pole.Features.Postgres.Application.Endpoints;
 using Pole.Mediator;
@@ -20,15 +21,15 @@ internal static class PostgresOutcomeAssertions
             _ => throw new XunitException("Unknown PostgreSQL cluster creation outcome."),
         };
 
-    public static UpdatePostgresClusterResponse AssertUpdated(
-        this MediatorResult<UpdatePostgresClusterOutcome> result) => HandlerOutcome(result) switch
-    {
-        UpdatePostgresClusterOutcome.PostgresClusterUpdated updated => updated.Item,
-        UpdatePostgresClusterOutcome.UpdatePostgresClusterRejected rejected => throw Unexpected(
-            "PostgreSQL cluster update",
-            rejected.Item),
-        _ => throw new XunitException("Unknown PostgreSQL cluster update outcome."),
-    };
+    public static PostgresSaved AssertSaved(this MediatorResult<PostgresCommandOutcome> result) =>
+        HandlerOutcome(result) switch
+        {
+            PostgresCommandOutcome.PostgresCommandSaved saved => saved.Item,
+            PostgresCommandOutcome.PostgresCommandRefused refused => throw Unexpected(
+                "PostgreSQL command",
+                refused.Item),
+            _ => throw new XunitException("Unknown PostgreSQL command outcome."),
+        };
 
     public static UpdatePostgresClusterPasswordResponse AssertPasswordUpdated(
         this MediatorResult<UpdatePostgresClusterPasswordOutcome> result) => HandlerOutcome(result) switch
@@ -47,16 +48,6 @@ internal static class PostgresOutcomeAssertions
         GetPostgresClusterConnectionStringOutcome.GetPostgresClusterConnectionStringRejected rejected =>
             throw Unexpected("PostgreSQL connection string", rejected.Item),
         _ => throw new XunitException("Unknown PostgreSQL connection string outcome."),
-    };
-
-    public static DeletePostgresClusterResponse AssertDeletionAccepted(
-        this MediatorResult<DeletePostgresClusterOutcome> result) => HandlerOutcome(result) switch
-    {
-        DeletePostgresClusterOutcome.PostgresClusterDeletionAccepted accepted => accepted.Item,
-        DeletePostgresClusterOutcome.DeletePostgresClusterRejected rejected => throw Unexpected(
-            "PostgreSQL cluster deletion",
-            rejected.Item),
-        _ => throw new XunitException("Unknown PostgreSQL cluster deletion outcome."),
     };
 
     private static TOutcome HandlerOutcome<TOutcome>(MediatorResult<TOutcome> result)

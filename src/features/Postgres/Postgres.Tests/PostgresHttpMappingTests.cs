@@ -3,6 +3,7 @@
 
 using System.Net;
 using Pole.Features.ComputeProfiles.Contracts;
+using Pole.Features.Postgres.Application.Commands;
 using Pole.Features.Postgres.Application.Common;
 using Pole.Features.Postgres.Application.Creation;
 using Pole.Features.Postgres.Application.Endpoints;
@@ -15,10 +16,10 @@ public sealed class PostgresHttpMappingTests
     [Fact]
     public void PostgresOutcomeMapsProviderOwnedComputeError()
     {
-        var error = UpdatePostgresClusterError.NewUpdateCompute(
+        var error = PostgresCommandError.NewCompute(
             new ComputeProfileResolutionError(new ComputeProfileNotFound("compute-1")));
 
-        var problem = PostgresHttpMappings.mapUpdateError(error);
+        var problem = PostgresHttpMappings.mapCommandError(error);
 
         Assert.Equal((int)HttpStatusCode.NotFound, problem.StatusCode);
         Assert.Equal("compute-profiles.not-found", problem.Code);

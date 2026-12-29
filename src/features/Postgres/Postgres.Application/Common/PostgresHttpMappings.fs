@@ -13,9 +13,11 @@ open Pole.Features.Postgres.Application.Creation
 open Pole.Features.Postgres.Application.Credentials
 open Pole.Features.Postgres.Application.Lifecycle
 open Pole.Features.Postgres.Application.Clusters
+open Pole.Features.Postgres.Application.Commands
 open Pole.Features.Quotas.Contracts.HttpMapping
 open Pole.Features.ResourceDeployments.Contracts.HttpMapping
 open Pole.Features.ResourceGroups.Contracts.HttpMapping
+open Pole.Features.Secrets.Contracts
 open Pole.Features.StorageProfiles.Contracts.HttpMapping
 
 [<RequireQualifiedAccess>]
@@ -54,35 +56,6 @@ module PostgresHttpMappings =
 
         HttpProblem(int status, PoleProblemTypeId.FromCode(code), title, code)
 
-    let private mapUpdateState (error: UpdatePostgresClusterStateError) =
-        match error with
-        | PostgresClusterSynchronousHaRequired clusterId ->
-            problem
-                HttpStatusCode.BadRequest
-                "postgres.synchronous-ha-required"
-                "Synchronous HA PostgreSQL requires at least three instances"
-                clusterId
-        | PostgresClusterStorageShrinkUnsupported clusterId ->
-            problem
-                HttpStatusCode.UnprocessableEntity
-                "postgres.storage-shrink-unsupported"
-                "PostgreSQL storage cannot shrink"
-                clusterId
-        | PostgresClusterUpdateNotFound clusterId ->
-            notFound clusterId
-        | PostgresClusterUpdateUnavailable clusterId ->
-            problem
-                HttpStatusCode.Conflict
-                "postgres.update-unavailable"
-                "PostgreSQL cluster cannot be updated in its current lifecycle"
-                clusterId
-        | UpdatePostgresClusterStateError.PostgresClusterComputeRuntimeClassUnsupported clusterId ->
-            problem
-                HttpStatusCode.UnprocessableEntity
-                "postgres.compute.runtime-class-unsupported"
-                "CloudNativePG compute profiles cannot specify a runtime class"
-                clusterId
-
     let private mapPasswordState (error: UpdatePostgresClusterPasswordStateError) =
         match error with
         | PostgresClusterPasswordNotFound clusterId ->
@@ -92,17 +65,6 @@ module PostgresHttpMappings =
                 HttpStatusCode.Conflict
                 "postgres.password.rotation-unavailable"
                 "Credentials cannot be rotated while the PostgreSQL cluster is being deleted"
-                clusterId
-
-    let private mapDeleteState (error: DeletePostgresClusterStateError) =
-        match error with
-        | PostgresClusterDeletionNotFound clusterId ->
-            notFound clusterId
-        | PostgresClusterDeletionResourceDeploymentMissing clusterId ->
-            problem
-                HttpStatusCode.Conflict
-                "postgres.deletion-deployment-missing"
-                "Deleting PostgreSQL cluster has no resource deployment"
                 clusterId
 
     let private mapGetById (error: GetPostgresClusterByIdError) =
@@ -172,50 +134,6 @@ module PostgresHttpMappings =
                 "The combined UTF-8 credential values must not exceed 64 KiB"
                 clusterId
 
-    let private mapUpdateConflict (error: PostgresClusterUpdateConflict) =
-        match error.Reason with
-        | PostgresMutationConflictReason.ManagedDatabaseDependency ->
-            problem HttpStatusCode.Conflict "postgres.managed-database-dependency"
-                "Managed databases still depend on this synchronous HA PostgreSQL cluster" error.ClusterId
-        | PostgresMutationConflictReason.GitOwnedConfiguration ->
-            problem
-                HttpStatusCode.Conflict
-                "postgres.git-owned-configuration"
-                "Git owns this PostgreSQL configuration"
-                error.ClusterId
-        | PostgresMutationConflictReason.ExpectedRevisionConflict ->
-            problem
-                HttpStatusCode.Conflict
-                "postgres.update.concurrent-change"
-                "PostgreSQL cluster changed concurrently"
-                error.ClusterId
-        | _ -> invalidArg "error" "Unsupported PostgreSQL mutation conflict."
-
-    let private mapDeletionConflict (error: PostgresClusterDeletionConflict) =
-        match error.Reason with
-        | PostgresMutationConflictReason.SecretBindingsRequireRemoval ->
-            problem
-                HttpStatusCode.Conflict
-                "postgres.secret-bindings-removal-required"
-                "Remove Git-owned Secret bindings before deleting the PostgreSQL cluster"
-                error.ClusterId
-        | PostgresMutationConflictReason.ManagedDatabaseDependency ->
-            problem HttpStatusCode.Conflict "postgres.managed-database-dependency"
-                "Managed databases still depend on this synchronous HA PostgreSQL cluster" error.ClusterId
-        | PostgresMutationConflictReason.GitOwnedConfiguration ->
-            problem
-                HttpStatusCode.Conflict
-                "postgres.git-owned-configuration"
-                "Git owns this PostgreSQL configuration"
-                error.ClusterId
-        | PostgresMutationConflictReason.ExpectedRevisionConflict ->
-            problem
-                HttpStatusCode.Conflict
-                "postgres.deletion.concurrent-change"
-                "PostgreSQL cluster changed concurrently while deletion was being accepted"
-                error.ClusterId
-        | _ -> invalidArg "error" "Unsupported PostgreSQL mutation conflict."
-
     let private mapNameAlreadyExists (error: PostgresClusterNameAlreadyExists) =
         let extensions = Dictionary<string, obj>()
         extensions.Add("name", error.Name)
@@ -240,23 +158,123 @@ module PostgresHttpMappings =
         | CreateNameAlreadyExists value -> mapNameAlreadyExists value
         | CreateQuota value -> QuotaContractHttpMappings.MapExecutionError(value)
 
-    let mapDeleteError (error: DeletePostgresClusterError) =
-        match error with
-        | DeletePostgresClusterState value -> mapDeleteState value
-        | DeletePostgresClusterCompute value -> ResourceDeploymentContractHttpMappings.MapComputeError(value)
-        | DeletePostgresClusterPersistence value -> mapDeletionConflict value
-        | DeletePostgresClusterDeployment value -> ResourceDeploymentContractHttpMappings.MapMutationError(value)
-        | DeletePostgresClusterQuota value -> QuotaContractHttpMappings.MapExecutionError(value)
+    let private refusal (status: HttpStatusCode) code title (extensions: (string * obj) list) =
+        HttpProblem(
+            int status,
+            PoleProblemTypeId.FromCode(code),
+            title,
+            code,
+            extensions = Dictionary<string, obj>(dict extensions)
+        )
 
-    let mapUpdateError (error: UpdatePostgresClusterError) =
+    let private mapCommandConflict clusterId (reason: PostgresMutationConflictReason) =
+        match reason with
+        | PostgresMutationConflictReason.SecretBindingsRequireRemoval ->
+            problem
+                HttpStatusCode.Conflict
+                "postgres.secret-bindings-removal-required"
+                "Remove Git-owned Secret bindings before deleting the PostgreSQL cluster"
+                clusterId
+        | PostgresMutationConflictReason.ManagedDatabaseDependency ->
+            problem
+                HttpStatusCode.Conflict
+                "postgres.managed-database-dependency"
+                "Managed databases still depend on this synchronous HA PostgreSQL cluster"
+                clusterId
+        | PostgresMutationConflictReason.GitOwnedConfiguration ->
+            problem
+                HttpStatusCode.Conflict
+                "postgres.git-owned-configuration"
+                "Git owns this PostgreSQL configuration"
+                clusterId
+        | PostgresMutationConflictReason.ExpectedRevisionConflict ->
+            problem
+                HttpStatusCode.Conflict
+                "postgres.concurrent-change"
+                "PostgreSQL cluster changed concurrently"
+                clusterId
+        | _ -> invalidArg (nameof reason) "Unsupported PostgreSQL mutation conflict."
+
+    let mapCommandError (error: PostgresCommandError) =
         match error with
-        | UpdateState value -> mapUpdateState value
-        | UpdateCompute value -> ComputeProfileContractHttpMappings.MapResolutionError(value)
-        | UpdateCurrentCompute value -> ResourceDeploymentContractHttpMappings.MapComputeError(value)
-        | UpdateStorage value -> StorageProfileContractHttpMappings.MapResolutionError(value)
-        | UpdateDeployment value -> ResourceDeploymentContractHttpMappings.MapMutationError(value)
-        | UpdateQuota value -> QuotaContractHttpMappings.MapExecutionError(value)
-        | UpdateConflict value -> mapUpdateConflict value
+        | PostgresCommandError.NameNotFound name ->
+            let missing = PostgresClusterGroupLocator.NotFound
+            refusal HttpStatusCode.NotFound missing.Code missing.Title [ "name", name ]
+        | PostgresCommandError.RevisionChanged clusterId ->
+            problem
+                HttpStatusCode.PreconditionFailed
+                "postgres.revision-changed"
+                "PostgreSQL cluster changed after you read it"
+                clusterId
+        | PostgresCommandError.Conflict(clusterId, reason) -> mapCommandConflict clusterId reason
+        | PostgresCommandError.ClusterDeleting clusterId ->
+            problem
+                HttpStatusCode.Conflict
+                "postgres.update-unavailable"
+                "PostgreSQL cluster cannot be updated in its current lifecycle"
+                clusterId
+        | PostgresCommandError.SynchronousHaRequired clusterId ->
+            problem
+                HttpStatusCode.BadRequest
+                "postgres.synchronous-ha-required"
+                "Synchronous HA PostgreSQL requires at least three instances"
+                clusterId
+        | PostgresCommandError.StorageShrinkUnsupported clusterId ->
+            problem
+                HttpStatusCode.UnprocessableEntity
+                "postgres.storage-shrink-unsupported"
+                "PostgreSQL storage cannot shrink"
+                clusterId
+        | PostgresCommandError.ComputeRuntimeClassUnsupported ->
+            mapCreateState CreatePostgresClusterStateError.PostgresClusterComputeRuntimeClassUnsupported
+        | PostgresCommandError.ComputeProfileNameUnavailable name ->
+            refusal
+                HttpStatusCode.UnprocessableEntity
+                "postgres.reference-unavailable"
+                "The PostgreSQL cluster refers to something that does not exist or that it cannot use"
+                [ "field", "placement.computeProfile"; "name", name ]
+        | PostgresCommandError.Compute value -> ComputeProfileContractHttpMappings.MapResolutionError(value)
+        | PostgresCommandError.Storage value -> StorageProfileContractHttpMappings.MapResolutionError(value)
+        | PostgresCommandError.Creation value -> mapCreateError value
+        | PostgresCommandError.Placement value -> ResourceDeploymentContractHttpMappings.MapMutationError(value)
+        | PostgresCommandError.Quota value -> QuotaContractHttpMappings.MapExecutionError(value)
+        | PostgresCommandError.BootstrapSecretUnavailable reason ->
+            refusal
+                HttpStatusCode.Conflict
+                "postgres.bootstrap-secret-unavailable"
+                "The Secret with the first password is not ready for this PostgreSQL cluster"
+                [ "reason", ConsumerSecretReferenceErrorCodes.Code reason ]
+        | PostgresCommandError.BootstrapSecretChanged ->
+            refusal
+                HttpStatusCode.Conflict
+                "postgres.bootstrap-secret-changed"
+                "The Secret with the first password changed meanwhile"
+                []
+        | PostgresCommandError.BootstrapProtectionUnavailable ->
+            refusal
+                HttpStatusCode.ServiceUnavailable
+                "postgres.credentials.protection-unavailable"
+                "PostgreSQL credential protection is unavailable"
+                []
+        | PostgresCommandError.BootstrapValuesTooLarge ->
+            refusal
+                HttpStatusCode.BadRequest
+                "postgres.credentials.values-too-large"
+                "The combined UTF-8 credential values must not exceed 64 KiB"
+                []
+        | PostgresCommandError.ConnectionsNotConfirmed clusterId ->
+            problem
+                HttpStatusCode.Conflict
+                "postgres.connections-not-confirmed"
+                "Read and confirm the connections that this deletion removes"
+                clusterId
+        | PostgresCommandError.DeletionPlacementMissing clusterId ->
+            problem
+                HttpStatusCode.Conflict
+                "postgres.deletion-deployment-missing"
+                "Deleting PostgreSQL cluster has no resource deployment"
+                clusterId
+        | PostgresCommandError.Declined declined -> ActorHttpProblemMappings.MapActorDeclined(declined)
 
     let mapPasswordError (error: UpdatePostgresClusterPasswordError) =
         match error with

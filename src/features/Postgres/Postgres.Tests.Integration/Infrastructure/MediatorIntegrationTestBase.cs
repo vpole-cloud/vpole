@@ -1,7 +1,12 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
+using Microsoft.FSharp.Core;
 using Pole.Actors;
+using Pole.Features.Core.Multitenancy;
+using Pole.Features.Postgres.Application.Commands;
+using Pole.Features.Postgres.Domain;
 using Pole.Features.Audit.Application;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -101,6 +106,30 @@ public abstract class MediatorIntegrationTestBase(
         _encryption.Dispose();
         return Task.CompletedTask;
     }
+
+    /// <summary>A user's change of the version that they read. What is left out stays as it is.</summary>
+    protected async Task<MediatorResult<PostgresCommandOutcome>> ChangeAsync(
+        string id,
+        long revision,
+        int? instances = null,
+        int? storage = null,
+        string? compute = null,
+        PostgresReplicationMode? mode = null) => await Mediator.Send(
+        new ConfigurePostgres(
+            PostgresTestData.TenantId,
+            await NameAsync(id),
+            instances is { } count ? FSharpOption<int>.Some(count) : null,
+            storage is { } size ? FSharpOption<int>.Some(size) : null,
+            mode is { } replication ? FSharpOption<PostgresReplicationMode>.Some(replication) : null,
+            compute is null ? null : FSharpOption<string>.Some(compute),
+            FSharpOption<ImmutableHashSet<ResourceVersion>>.Some([new ResourceVersion(id, revision)]),
+            null));
+
+    protected async Task<MediatorResult<PostgresCommandOutcome>> DeleteAsync(string id) =>
+        await Mediator.Send(new DeletePostgres(PostgresTestData.TenantId, await NameAsync(id), null, null, null));
+
+    private Task<string> NameAsync(string id) =>
+        DbContext.Postgres.Find(item => item.Id == id).Project(item => item.Name).SingleAsync();
 
     protected virtual void ConfigureServices(IServiceCollection services)
     {

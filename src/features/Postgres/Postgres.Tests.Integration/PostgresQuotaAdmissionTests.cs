@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Microsoft.FSharp.Core;
+using Pole.Features.Postgres.Application.Commands;
 using Pole.Features.Postgres.Application.Common;
 using Pole.Features.Postgres.Application.Creation;
 using Pole.Features.Postgres.Application.Endpoints;
@@ -83,28 +84,27 @@ public sealed class PostgresQuotaAdmissionTests(
         var id = (await Mediator.Send(PostgresTestData.CreatePostgresClusterRequest(group.Id))).AssertCreated().Id;
         Assert.Equal(10, await StorageAsync());
 
-        _ = (await UpdateAsync(id, 1, instances: 3)).AssertUpdated();
+        _ = (await ChangeAsync(id, 1, instances: 3)).AssertSaved();
         Assert.Equal(30, await StorageAsync());
-        _ = (await UpdateAsync(id, 2, storage: 20)).AssertUpdated();
+        _ = (await ChangeAsync(id, 2, storage: 20)).AssertSaved();
         Assert.Equal(60, await StorageAsync());
 
         // The limit is used up: neither a larger disk nor another instance fits, and nothing stays reserved.
-        await AssertRefusedAsync(await UpdateAsync(id, 3, storage: 21), requested: 3);
-        await AssertRefusedAsync(await UpdateAsync(id, 3, instances: 4), requested: 20);
+        await AssertRefusedAsync(await ChangeAsync(id, 3, storage: 21), requested: 3);
+        await AssertRefusedAsync(await ChangeAsync(id, 3, instances: 4), requested: 20);
 
-        _ = (await UpdateAsync(id, 3, instances: 1)).AssertUpdated();
+        _ = (await ChangeAsync(id, 3, instances: 1)).AssertSaved();
         Assert.Equal(20, await StorageAsync());
-        _ = await Mediator.Send(
-            new DeletePostgresClusterRequest(id, PostgresTestData.TenantId, user: PostgresTestData.User));
+        _ = await DeleteAsync(id);
         Assert.Equal(0, await StorageAsync());
 
-        async Task AssertRefusedAsync(MediatorResult<UpdatePostgresClusterOutcome> result, long requested)
+        async Task AssertRefusedAsync(MediatorResult<PostgresCommandOutcome> result, long requested)
         {
-            var refused = Assert.IsType<UpdatePostgresClusterOutcome.UpdatePostgresClusterRejected>(
+            var refused = Assert.IsType<PostgresCommandOutcome.PostgresCommandRefused>(
                 result.AssertSuccess());
             AssertExceeded(
                 new QuotaExceeded(StorageQuota.QuotaKey, 60, requested, 60),
-                Assert.IsType<UpdatePostgresClusterError.UpdateQuota>(refused.Item).Item);
+                Assert.IsType<PostgresCommandError.Quota>(refused.Item).Item);
             Assert.Equal(60, await StorageAsync());
             await AssertNothingReservedAsync();
         }
@@ -116,31 +116,15 @@ public sealed class PostgresQuotaAdmissionTests(
         var group = await DbContext.InsertResourceGroupAsync(PostgresTestData.SeedResourceGroup());
         var id = (await Mediator.Send(PostgresTestData.CreatePostgresClusterRequest(group.Id))).AssertCreated().Id;
 
-        var outcomes = await Task.WhenAll(UpdateAsync(id, 1, storage: 25), UpdateAsync(id, 1, storage: 30));
+        var outcomes = await Task.WhenAll(ChangeAsync(id, 1, storage: 25), ChangeAsync(id, 1, storage: 30));
 
         Assert.Single(
             outcomes,
-            result => result.AssertSuccess() is UpdatePostgresClusterOutcome.PostgresClusterUpdated);
+            result => result.AssertSuccess() is PostgresCommandOutcome.PostgresCommandSaved);
         var saved = await DbContext.Postgres.Find(cluster => cluster.Id == id).SingleAsync();
         Assert.Equal(saved.Spec.Storage, await StorageAsync());
         await AssertNothingReservedAsync();
     }
-
-    private Task<MediatorResult<UpdatePostgresClusterOutcome>> UpdateAsync(
-        string id,
-        long revision,
-        int? instances = null,
-        int? storage = null) => Mediator.Send(
-        new UpdatePostgresClusterRequest(
-            id,
-            new UpdatePostgresClusterRequestBody(
-                revision,
-                instances is { } count ? FSharpOption<int>.Some(count) : FSharpOption<int>.None,
-                storage is { } size ? FSharpOption<int>.Some(size) : FSharpOption<int>.None,
-                FSharpOption<string>.None,
-                null),
-            PostgresTestData.TenantId,
-            user: PostgresTestData.User));
 
     private static void AssertExceeded(QuotaExceeded expected, QuotaExecutionError error) => Assert.Equal(
         expected,
