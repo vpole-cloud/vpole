@@ -30,12 +30,13 @@ public static class GetWebServiceById
                     var result = await mediator.Send(request);
                     return result.ToHttpResult(outcome => outcome switch
                     {
-                        WebServiceDto value => Results.Ok(value),
+                        WebServiceDto value => Results.Ok(value)
+                            .WithETag(new ResourceVersion(value.Id, value.ConfigurationRevision)),
                         WebServiceNotFound error => MapError(error),
                     });
                 })
             .WithName("GetWebServiceById")
-            .WithDescription("Gets a web service by its ID.")
+            .WithDescription("Gets a web service by its ID. The ETag is its version.")
             .Produces<WebServiceDto>();
 
         return app;

@@ -30,6 +30,8 @@ export interface WebService {
   resourceGroupId: string
   isolationScopeId?: string | null
   activeRevision: number
+  /** The version of the service. It moves when the configuration changes, not with every release. */
+  configurationRevision: number
   lifecycle?: 'Prepared' | 'AwaitingFirstArtifact' | 'Active' | 'Deleting'
   spec: WebServiceSpec
   exposure: WebServiceExposure

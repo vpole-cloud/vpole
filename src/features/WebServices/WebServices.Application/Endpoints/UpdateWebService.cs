@@ -180,7 +180,7 @@ public sealed class UpdateWebServiceHandler(
         var nextReplicas = request.Body.Replicas;
         var placementChanges = replacementCompute is not null || nextReplicas != placement.FixedReplicas;
         if (placementChanges && Equals(nextWebService, webService))
-            nextWebService = webService.AdvancePlacementDesiredState();
+            nextWebService = webService.ChangePlacementConfiguration();
 
         if (Equals(nextWebService, webService))
             return await runMongoTransaction(

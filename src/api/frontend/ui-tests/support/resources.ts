@@ -86,6 +86,7 @@ export const webService = (
   resourceGroupId: group.id,
   isolationScopeId: group.defaultIsolationScopeId,
   activeRevision: 1,
+  configurationRevision: 1,
   lifecycle: 'Active',
   tags: [] as string[],
   exposure: { mode: 'Private', generatedHostnameLabelPrefix: '' },

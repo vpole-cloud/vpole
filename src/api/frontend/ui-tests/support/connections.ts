@@ -260,7 +260,12 @@ export function connectionsOf(
     if (uses.some(({ secretId }) => !state.bound.includes(secretId)))
       return refuse('SecretBindingUnavailable')
     const { spec } = body as { spec: Service['spec'] }
-    state.service = { ...state.service, spec, activeRevision: state.service.activeRevision + 1 }
+    state.service = {
+      ...state.service,
+      spec,
+      activeRevision: state.service.activeRevision + 1,
+      configurationRevision: state.service.configurationRevision + 1,
+    }
     const { id, activeRevision, placement } = state.service
     return { status: 202, body: { id, resourceRevision: activeRevision, placement } }
   })

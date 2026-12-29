@@ -8,6 +8,7 @@ const defaultService: WebService = {
   name: 'sample',
   resourceGroupId: 'group',
   activeRevision: 1,
+  configurationRevision: 1,
   exposure: { mode: 'Private', generatedHostnameLabelPrefix: '' },
   spec: {
     internetAccess: false,
