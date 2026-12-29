@@ -10,7 +10,7 @@ import { useAppServices } from '../../shell/AppContext'
 import { Button, Field, Notice } from '../../ui/components'
 import { postgresPermissions } from '../postgres/permissions'
 import { connectableKinds, secretType, type ServiceConnection } from './connections'
-import { resourceConnectionPermissions } from './permissions'
+import { resourceConnectionPermissions } from '../operations/permissions'
 import type { WebService } from './types'
 import { useWebServiceQuery } from './useWebServiceQuery'
 

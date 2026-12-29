@@ -14,7 +14,7 @@ import { fetchServiceNetworks } from './connectionApi'
 import { connectionInterests } from './connectionRealtime'
 import { connectionState, serviceConnections } from './connections'
 import { webServiceType } from './pages'
-import { resourceConnectionPermissions } from './permissions'
+import { resourceConnectionPermissions } from '../operations/permissions'
 import type { WebService } from './types'
 import { useWebServiceQuery } from './useWebServiceQuery'
 
