@@ -15,7 +15,8 @@ function boxAround(dialog: HTMLElement) {
  *
  * A section that keeps its draft is only hidden when another one is shown, and an open dialog inside it would block the
  * whole page. So the dialog closes together with its section, and opens again with it when its component still exists.
- * This needs an element around the dialog that takes some space on the page: one of the size 0 × 0 looks hidden always.
+ * This needs an element around the dialog that takes some space on the page: one of the size 0 × 0 keeps its size when it
+ * is hidden, so nothing reports it and the page stays blocked.
  */
 export function useModalDialog(
   dialog: RefObject<HTMLDialogElement | null>,
