@@ -157,7 +157,9 @@ public sealed class TelemetryDestinationUsersTests(
         {
             const string byDestination = "IXSCAN { TenantId: 1, Delivery.DestinationId: 1 }";
             Assert.Equal(byDestination, Assert.Single(queries, query => query.Collection == "TelemetryBindings").Plan);
-            Assert.Equal(byDestination, Assert.Single(queries, query => query.Collection == "TelemetryGroupDefaults").Plan);
+            Assert.Equal(
+                byDestination,
+                Assert.Single(queries, query => query.Collection == "TelemetryGroupDefaults").Plan);
         }
 
         Assert.Equal(["ResourceRegistrations", "TelemetryBindings"], services.Select(query => query.Collection));
