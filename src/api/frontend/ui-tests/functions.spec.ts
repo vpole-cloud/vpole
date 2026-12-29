@@ -121,7 +121,7 @@ test('handlers show the address of a public route as text, and the zone of a sch
   await expect(handlers).toContainText('https://functions.example.com/functions/shop-jobs/orders')
   // Opening the address would call the function.
   await expect(handlers.getByRole('link')).toHaveCount(0)
-  await expect(handlers.getByRole('button', { name: 'Copy address' })).toHaveCount(2)
+  await expect(handlers.getByRole('button', { name: /^Copy address of/ })).toHaveCount(2)
   await expect(handlers).toContainText('Every day at 03:00 UTC. Next:')
   await expect(handlers).toContainText('your time')
   await expect(handlers.getByRole('listitem').filter({ hasText: 'nightly-report' })).toContainText(
@@ -171,7 +171,7 @@ test('without an address of the installation the page shows the path and says wh
   const handlers = page.getByRole('region', { name: 'Handlers' })
   await expect(handlers).toContainText('/functions/shop-jobs/orders')
   await expect(handlers).toContainText('A platform administrator can set it.')
-  await expect(handlers.getByRole('button', { name: 'Copy address' })).toHaveCount(0)
+  await expect(handlers.getByRole('button', { name: /^Copy address/ })).toHaveCount(0)
 })
 
 test('an internal handler has no public address, and the page says who can reach it', async ({
@@ -265,11 +265,93 @@ test('each read of the overview fails alone', async ({ page, api }) => {
     'shop/fn-shop-jobs',
   )
   await expect(main).toContainText('The counts could not be read.')
+  // A failed update would be missing here, so the page must not only say "Ready".
+  await expect(main).toContainText('The releases could not be read. No releases now.')
   await expect(main).toContainText('The state of the deployment could not be read.')
   await expect(main.getByRole('region', { name: 'Uses' }).getByRole('alert')).toBeVisible()
   await expect(
     main.getByRole('region', { name: 'Recent changes' }).getByRole('alert'),
   ).toBeVisible()
+})
+
+test('releases that cannot be read are no proof that a function has no secrets', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const { state, address } = shopJobs(api, [broken(1)])
+  let failing = true
+  api.on('GET', `/api/v1/function-apps/${id}/revisions`, () =>
+    failing ? problem(503, 'No releases now.') : { body: state.releases },
+  )
+  await page.goto(address)
+  const main = page.getByRole('main')
+  const uses = main.getByRole('region', { name: 'Uses' })
+  await expect(main.getByRole('region', { name: 'Handlers' })).toContainText(
+    'The handlers are not known',
+  )
+  await expect(uses).toContainText('It is not known yet which secrets it uses.')
+  await expect(uses).not.toContainText('no other resource')
+  failing = false
+  await main.getByRole('button', { name: 'Try again' }).click()
+  await expect(uses).toContainText('This function uses no other resource.')
+  await expect(main).toContainText('Release 1 did not start.')
+})
+
+test('a new state reads the releases at once, and a failed read keeps those shown', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const next = functionRelease(id, 5, [httpHandler('create-order')], { type: 'provisioning' })
+  const { state, address } = shopJobs(api, [next, broken(4, 'Kept message.')])
+  const main = page.getByRole('main')
+  await page.goto(address)
+  await expect(main).toContainText('Creating')
+  // The newest release fails: the function changes first, and then the page asks for the releases.
+  state.releases = [broken(5, 'New message.'), broken(4)]
+  state.app = functionApp(id, group, state.releases, { name: 'shop-jobs' })
+  await expect(main).toContainText('New message.', { timeout: 10_000 })
+  api.on('GET', `/api/v1/function-apps/${id}/revisions`, () => problem(503, 'No releases now.'))
+  state.app = functionApp(id, group, state.releases, { name: 'shop-jobs', status: 'Updating' })
+  await expect(main).toContainText('What the page says about them may be out of date.', {
+    timeout: 30_000,
+  })
+  await expect(main).toContainText('New message.')
+})
+
+test('the counts stay when the hour changes while they cannot be read', async ({ page, api }) => {
+  memberOf(api, alpha)
+  // Before the page opens, so that the hour of the counts and of the page is the same.
+  const nextHour = Math.ceil(Date.now() / 3600000) * 3600000
+  const { address } = shopJobs(api, [live], { usage: shopUsage(live) })
+  await page.clock.setFixedTime(nextHour - 5000)
+  await page.goto(address)
+  const attempts = page.getByRole('region', { name: 'Attempts by hour' }).first()
+  await expect(attempts.getByRole('img')).toBeVisible()
+  api.on('GET', `/api/v1/function-apps/${id}/usage`, () => problem(503, 'No counts now.'))
+  await page.clock.setFixedTime(nextHour + 5000)
+  // The page reads the clock every ten seconds, and a new hour asks for the counts at once.
+  await expect(attempts).toContainText('The counts shown may be out of date.', { timeout: 15_000 })
+  await expect(attempts.getByRole('img')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Handlers' })).toContainText('failed attempts')
+})
+
+test('a function that is being deleted shows no address and no next run', async ({ page, api }) => {
+  memberOf(api, alpha)
+  const { state, address } = shopJobs(api)
+  state.app = functionApp(id, group, [live], { name: 'shop-jobs', status: 'Deleting' })
+  await page.goto(address)
+  const main = page.getByRole('main')
+  const handlers = main.getByRole('region', { name: 'Handlers' })
+  await expect(main).toContainText('This function is being deleted.')
+  await expect(handlers).toContainText('nightly-report')
+  await expect(handlers).toContainText('It is not live, so nothing starts them now.')
+  await expect(handlers).not.toContainText('https://')
+  await expect(handlers).not.toContainText('Next:')
+  await expect(main.getByRole('region', { name: 'Live release' })).toContainText(
+    'No release is live',
+  )
 })
 
 test('an interrupted read keeps the function with a notice, and "Try again" removes it', async ({
@@ -358,6 +440,7 @@ test('an unknown function says that it does not exist', async ({ page, api }) =>
   await expect(
     page.getByRole('main').getByRole('link', { name: 'Functions' }).first(),
   ).toBeVisible()
+  await expect(page.getByRole('main')).toContainText('This function was not found in Alpha')
   await expect(page.getByRole('main')).not.toContainText('create-order')
 })
 

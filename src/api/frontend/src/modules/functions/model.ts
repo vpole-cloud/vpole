@@ -5,6 +5,7 @@ import type { StatusTone } from '../../ui/components'
 import type {
   FunctionApp,
   FunctionAppStatus,
+  FunctionDetails,
   FunctionRelease,
   HandlerCounts,
   ReleaseFailure,
@@ -28,6 +29,13 @@ export const functionStatuses: Record<FunctionAppStatus, { label: string; tone: 
 /** Whether the server may change the function soon without another request. */
 export const isChanging = ({ status }: Pick<FunctionApp, 'status'>) =>
   ['Provisioning', 'Updating', 'Deleting'].includes(status)
+
+/**
+ * The release that answers calls and starts timers now. A function that is being deleted keeps its active release,
+ * but its address and its timers are already off.
+ */
+export const servingRelease = ({ functionApp, activeRevision }: FunctionDetails) =>
+  ['Ready', 'Updating'].includes(functionApp.status) ? activeRevision : null
 
 /** "2 HTTP, 1 timer". */
 export const handlersText = ({ http, timer }: HandlerCounts) =>
@@ -64,10 +72,12 @@ export interface HandlerUsage {
 }
 const usageKey = (name: string, kind: UsageBucket['triggerKind']) => `${kind}:${name}`
 
-/** What each handler did, over all hours and releases. */
-export function usageByHandler(buckets: readonly UsageBucket[]) {
+/** What each handler did from the hour `from` on, over all releases. */
+export function usageByHandler(buckets: readonly UsageBucket[], from: number) {
   const all = new Map<string, HandlerUsage>()
   for (const bucket of buckets) {
+    // Counts that stay after an interrupted read can begin earlier.
+    if (Date.parse(bucket.hourUtc) < from) continue
     const key = usageKey(bucket.handlerName, bucket.triggerKind)
     const sum = all.get(key) ?? { invocations: 0, failedAttempts: 0, skipped: 0 }
     sum.invocations += bucket.invocationCount

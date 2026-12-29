@@ -7,10 +7,11 @@ import {
   failedRelease,
   firstHour,
   handlersText,
+  servingRelease,
   usageByHandler,
   usageByHour,
 } from './model'
-import type { FunctionRelease, UsageBucket } from './types'
+import type { FunctionDetails, FunctionRelease, UsageBucket } from './types'
 
 const bucket = (values: Partial<UsageBucket>): UsageBucket => ({
   hourUtc: '2026-12-29T10:00:00Z',
@@ -23,12 +24,16 @@ const bucket = (values: Partial<UsageBucket>): UsageBucket => ({
   ...values,
 })
 
-it('adds up a handler over hours and releases, and tells it from another trigger of the same name', () => {
-  const usage = usageByHandler([
-    bucket({ failedAttemptCount: 2 }),
-    bucket({ hourUtc: '2026-12-29T11:00:00Z', failedAttemptCount: 1, skippedCount: 4 }),
-    bucket({ triggerKind: 'Http', invocationCount: 50 }),
-  ])
+it('adds up a handler from an hour on, and tells it from another trigger of the same name', () => {
+  const usage = usageByHandler(
+    [
+      bucket({ failedAttemptCount: 2 }),
+      bucket({ hourUtc: '2026-12-29T11:00:00Z', failedAttemptCount: 1, skippedCount: 4 }),
+      bucket({ triggerKind: 'Http', invocationCount: 50 }),
+      bucket({ hourUtc: '2026-12-29T09:00:00Z', invocationCount: 1000 }),
+    ],
+    Date.parse('2026-12-29T10:00:00Z'),
+  )
   expect(usage('report', 'Timer')).toEqual({ invocations: 2, failedAttempts: 3, skipped: 4 })
   expect(usage('report', 'Http').invocations).toBe(50)
   expect(usage('other', 'Http')).toEqual({ invocations: 0, failedAttempts: 0, skipped: 0 })
@@ -59,6 +64,18 @@ it.each([
   [4100, 5000],
 ])('ends the axis of %i at %i, whose half is a whole number', (highest, top) => {
   expect(axisTop(highest)).toBe(top)
+})
+
+it.each([
+  ['Ready', true],
+  ['Updating', true],
+  ['Suspended', false],
+  ['Failed', false],
+  ['Deleting', false],
+] as const)('a function with an active release that is %s serves: %s', (status, serves) => {
+  const activeRevision = { revisionNumber: 4 } as FunctionRelease
+  const details = { functionApp: { status }, activeRevision } as FunctionDetails
+  expect(servingRelease(details)).toBe(serves ? activeRevision : null)
 })
 
 it('names a failure only while the newest release has it', () => {

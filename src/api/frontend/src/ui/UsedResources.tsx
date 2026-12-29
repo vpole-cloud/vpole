@@ -29,8 +29,8 @@ export function UsedResources({
   resourceType: string
   resourceId: string
   resourceGroupId: string
-  /** The secrets whose values it reads; the same one can come several times. */
-  secretIds: readonly string[]
+  /** The secrets whose values it reads; the same one can come several times. Undefined while nobody knows them. */
+  secretIds: readonly string[] | undefined
   /** Says that it uses nothing. */
   nothing: string
   action?: ReactNode
@@ -98,7 +98,8 @@ export function UsedResources({
           )}
         </ul>
       )}
-      {page && used.length + secrets === 0 && <p className="field__hint">{nothing}</p>}
+      {!secretIds && <p className="field__hint">It is not known yet which secrets it uses.</p>}
+      {page && secretIds && used.length + secrets === 0 && <p className="field__hint">{nothing}</p>}
     </section>
   )
 }

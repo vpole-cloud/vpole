@@ -19,10 +19,11 @@ import { useDeploymentRetry } from '../operations/useDeploymentRetry'
 import { fetchFunction, fetchFunctionReleases } from './api'
 import { FunctionOverview } from './FunctionOverview'
 import { FunctionStatus } from './FunctionStatus'
-import { handlersText, isChanging } from './model'
+import { handlersText, isChanging, servingRelease } from './model'
 import { functionSections, functionsTitle, functionType } from './pages'
 import { ReleaseProblem } from './ReleaseProblem'
 import type { FunctionDetails } from './types'
+import { useRefreshOn } from './useRefreshOn'
 
 export function FunctionPage({ id, section }: { id: string; section: string }) {
   const { api, navigation } = useAppServices()
@@ -102,20 +103,16 @@ function OpenFunction({
   const changing = isChanging(functionApp)
   const releases = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
-    // Read again at once when a release appears, becomes live or fails.
-    key: [
-      'functions',
-      'releases',
-      id,
-      status,
-      functionApp.activeRevisionId,
-      functionApp.pendingRevisionId,
-    ],
-    keepPrevious: true,
+    key: ['functions', 'releases', id],
     interval: changing ? 5000 : 20000,
     resourceGroupId,
     load: (signal) => fetchFunctionReleases(api.baseUrl, id, credential(), api.tenantId, signal),
   })
+  // A release appeared, became live or failed.
+  useRefreshOn(
+    [status, functionApp.activeRevisionId, functionApp.pendingRevisionId].join(),
+    releases.refreshAfterWrite,
+  )
   const group = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
     key: ['resource-groups', 'detail', resourceGroupId],
@@ -160,10 +157,19 @@ function OpenFunction({
           {tenant.can(resourceDeploymentPermissions.read, { resourceGroupId }) && (
             <DeploymentProblem id={id} resourceGroupId={resourceGroupId} changing={changing} />
           )}
+          {releases.failure && (
+            <Notice tone="error">
+              The releases could not be read. {releases.failure}{' '}
+              {releases.resource
+                ? 'What the page says about them may be out of date. '
+                : 'The page cannot say if the newest one failed. '}
+              <Button onClick={() => void releases.refresh()}>Try again</Button>
+            </Notice>
+          )}
           {status !== 'Deleting' && (
             <ReleaseProblem
               releases={releases.resource}
-              live={details.activeRevision?.revisionNumber}
+              live={servingRelease(details)?.revisionNumber}
             />
           )}
         </>

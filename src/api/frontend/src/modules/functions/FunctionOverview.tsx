@@ -14,9 +14,10 @@ import { resourceConnectionPermissions } from '../operations/permissions'
 import { fetchFunctionUsage } from './api'
 import { AttemptsChart } from './AttemptsChart'
 import { Handlers } from './Handlers'
-import { firstHour, usageByHour } from './model'
+import { firstHour, servingRelease, usageByHandler, usageByHour } from './model'
 import { functionType } from './pages'
 import type { FunctionDetails, FunctionRelease } from './types'
+import { useRefreshOn } from './useRefreshOn'
 import './functions.css'
 
 /** What the function answers to, how it did in the last day and what runs. Each part reads and fails alone. */
@@ -34,8 +35,7 @@ export function FunctionOverview({
   const from = firstHour(useNow())
   const usage = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
-    key: ['functions', 'usage', id, from],
-    keepPrevious: true,
+    key: ['functions', 'usage', id],
     interval: 60000,
     resourceGroupId,
     load: (signal) =>
@@ -48,9 +48,15 @@ export function FunctionOverview({
         signal,
       ),
   })
+  useRefreshOn(from, usage.refreshAfterWrite)
   const buckets = usage.resource?.buckets
+  const live = servingRelease(details)
   const shown = activeRevision ?? pendingRevision ?? releases.resource?.[0]
-  const secrets = Object.values(shown?.spec.configuration.secretReferences ?? {})
+  // Without any release there are no secrets; without an answer nobody knows.
+  const secrets =
+    shown || releases.resource
+      ? Object.values(shown?.spec.configuration.secretReferences ?? {})
+      : undefined
   return (
     <>
       <section className="panel" aria-label="Handlers">
@@ -58,23 +64,22 @@ export function FunctionOverview({
           <h2 className="panel__title">Handlers</h2>
           {buckets && <span className="field__hint function-note">Last 24 hours</span>}
         </div>
-        {!shown && releases.failure && (
-          <Notice tone="error">
-            {releases.failure} <Button onClick={() => void releases.refresh()}>Try again</Button>
-          </Notice>
-        )}
-        {!shown && !releases.failure && (
+        {!shown && (
           <p className="field__hint">
-            {releases.resource ? 'This function has no release yet.' : 'Loading handlers…'}
+            {releases.resource
+              ? 'This function has no release yet.'
+              : releases.failure
+                ? 'The handlers are not known, because the releases could not be read.'
+                : 'Loading handlers…'}
           </p>
         )}
         {shown && (
           <Handlers
             release={shown}
-            live={shown === activeRevision}
+            live={shown === live}
             functionRoute={functionApp.functionRoute}
             publicUrl={publicUrl}
-            buckets={buckets}
+            usage={buckets && usageByHandler(buckets, from)}
           />
         )}
       </section>
@@ -96,13 +101,13 @@ export function FunctionOverview({
         )}
       </section>
       <div className="page-columns page-columns--even">
-        <LiveRelease release={activeRevision} />
+        <LiveRelease release={live} />
         {tenant.can(resourceConnectionPermissions.read, { resourceGroupId }) && (
           <UsedResources
             resourceType={functionType}
             resourceId={id}
             resourceGroupId={resourceGroupId}
-            secretIds={secrets.map(({ secretId }) => secretId)}
+            secretIds={secrets?.map(({ secretId }) => secretId)}
             nothing="This function uses no other resource."
           />
         )}

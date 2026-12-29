@@ -31,7 +31,7 @@ export function AttemptsChart({ hours }: { hours: readonly HourUse[] }) {
           </ul>
         )}
       </div>
-      {!any && <p className="field__hint">Nothing was started in the last 24 hours.</p>}
+      {!any && <p className="field__hint">There were no attempts in the last 24 hours.</p>}
       {any &&
         (asTable ? (
           <DataTable

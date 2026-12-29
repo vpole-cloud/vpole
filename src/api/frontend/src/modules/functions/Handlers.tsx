@@ -6,8 +6,8 @@ import { useNow } from '../../hooks/useNow'
 import { CopyButton } from '../../ui/CopyButton'
 import { ClockIcon, GlobeIcon } from '../../ui/icons'
 import { cronText } from './cronText'
-import { usageByHandler, type HandlerUsage } from './model'
-import type { FunctionRelease, HttpTrigger, TimerTrigger, UsageBucket } from './types'
+import type { HandlerUsage, usageByHandler } from './model'
+import type { FunctionRelease, HttpTrigger, TimerTrigger } from './types'
 
 /** Every handler of a release: what starts it, and what it did in the last day. */
 export function Handlers({
@@ -15,17 +15,16 @@ export function Handlers({
   live,
   functionRoute,
   publicUrl,
-  buckets,
+  usage,
 }: {
   release: FunctionRelease
   live: boolean
   functionRoute: string
   publicUrl: string | null
   /** Undefined until the counts are read. */
-  buckets?: readonly UsageBucket[]
+  usage?: ReturnType<typeof usageByHandler>
 }) {
   const { handlers } = release.spec
-  const usage = buckets && usageByHandler(buckets)
   const uses = (exposure: HttpTrigger['exposure']) =>
     handlers.some(({ trigger }) => trigger.type === 'http' && trigger.exposure === exposure)
   return (
@@ -48,6 +47,7 @@ export function Handlers({
                 <strong className="function-text">{name}</strong>
                 {isHttp ? (
                   <HttpAddress
+                    handler={name}
                     trigger={trigger}
                     // A release that is not live answers nowhere, so its address would mislead.
                     publicUrl={live ? publicUrl : null}
@@ -79,10 +79,12 @@ export function Handlers({
 }
 
 function HttpAddress({
+  handler,
   trigger: { methods, route, exposure },
   publicUrl,
   functionRoute,
 }: {
+  handler: string
   trigger: HttpTrigger
   publicUrl: string | null
   functionRoute: string
@@ -91,10 +93,10 @@ function HttpAddress({
   const address = exposure === 'Public' && publicUrl ? `${publicUrl}/${path}` : undefined
   return (
     <p className="function-handlers__trigger">
-      <span className="function-handlers__methods">{methods.join(', ')}</span>{' '}
+      <span className="function-handlers__methods">{[...methods].sort().join(', ')}</span>{' '}
       {/* Not a link: opening it would call the function. */}
       <span className="function-text">{address ?? `/functions/${functionRoute}/${path}`}</span>
-      {address && <CopyButton name="Address" value={address} />}
+      {address && <CopyButton name={`Address of ${handler}`} value={address} />}
       <span className="function-handlers__exposure">{exposure}</span>
     </p>
   )
