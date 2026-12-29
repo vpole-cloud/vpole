@@ -21,8 +21,10 @@ public sealed partial class ResourceConnectionMutationIntegrationTests
     public async Task Connection_creation_and_deletion_request_are_recorded_on_both_resource_timelines()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("connection-audit"));
-        var source = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "caller"))).AssertSuccess();
-        var destination = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "receiver"))).AssertSuccess();
+        var source
+            = (await Mediator.Send(Data.CreateWebServiceRequest(group.Name, "caller").ToCommand())).AssertSuccess();
+        var destination = (await Mediator.Send(Data.CreateWebServiceRequest(group.Name, "receiver").ToCommand()))
+            .AssertSuccess();
         var create = new CreateResourceConnection(
             Data.TenantId,
             "audited-link",

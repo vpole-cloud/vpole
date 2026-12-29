@@ -36,7 +36,7 @@ export function useWebServiceCreation(onCompleted: (id: string, mode: CreationMo
   // The create view mounts only with the write permission in some group. Once submitted, losing what
   // the command needs in its group fences the workflow; until then `execute` checks the chosen group.
   const canCreate = (command: CreationCommand) => {
-    const inGroup = { resourceGroupId: command.input.resourceGroupId }
+    const inGroup = { resourceGroupId: command.resourceGroupId }
     // Git creation is a compound action: the service, its build configuration and the first build.
     return (
       tenant.can(webServicePermissions.write, inGroup) &&
@@ -99,7 +99,7 @@ export function useWebServiceCreation(onCompleted: (id: string, mode: CreationMo
             const candidate = page.items.find(
               (item) =>
                 item.name === command.input.name &&
-                item.resourceGroupId === command.input.resourceGroupId,
+                item.resourceGroupId === command.resourceGroupId,
             )
             throw new Error(
               candidate
@@ -114,7 +114,7 @@ export function useWebServiceCreation(onCompleted: (id: string, mode: CreationMo
               api.tenantId,
             )
             guard()
-            accepted.serviceId = created.webServiceId
+            accepted.serviceId = created.id
           }
         }
         guard()
@@ -221,8 +221,12 @@ export function useWebServiceCreation(onCompleted: (id: string, mode: CreationMo
     permitted,
     /** The name of the service in the request that was sent. */
     name: 'command' in state ? state.command.input.name : '',
-    submit: (input: NewWebService, mode: CreationMode, source?: SourceBuildCreation) =>
-      execute(creationCommand(input, mode, source), {}, false),
+    submit: (
+      input: NewWebService,
+      resourceGroupId: string,
+      mode: CreationMode,
+      source?: SourceBuildCreation,
+    ) => execute(creationCommand(input, resourceGroupId, mode, source), {}, false),
     retry: () =>
       'command' in state && state.kind !== 'completed'
         ? execute(state.command, accepted, true)

@@ -89,6 +89,7 @@ public union WebServiceCommandError(
     WebServiceNameNotFound,
     WebServiceNameAlreadyExists,
     WebServiceReferenceUnavailable,
+    ResourceGroupOwnershipError,
     WebServiceIsDeleting,
     WebServiceUpdateUnavailable,
     WebServiceHasNoActiveDeployments,

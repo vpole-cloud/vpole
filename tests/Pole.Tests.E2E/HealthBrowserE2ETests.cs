@@ -44,7 +44,7 @@ public sealed class HealthBrowserE2ETests(
                 new
                 {
                     name,
-                    resourceGroupId = groupId,
+                    resourceGroup = Text(group, "name"),
                     exposure = "Private",
                     tags = new[] { "e2e" },
                     spec = Spec(false),
@@ -52,7 +52,7 @@ public sealed class HealthBrowserE2ETests(
                     replicas = 1,
                 },
                 ct);
-            var id = Text(app, "webServiceId");
+            var id = Text(app, "id");
             var deploymentId = Text(app.GetProperty("placement"), "deploymentId");
             resources.Defer("delete health browser application", cleanup => DeleteWebServiceAsync(id, cleanup));
             await fixture.WaitForNamespaceCreationAsync(groupId, ct);
@@ -153,13 +153,13 @@ public sealed class HealthBrowserE2ETests(
                 "/api/v1/web-services",
                 new
                 {
-                    name = $"health-peer-{suffix}", resourceGroupId = groupId, exposure = "Private",
+                    name = $"health-peer-{suffix}", resourceGroup = Text(group, "name"), exposure = "Private",
                     tags = new[] { "e2e" }, spec = Spec(true),
                     placement = new { },
                     replicas = 1,
                 },
                 ct);
-            var peerId = Text(peer, "webServiceId");
+            var peerId = Text(peer, "id");
             resources.Defer("delete health browser peer", cleanup => DeleteWebServiceAsync(peerId, cleanup));
             await WaitForObservationAsync(peerId, true, ct);
             var peerDeploymentId = Text(peer.GetProperty("placement"), "deploymentId");

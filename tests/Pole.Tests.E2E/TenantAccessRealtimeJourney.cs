@@ -478,7 +478,7 @@ public sealed class TenantAccessRealtimeJourney(
             new
             {
                 name,
-                resourceGroupId = groupId,
+                resourceGroup = name,
                 exposure = "Private",
                 tags = new[] { "e2e" },
                 spec = Spec("initial"),
@@ -487,7 +487,7 @@ public sealed class TenantAccessRealtimeJourney(
             },
             ct,
             owner);
-        var id = Text(created, "webServiceId");
+        var id = Text(created, "id");
         resources.Defer("delete realtime service", cleanup => DeleteServiceAsync(id, cleanup, owner));
         return new OwnedService(id, groupId, name);
     }

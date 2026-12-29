@@ -76,7 +76,7 @@ public sealed class TenantWorkspaceBrowserE2ETests(
                 new
                 {
                     name = alphaName,
-                    resourceGroupId = alphaGroup,
+                    resourceGroup = alphaName,
                     exposure = "Private",
                     tags = new[] { "e2e" },
                     spec = new
@@ -88,6 +88,7 @@ public sealed class TenantWorkspaceBrowserE2ETests(
                         config = new
                         {
                             environmentVariables = new Dictionary<string, string>(),
+                            secretEnvironmentReferences = new { },
                             portMappings = new[]
                                 { new { name = "http", servicePort = 80, targetPort = "8080", protocol = "TCP" } },
                         },
@@ -98,7 +99,7 @@ public sealed class TenantWorkspaceBrowserE2ETests(
                     replicas = 1,
                 },
                 ct);
-            var serviceId = Text(created, "webServiceId");
+            var serviceId = Text(created, "id");
             resources.Defer("delete Alpha viewer service", token => DeleteServiceAsync(serviceId, alphaTenant, token));
             await fixture.WaitForNamespaceCreationAsync(alphaGroup, ct);
             await fixture.WaitForWebServiceReadyAsync(alphaGroup, alphaName, ct);

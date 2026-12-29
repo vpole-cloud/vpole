@@ -2,25 +2,28 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
-using Pole.Features.WebServices.Application.Common;
+using Pole.Features.Shared.Models;
+using Pole.Features.WebServices.Domain;
 
 namespace Pole.Tests.Kubernetes.WebServices;
 
 internal static class WebServiceKubernetesTestData
 {
-    internal static WebServiceSpecDto Spec()
+    internal static WebServiceSpec Spec()
     {
-        var probe = new ProbeConfigDto("/health", "8080", 5, 10, 5, 3, 1);
-        return new WebServiceSpecDto(
-            new ImageInfoDto("docker.io", "nginx", "1.27"),
-            new WebServiceConfigDto
+        var probe = new ProbeConfig("/health", "8080", 5, 10, 5, 3, 1);
+        return new WebServiceSpec(
+            new ImageInfo("docker.io", "nginx", "1.27", SecretName: null),
+            new WebServiceConfig
             {
                 EnvironmentVariables = ImmutableDictionary<string, string>.Empty.Add(
                     "ASPNETCORE_ENVIRONMENT",
                     "Development"),
-                PortMappings = [new PortMappingDto(80, "8080", "TCP", "http")],
+                PortMappings = [new PortMapping(80, "8080", "TCP", "http")],
             },
-            null,
-            new ProbeSpecDto(probe, probe, probe));
+            Autoscaling: null,
+            new ProbeSpec(probe, probe, probe),
+            InternetAccess: false,
+            Metrics: null);
     }
 }

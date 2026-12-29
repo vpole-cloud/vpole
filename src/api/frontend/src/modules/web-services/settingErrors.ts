@@ -12,7 +12,7 @@ const serverFields: Partial<Record<SettingName, string[]>> = {
   imageName: ['spec.image.name'],
   imageTag: ['spec.image.tag'],
   instances: ['replicas'],
-  computeProfileId: ['computeProfile', 'placement.computeProfile', 'placement.computeProfileId'],
+  computeProfileId: ['computeProfile', 'placement.computeProfile'],
   exposure: ['exposure'],
   targetPort: ['spec.config.portMappings.targetPort'],
   servicePort: ['spec.config.portMappings.servicePort'],

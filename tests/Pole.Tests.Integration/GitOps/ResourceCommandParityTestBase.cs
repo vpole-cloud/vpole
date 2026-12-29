@@ -226,6 +226,43 @@ public abstract class ResourceCommandParityTestBase(
             Assert.True(state == requested[part], $"{part}\nGitOps: {state}\nUser:   {requested[part]}");
     }
 
+    /// <summary>The expected places are the whole list, so a new difference between the two entries fails.</summary>
+    private protected async Task AssertDifferencesAsync(string[] expected)
+    {
+        var differences = await DifferencesAsync();
+        Assert.True(
+            differences.Select(item => item[..item.IndexOf(':')]).SequenceEqual(expected),
+            string.Join("\n", differences));
+    }
+
+    /// <summary>The places where the stored state of both resources differs, with both values.</summary>
+    private async Task<string[]> DifferencesAsync()
+    {
+        var declared = await StateAsync(Declared);
+        var requested = await StateAsync(Requested);
+        List<string> differences = [];
+        foreach (var part in declared.Keys.Union(requested.Keys))
+            Compare(part, Read(declared.GetValueOrDefault(part)), Read(requested.GetValueOrDefault(part)));
+        return [.. differences];
+
+        // The events and the audit records are lines of text, and the other parts are documents.
+        static JsonNode? Read(string? state) => state is null ? null :
+            state.StartsWith('{') ? JsonNode.Parse(state) : new JsonObject(
+                state.Split('\n').Select((line, index) => KeyValuePair.Create($"{index}", (JsonNode?)line)));
+
+        void Compare(
+            string path,
+            JsonNode? left,
+            JsonNode? right)
+        {
+            if (left is JsonObject first && right is JsonObject second)
+                foreach (var name in first.Select(item => item.Key).Union(second.Select(item => item.Key)))
+                    Compare($"{path}.{name}", first[name], second[name]);
+            else if (!JsonNode.DeepEquals(left, right))
+                differences.Add($"{path}: {left?.ToJsonString()} / {right?.ToJsonString()}");
+        }
+    }
+
     /// <summary>
     ///     Everything stored for a resource, without what must differ: its own IDs and name, times, trace IDs, planning
     ///     fences and the actor.

@@ -10,6 +10,7 @@ using Pole.Features.Domains.Contracts;
 using Pole.Features.Domains.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
+using Pole.Features.WebServices.Application.Commands;
 using Pole.Features.WebServices.Application.Endpoints;
 using Pole.Features.WebServices.Application.Endpoints.Hostnames;
 using Pole.Features.WebServices.Domain;
@@ -29,7 +30,7 @@ public sealed class HostnameEndpointTests(
     {
         var (zone, created) = await CreateOwnerAsync(WebServiceCreationMode.SourceBuild);
         var services = Fixture.Database.GetCollection<WebService>("WebServices");
-        var current = await services.Find(item => item.Id == created.WebServiceId).SingleAsync();
+        var current = await services.Find(item => item.Id == created.Id).SingleAsync();
         Assert.IsType<PreparedWebServiceLifecycle>(current.Lifecycle);
         var deployment = created.Placement;
         using var preparedRejected = await AddAsync(zone.Id, "api");
@@ -116,7 +117,7 @@ public sealed class HostnameEndpointTests(
         Assert.Equal(HttpStatusCode.Created, reserve.StatusCode);
         var zone = (await reserve.Content.ReadFromJsonAsync<TenantDomainZoneSnapshot>())!;
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("hostnames"));
-        var body = Data.CreateWebServiceRequest(group.Id).Body;
+        var body = Data.CreateWebServiceRequest(group.Name).Body;
         body = body with
         {
             CreationMode = mode,

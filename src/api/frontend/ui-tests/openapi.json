@@ -7192,6 +7192,7 @@
     "/api/v1/web-services": {
       "post": {
         "tags": ["WebServices"],
+        "description": "Creates a web service in a resource group. With creationMode Image it starts at once; with SourceBuild it has no image and waits for its build configuration. Secrets and connections are added after the creation.",
         "operationId": "CreateWebService",
         "parameters": [
           {
@@ -13520,20 +13521,17 @@
         }
       },
       "CreateWebServiceRequestBody": {
-        "required": ["name", "resourceGroupId", "spec", "placement", "tags"],
+        "required": ["name", "resourceGroup", "spec", "tags"],
         "type": "object",
         "properties": {
           "name": {
             "type": "string"
           },
-          "resourceGroupId": {
+          "resourceGroup": {
             "type": "string"
           },
           "spec": {
-            "$ref": "#/components/schemas/WebServiceSpecDto"
-          },
-          "placement": {
-            "$ref": "#/components/schemas/WebServicePlacementRequest"
+            "$ref": "#/components/schemas/WebServiceCommandSpec"
           },
           "tags": {
             "type": "array",
@@ -13552,14 +13550,25 @@
             "type": ["integer", "string"],
             "format": "int32",
             "default": 1
+          },
+          "placement": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WebServicePlacementSpec"
+              }
+            ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CreateWebServiceResponse": {
-        "required": ["webServiceId", "placement"],
+        "required": ["id", "placement"],
         "type": "object",
         "properties": {
-          "webServiceId": {
+          "id": {
             "type": "string"
           },
           "placement": {
@@ -24168,16 +24177,17 @@
         },
         "additionalProperties": false
       },
-      "WebServicePlacementRequest": {
+      "WebServicePlacementSpec": {
         "type": "object",
         "properties": {
-          "isolationScopeId": {
+          "isolationScope": {
             "type": ["null", "string"]
           },
-          "computeProfileId": {
+          "computeProfile": {
             "type": ["null", "string"]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "WebServiceReleaseDeploymentDto": {
         "required": [

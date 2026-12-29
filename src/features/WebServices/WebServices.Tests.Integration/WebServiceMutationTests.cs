@@ -48,13 +48,7 @@ public sealed class WebServiceMutationTests(
     [Fact]
     public async Task Rollback_RestoresSucceededReleaseSpec()
     {
-        var group = _group;
-        var template = CreateRequest(group.Id);
-        var created = (await Mediator.Send(
-            template with
-            {
-                Body = template.Body with { Exposure = WebServiceExposureMode.Private },
-            })).AssertSuccess();
+        var created = await _scope.ServiceProvider.CreateServiceAsync(_platform);
         await fixture.Releases.UpdateOneAsync(
             release => release.WebServiceId == created.WebServiceId && release.ResourceRevision == 1,
             Builders<WebServiceRelease>.Update
@@ -62,7 +56,7 @@ public sealed class WebServiceMutationTests(
                 .Set(release => release.CompletedAtUtc, DateTime.UtcNow));
         var updatedSpec = WebServiceTestData.Spec() with
         {
-            Image = new ImageInfoDto("docker.io", "nginx", "1.28"),
+            Image = new ImageInfo("docker.io", "nginx", "1.28", SecretName: null),
         };
         await ChangeAsync(created.WebServiceId, updatedSpec, WebServiceExposureMode.Public);
 
@@ -85,24 +79,14 @@ public sealed class WebServiceMutationTests(
     [Fact]
     public async Task Rollback_PublicRejectsHistoricalUdpSpecWithoutMutation()
     {
-        var group = _group;
-        var template = CreateRequest(group.Id);
         var privateSpec = WebServiceTestData.Spec() with
         {
             Config = WebServiceTestData.Spec().Config with
             {
-                PortMappings = [new PortMappingDto(80, "http", "UDP", "datagram")],
+                PortMappings = [new PortMapping(80, "http", "UDP", "datagram")],
             },
         };
-        var created = (await Mediator.Send(
-            template with
-            {
-                Body = template.Body with
-                {
-                    Exposure = WebServiceExposureMode.Private,
-                    Spec = privateSpec,
-                },
-            })).AssertSuccess();
+        var created = await _scope.ServiceProvider.CreateServiceAsync(_platform, spec: privateSpec);
         await fixture.Releases.UpdateOneAsync(
             release => release.WebServiceId == created.WebServiceId && release.ResourceRevision == 1,
             Builders<WebServiceRelease>.Update
@@ -140,24 +124,14 @@ public sealed class WebServiceMutationTests(
     [Fact]
     public async Task Rollback_PrivateAllowsHistoricalUdpSpec()
     {
-        var group = _group;
-        var template = CreateRequest(group.Id);
         var privateSpec = WebServiceTestData.Spec() with
         {
             Config = WebServiceTestData.Spec().Config with
             {
-                PortMappings = [new PortMappingDto(80, "http", "UDP", "datagram")],
+                PortMappings = [new PortMapping(80, "http", "UDP", "datagram")],
             },
         };
-        var created = (await Mediator.Send(
-            template with
-            {
-                Body = template.Body with
-                {
-                    Exposure = WebServiceExposureMode.Private,
-                    Spec = privateSpec,
-                },
-            })).AssertSuccess();
+        var created = await _scope.ServiceProvider.CreateServiceAsync(_platform, spec: privateSpec);
         await fixture.Releases.UpdateOneAsync(
             release => release.WebServiceId == created.WebServiceId && release.ResourceRevision == 1,
             Builders<WebServiceRelease>.Update
@@ -182,8 +156,7 @@ public sealed class WebServiceMutationTests(
     public async Task Rollback_DoesNotReadSucceededReleaseFromAnotherTenant()
     {
         const string otherTenantId = "507f1f77bcf86cd799439022";
-        var group = _group;
-        var created = (await Mediator.Send(CreateRequest(group.Id))).AssertSuccess();
+        var created = await _scope.ServiceProvider.CreateServiceAsync(_platform, WebServiceExposureMode.Public);
         var placement = created.Placement;
         var foreign = WebServiceReleaseFactory.CreatePending(
                 otherTenantId,
@@ -192,7 +165,7 @@ public sealed class WebServiceMutationTests(
                 WebServiceReleaseAction.Update,
                 null,
                 null,
-                WebServiceTestData.Spec().ToDomain(),
+                WebServiceTestData.Spec(),
                 new WebServiceReleaseDeployment(
                     placement.DeploymentId,
                     placement.DeploymentTargetId,
@@ -243,22 +216,13 @@ public sealed class WebServiceMutationTests(
     /// <summary>Stores the next configuration of the service, which a rollback leaves again.</summary>
     private async Task ChangeAsync(
         string id,
-        WebServiceSpecDto spec,
+        WebServiceSpec spec,
         WebServiceExposureMode exposure)
     {
         var current = await fixture.WebServices.Find(item => item.Id == id).SingleAsync();
-        var changed = current.ActivatePrepared(
-            spec.ToDomain(),
-            current.Tags,
-            current.Exposure with { Mode = exposure });
+        var changed = current.ActivatePrepared(spec, current.Tags, current.Exposure with { Mode = exposure });
         Assert.Equal(current.ActiveRevision + 1, changed.ActiveRevision);
         await fixture.WebServices.ReplaceOneAsync(item => item.Id == id, changed);
-    }
-
-    private static CreateWebServiceRequest CreateRequest(string groupId)
-    {
-        var request = WebServiceTestData.Create(groupId);
-        return request with { Body = request.Body with { Exposure = WebServiceExposureMode.Public } };
     }
 
     private Task<long> CountEventsAsync(string eventType) =>

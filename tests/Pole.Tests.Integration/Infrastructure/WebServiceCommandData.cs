@@ -63,6 +63,22 @@ internal static class WebServiceCommandData
         spec.InternetAccess,
         spec.Metrics);
 
+    /// <summary>The stored form, for a service that a test seeds without a command.</summary>
+    public static WebServiceSpec ToDomain(this WebServiceSpecDto spec) => spec.ToCommand()
+        .ToDomain(
+            spec.Image is { } image
+                ? new ImageInfo(image.Server, image.Name, image.Tag, SecretName: null)
+                : new UnboundSourceBuildImage(),
+            spec.Config.SecretEnvironmentReferences.ToImmutableDictionary(
+                pair => pair.Key,
+                pair => new SecretEnvironmentReference(pair.Value.SecretId, pair.Value.Key)),
+            spec.Config.ConnectionEnvironmentReferences.ToImmutableDictionary(
+                pair => pair.Key,
+                pair => new ConnectionEnvironmentReference(
+                    pair.Value.ConnectionId,
+                    pair.Value.ValueKind,
+                    pair.Value.ConfigurationKey)));
+
     public static WebServiceSaved AssertSuccess(this MediatorResult<WebServiceCommandOutcome> result) =>
         result.AssertSuccess<WebServiceCommandOutcome>() switch
         {

@@ -161,12 +161,12 @@ internal sealed class WebServiceDeclarationLifecycle(
         WebServiceNameNotFound or WebServiceVersionChanged or WebServiceChangedMeanwhile or WebServiceUpdateConflict
             or WebServiceConnectionsNotConfirmed => new DeclarationPreconditionsChanged(),
         // Only a creation or a change has these answers.
-        WebServiceNameAlreadyExists or WebServiceReferenceUnavailable or WebServiceIsDeleting
-            or WebServiceUpdateUnavailable or WebServiceImageMismatched or WebServiceConnectionNameRequired
-            or WebServiceKeptConnectionConflict or WebServiceConnectionConflict or WebServiceDependencyUnavailable
-            or DeploymentTargetNewWorkloadAdmissionError or DeploymentTargetPublicIngressAdmissionError
-            or ComputeProfileResolutionError or GeneratedDomainZoneError or GeneratedHostnameBindingError
-            or ResourceRegistrationMutationError or CreateResourceDeploymentError
+        WebServiceNameAlreadyExists or WebServiceReferenceUnavailable or ResourceGroupOwnershipError
+            or WebServiceIsDeleting or WebServiceUpdateUnavailable or WebServiceImageMismatched
+            or WebServiceConnectionNameRequired or WebServiceKeptConnectionConflict or WebServiceConnectionConflict
+            or WebServiceDependencyUnavailable or DeploymentTargetNewWorkloadAdmissionError
+            or DeploymentTargetPublicIngressAdmissionError or ComputeProfileResolutionError or GeneratedDomainZoneError
+            or GeneratedHostnameBindingError or ResourceRegistrationMutationError or CreateResourceDeploymentError
             or AdvanceResourceDeploymentRevisionError or QuotaExecutionError => PlanningBlocked(
                 WebServiceDeclarationError.UnexpectedOperation),
     };

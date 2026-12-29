@@ -35,7 +35,7 @@ public sealed class DomainZoneApiTests(
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("domain-owners"));
         using var create = await Client.PostAsJsonAsync(
             "/api/v1/web-services",
-            Data.CreateWebServiceRequest(group.Id).Body);
+            Data.CreateWebServiceRequest(group.Name).Body);
         Assert.Equal(HttpStatusCode.Accepted, create.StatusCode);
         var service = (await create.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!;
         var placement = service.Placement;

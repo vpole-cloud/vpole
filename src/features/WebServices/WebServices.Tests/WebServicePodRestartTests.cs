@@ -130,7 +130,7 @@ public sealed class WebServicePodRestartTests
             WebServiceTestData.TenantId,
             "507f1f77bcf86cd799439032",
             "507f1f77bcf86cd799439033",
-            WebServiceTestData.CreateSpec().ToDomain(),
+            WebServiceTestData.CreateSpec(),
             WebServiceExposure.Create(WebServiceExposureMode.Public),
             WebServiceFactory.DefaultOptions with { Id = "507f1f77bcf86cd799439031" });
         return service.ToKubernetes(

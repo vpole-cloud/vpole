@@ -230,7 +230,7 @@ public sealed class BrowserSmokeE2ETests(
                 Assert.True(serviceResponse.Ok, $"Browser image creation returned HTTP {serviceResponse.Status}.");
                 var createdService = await serviceResponse.JsonAsync() ??
                     throw new InvalidOperationException("The browser-created service response was empty.");
-                var serviceId = createdService.GetProperty("webServiceId").GetString() ??
+                var serviceId = createdService.GetProperty("id").GetString() ??
                     throw new InvalidOperationException("The browser-created service has no id.");
                 resources.Defer(
                     $"delete browser-created service '{serviceId}'",
@@ -758,7 +758,7 @@ public sealed class BrowserSmokeE2ETests(
             Assert.True(accepted.Ok, $"Same-name recreation returned HTTP {accepted.Status}.");
             var body = await accepted.JsonAsync() ??
                 throw new InvalidOperationException("Recreation response was empty.");
-            var replacementId = body.GetProperty("webServiceId").GetString()!;
+            var replacementId = body.GetProperty("id").GetString()!;
             resources.Defer(
                 "delete recreated image service",
                 cleanup => DeleteWebServiceAsync(replacementId, tenantId, cleanup));

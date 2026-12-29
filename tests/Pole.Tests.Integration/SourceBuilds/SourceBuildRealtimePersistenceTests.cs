@@ -46,7 +46,8 @@ public sealed class SourceBuildRealtimePersistenceTests(
     public async Task QueueAndClaim_CommitImmutableHints_AndOnlyOneClaimSucceeds()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var service = (await Mediator.Send(SourceBuildTestData.CreateTargetRequest(Data, group.Id))).AssertSuccess();
+        var service = (await Mediator.Send(SourceBuildTestData.CreateTargetRequest(Data, group.Name).ToCommand()))
+            .AssertSuccess();
         var job = Job() with
         {
             WebServiceId = service.WebServiceId,

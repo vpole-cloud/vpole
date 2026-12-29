@@ -96,9 +96,9 @@ public sealed partial class WebServiceCommandSpecValidator : AbstractValidator<W
                 RuleFor(spec => spec.Image!.Name).NotEmpty().MaximumLength(255);
                 RuleFor(spec => spec.Image!.Tag).NotEmpty().MaximumLength(100);
             });
-        RuleFor(spec => spec.Probes).NotNull().SetValidator(new WebServiceProbeSpecDtoValidator());
+        RuleFor(spec => spec.Probes).NotNull().SetValidator(new WebServiceProbeSpecValidator());
         RuleFor(spec => spec.Metrics!)
-            .SetValidator(new WebServiceMetricsDtoValidator())
+            .SetValidator(new WebServiceMetricsValidator())
             .When(spec => spec.Metrics is not null);
         RuleFor(spec => spec.Autoscaling)
             .Must(WebServiceAutoscalingRules.IsValid)
@@ -114,7 +114,7 @@ public sealed partial class WebServiceCommandSpecValidator : AbstractValidator<W
                 RuleFor(spec => spec.Config.PortMappings).NotNull();
                 RuleForEach(spec => spec.Config.PortMappings)
                     .NotNull()
-                    .SetValidator(new WebServicePortMappingDtoValidator());
+                    .SetValidator(new WebServicePortMappingValidator());
                 RuleFor(spec => spec.Config)
                     .Must(ValidEnvironment)
                     .WithMessage("Use distinct environment names and valid connection or Secret references.");

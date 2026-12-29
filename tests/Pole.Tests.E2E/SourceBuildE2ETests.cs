@@ -150,7 +150,7 @@ public sealed class SourceBuildE2ETests(
             Assert.True(createdResponse.Ok, $"Git service creation returned HTTP {createdResponse.Status}.");
             var created = await createdResponse.JsonAsync() ??
                 throw new InvalidOperationException("The created service was empty.");
-            var serviceId = RequiredString(created, "webServiceId");
+            var serviceId = RequiredString(created, "id");
             createdServiceId = serviceId;
             await fixture.WaitForNamespaceCreationAsync(groupId, token);
             // The new service opens at its deployments, where the first build is.
@@ -612,6 +612,7 @@ public sealed class SourceBuildE2ETests(
         CancellationToken cancellationToken)
     {
         var name = $"sb-{Guid.NewGuid():N}"[..20];
+        var resourceGroup = await fixture.ReadResourceGroupNameAsync(resourceGroupId, cancellationToken);
         using var request = fixture.CreateAuthenticatedRequest(
             HttpMethod.Post,
             "/api/v1/web-services",
@@ -621,7 +622,7 @@ public sealed class SourceBuildE2ETests(
             new
             {
                 name,
-                resourceGroupId,
+                resourceGroup,
                 exposure = "Public",
                 creationMode = "SourceBuild",
                 tags = new[] { "e2e", "source-build" },
@@ -631,6 +632,7 @@ public sealed class SourceBuildE2ETests(
                     config = new
                     {
                         environmentVariables = new Dictionary<string, string>(),
+                        secretEnvironmentReferences = new { },
                         portMappings = new[]
                             { new { servicePort = 80, targetPort = "80", protocol = "TCP", name = "http" } },
                     },
@@ -642,17 +644,13 @@ public sealed class SourceBuildE2ETests(
                         readiness = Probe(),
                     },
                 },
-                placement = new
-                {
-                    isolationScopeId = (string?)null,
-                    computeProfileId = (string?)null,
-                },
+                placement = new { },
                 replicas = 1,
             });
         using var response = await fixture.Api.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
         using var document = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(cancellationToken));
-        var id = document.RootElement.GetProperty("webServiceId").GetString() ??
+        var id = document.RootElement.GetProperty("id").GetString() ??
             throw new InvalidOperationException("Pole did not return a web service id.");
         return new CreatedWebService(id, name);
     }

@@ -65,6 +65,19 @@ public sealed partial class PoleE2EFixture
         ct,
         pollInterval: TimeSpan.FromSeconds(1));
 
+    /// <summary>The name of an Alpha group, for a test that keeps only its ID.</summary>
+    public async Task<string> ReadResourceGroupNameAsync(string resourceGroupId, CancellationToken ct)
+    {
+        using var request = CreateAuthenticatedRequest(
+            HttpMethod.Get,
+            $"/api/v1/resource-groups/{resourceGroupId}",
+            Alpha,
+            Alpha.DefaultTenantId);
+        using var response = await Api.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("name").GetString()!;
+    }
+
     /// <summary>The version that a read returned, as a write names it.</summary>
     public static string VersionOf(JsonElement service) =>
         $"\"{service.GetProperty("id").GetString()}.{service.GetProperty("configurationRevision").GetInt64()}\"";

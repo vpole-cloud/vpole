@@ -48,13 +48,12 @@ public sealed class WebServiceDeploymentApiTests(
             new
             {
                 name = "empty-environment",
-                resourceGroupId = resourceGroup.Id,
+                resourceGroup = resourceGroup.Name,
                 tags = Array.Empty<string>(),
                 placement = new
                 {
-                    isolationScopeId = (string?)null,
-                    deploymentTargetId = TestData.DefaultDeploymentTargetId,
-                    computeProfileId = (string?)null,
+                    isolationScope = (string?)null,
+                    computeProfile = (string?)null,
                 },
                 replicas = 2,
                 spec = new
@@ -64,6 +63,7 @@ public sealed class WebServiceDeploymentApiTests(
                     {
                         environmentVariables = new Dictionary<string, string>(),
                         portMappings = spec.Config.PortMappings,
+                        secretEnvironmentReferences = new { },
                     },
                     spec.Autoscaling,
                     spec.Probes,
@@ -74,13 +74,10 @@ public sealed class WebServiceDeploymentApiTests(
         var created = await response.Content.ReadFromJsonAsync<CreateWebServiceResponse>(JsonOptions);
         Assert.NotNull(created);
 
-        var webService = await Fixture.Database
-            .WebServices()
-            .Find(service => service.Id == created.WebServiceId)
-            .SingleAsync();
+        var webService = await Fixture.Database.WebServices().Find(service => service.Id == created.Id).SingleAsync();
         var release = await Fixture.Database
             .WebServiceReleases()
-            .Find(item => item.WebServiceId == created.WebServiceId && item.ResourceRevision == 1)
+            .Find(item => item.WebServiceId == created.Id && item.ResourceRevision == 1)
             .SingleAsync();
 
         Assert.NotNull(webService.Spec.Config.EnvironmentVariables);
@@ -106,13 +103,13 @@ public sealed class WebServiceDeploymentApiTests(
         Assert.NotNull(group);
         var createResponse = await Client.PostAsJsonAsync(
             "/api/v1/web-services/",
-            Data.CreateWebServiceRequest(group.Id, "typed-quota-add").Body);
+            Data.CreateWebServiceRequest(group.Name, "typed-quota-add").Body);
         Assert.True(
             createResponse.StatusCode == HttpStatusCode.Accepted,
             await createResponse.Content.ReadAsStringAsync());
         var created = await createResponse.Content.ReadFromJsonAsync<CreateWebServiceResponse>(JsonOptions);
         Assert.NotNull(created);
-        var rejected = Data.CreateWebServiceRequest(group.Id, "typed-quota-second").Body with
+        var rejected = Data.CreateWebServiceRequest(group.Name, "typed-quota-second").Body with
         {
             Replicas = 1,
         };
@@ -137,10 +134,10 @@ public sealed class WebServiceDeploymentApiTests(
         Assert.Empty(
             await Fixture.Database
                 .GetCollection<HostnameBinding>("HostnameBindings")
-                .Find(binding => binding.ResourceId != created.WebServiceId)
+                .Find(binding => binding.ResourceId != created.Id)
                 .ToListAsync());
         Assert.Equal(
-            created.WebServiceId,
+            created.Id,
             (await Fixture.Database.WebServices().Find(item => item.TenantId == Data.TenantId).SingleAsync()).Id);
     }
 
@@ -488,13 +485,13 @@ public sealed class WebServiceDeploymentApiTests(
         Assert.NotNull(resourceGroup);
         var createResponse = await Client.PostAsJsonAsync(
             "/api/v1/web-services/",
-            Data.CreateWebServiceRequest(resourceGroup.Id, "hostname-api").Body);
+            Data.CreateWebServiceRequest(resourceGroup.Name, "hostname-api").Body);
         Assert.Equal(HttpStatusCode.Accepted, createResponse.StatusCode);
         var created = await createResponse.Content.ReadFromJsonAsync<CreateWebServiceResponse>(JsonOptions);
         Assert.NotNull(created);
         var deployment = created.Placement;
 
-        var generatedResponse = await Client.GetAsync($"/api/v1/web-services/{created.WebServiceId}/hostnames");
+        var generatedResponse = await Client.GetAsync($"/api/v1/web-services/{created.Id}/hostnames");
         Assert.Equal(HttpStatusCode.OK, generatedResponse.StatusCode);
         var generated = Assert.Single(
             (await generatedResponse.Content.ReadFromJsonAsync<List<HostnameBindingSnapshot>>(JsonOptions))!);
@@ -516,7 +513,7 @@ public sealed class WebServiceDeploymentApiTests(
             new { technicalName = "api-hostname", tenantDomainZoneId = zone.Id, relativeName = "api" });
         Assert.Equal(HttpStatusCode.Accepted, addResponse.StatusCode);
 
-        var listResponse = await Client.GetAsync($"/api/v1/web-services/{created.WebServiceId}/hostnames");
+        var listResponse = await Client.GetAsync($"/api/v1/web-services/{created.Id}/hostnames");
         var bindings = (await listResponse.Content.ReadFromJsonAsync<List<HostnameBindingSnapshot>>(JsonOptions))!;
         Assert.Equal(2, bindings.Count);
         var custom = Assert.Single(bindings, binding => binding.Kind == HostnameBindingKinds.Custom);
@@ -527,7 +524,7 @@ public sealed class WebServiceDeploymentApiTests(
         var customDelete = await Client.DeleteAsync($"/api/v1/web-services/hostname-api/hostnames/{custom.Id}");
         Assert.Equal(HttpStatusCode.Accepted, customDelete.StatusCode);
         var finalBindings = await Client.GetFromJsonAsync<List<HostnameBindingSnapshot>>(
-            $"/api/v1/web-services/{created.WebServiceId}/hostnames",
+            $"/api/v1/web-services/{created.Id}/hostnames",
             JsonOptions);
         Assert.Single(finalBindings!);
         Assert.Equal(HostnameBindingKinds.Generated, finalBindings![0].Kind);

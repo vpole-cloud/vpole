@@ -39,7 +39,7 @@ public sealed class WebServiceGroupOwnershipTests
         WebServiceTestData.TenantId,
         ObjectId.GenerateNewId().ToString(),
         ObjectId.GenerateNewId().ToString(),
-        WebServiceTestData.CreateSpec().ToDomain(),
+        WebServiceTestData.CreateSpec(),
         WebServiceExposure.Create(),
         WebServiceFactory.DefaultOptions);
 }

@@ -231,12 +231,7 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
       () => ({ invocationId: 'run-failed', nextAttemptNumber: 4 }),
     ],
 
-    [
-      'POST',
-      '/web-services',
-      202,
-      () => ({ webServiceId: service.id, placement: pending(service.id) }),
-    ],
+    ['POST', '/web-services', 202, () => ({ id: service.id, placement: pending(service.id) })],
     [
       'PUT',
       '/web-services/*',

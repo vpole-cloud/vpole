@@ -596,7 +596,7 @@ public sealed class WebServiceManifestTests
         AutoscalingSpec? autoscaling = null,
         ImmutableList<PortMapping>? portMappings = null)
     {
-        var spec = WebServiceTestData.CreateSpec().ToDomain() with
+        var spec = WebServiceTestData.CreateSpec() with
         {
             Image = new ImageInfo("registry.example.com", "platform/api-gateway", "2026.04.1", imageSecretName),
             Config = new WebServiceConfig

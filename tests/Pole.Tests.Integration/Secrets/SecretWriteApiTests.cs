@@ -501,7 +501,8 @@ public sealed class SecretWriteApiTests(
 
     private async Task<string> InsertConsumerAsync(string resourceGroupId)
     {
-        var service = Data.CreateWebServiceRequest(resourceGroupId).Body;
+        var group = await Fixture.DbContext.ResourceGroups.Find(item => item.Id == resourceGroupId).SingleAsync();
+        var service = Data.CreateWebServiceRequest(group.Name).Body;
         using var response = await Client.PostAsJsonAsync("/api/v1/web-services/", service);
         Assert.True(response.StatusCode == HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
         return service.Name;

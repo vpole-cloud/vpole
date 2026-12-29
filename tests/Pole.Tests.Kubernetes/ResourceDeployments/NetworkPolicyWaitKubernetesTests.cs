@@ -234,7 +234,7 @@ public sealed class NetworkPolicyWaitKubernetesTests(
             tenantId: TenantId,
             resourceGroupId: GroupId,
             isolationScopeId: ScopeId,
-            spec: WebServiceKubernetesTestData.Spec().ToDomain(),
+            spec: WebServiceKubernetesTestData.Spec(),
             exposure: WebServiceExposure.Create(WebServiceExposureMode.Private),
             options: WebServiceFactory.DefaultOptions with { Id = ServiceId });
         var kubernetes = WebServiceInKubernetes.Create(

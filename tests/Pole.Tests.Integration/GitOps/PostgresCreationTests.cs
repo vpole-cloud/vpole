@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using System.Text.Json.Nodes;
 using MongoDB.Driver;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.Core.Multitenancy;
@@ -56,10 +55,7 @@ public sealed class PostgresCreationTests(
 
         Saved(await SendAsync(Creation()));
 
-        var differences = await DifferencesAsync();
-        Assert.True(
-            differences.Select(item => item[..item.IndexOf(':')]).SequenceEqual(ExpectedDifferences),
-            string.Join("\n", differences));
+        await AssertDifferencesAsync(ExpectedDifferences);
         Assert.Equal(Twice(usage), await UsageAsync());
         Assert.IsType<DirectPostgresProvisioning>((await ClusterAsync(Requested)).Provisioning);
     }
@@ -218,32 +214,4 @@ public sealed class PostgresCreationTests(
     private async Task ApplyAsync(ManifestFile[] files) => Assert.Equal(
         RepositoryPipelineStatus.ConfigurationApplied,
         (await Apply(files, commit: "created")).Status);
-
-    /// <summary>The places where the stored state of both clusters differs, with both values.</summary>
-    private async Task<string[]> DifferencesAsync()
-    {
-        var declared = await StateAsync(Declared);
-        var requested = await StateAsync(Requested);
-        List<string> differences = [];
-        foreach (var part in declared.Keys.Union(requested.Keys))
-            Compare(part, Read(declared.GetValueOrDefault(part)), Read(requested.GetValueOrDefault(part)));
-        return [.. differences];
-
-        // The events and the audit records are lines of text, and the other parts are documents.
-        static JsonNode? Read(string? state) => state is null ? null :
-            state.StartsWith('{') ? JsonNode.Parse(state) : new JsonObject(
-                state.Split('\n').Select((line, index) => KeyValuePair.Create($"{index}", (JsonNode?)line)));
-
-        void Compare(
-            string path,
-            JsonNode? left,
-            JsonNode? right)
-        {
-            if (left is JsonObject first && right is JsonObject second)
-                foreach (var name in first.Select(item => item.Key).Union(second.Select(item => item.Key)))
-                    Compare($"{path}.{name}", first[name], second[name]);
-            else if (!JsonNode.DeepEquals(left, right))
-                differences.Add($"{path}: {left?.ToJsonString()} / {right?.ToJsonString()}");
-        }
-    }
 }

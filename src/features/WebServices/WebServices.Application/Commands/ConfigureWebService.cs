@@ -171,7 +171,11 @@ internal sealed class ConfigureWebServiceHandler(
         DeploymentTargetPublicIngressDto? publicTarget = null;
         if (WebServicePublicAccess.Opens(command.Exposure, placement))
         {
-            var admitted = await publicAccess.AdmitAsync(service, placement, cancellationToken);
+            var admitted = await publicAccess.AdmitAsync(
+                service.TenantId,
+                service.IsolationScopeId,
+                placement.DeploymentTargetId,
+                cancellationToken);
             if (admitted is not DeploymentTargetPublicIngressDto target)
                 return new WebServiceCommandError(WebServiceDeploymentWorkflow.ToAdmissionError(admitted));
             publicTarget = target;

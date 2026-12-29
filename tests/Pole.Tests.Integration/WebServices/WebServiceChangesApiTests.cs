@@ -165,9 +165,9 @@ public sealed class WebServiceChangesApiTests(
     {
         using var create = await Client.PostAsJsonAsync(
             "/api/v1/web-services",
-            Data.CreateWebServiceRequest(group.Id, "rolled-back").Body);
+            Data.CreateWebServiceRequest(group.Name, "rolled-back").Body);
         Assert.Equal(HttpStatusCode.Accepted, create.StatusCode);
-        var id = (await create.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.WebServiceId;
+        var id = (await create.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.Id;
         using var redeploy = await Client.PostAsync(
             "/api/v1/web-services/rolled-back/redeploy?expectedRevision=1",
             null);

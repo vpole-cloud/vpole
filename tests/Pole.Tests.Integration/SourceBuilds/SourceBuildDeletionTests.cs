@@ -47,7 +47,8 @@ public sealed class SourceBuildDeletionTests(
     public async Task Deletion_RejectsActiveBuilds_ThenCleansOnlyOwnConfigurationAndRetainsHistory()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var service = (await Mediator.Send(SourceBuildTestData.CreateTargetRequest(Data, group.Id))).AssertSuccess();
+        var service = (await Mediator.Send(SourceBuildTestData.CreateTargetRequest(Data, group.Name).ToCommand()))
+            .AssertSuccess();
         var configuration = Configuration(service.WebServiceId);
         await PersistConfigurationAsync(configuration);
         var other = configuration with
@@ -139,7 +140,8 @@ public sealed class SourceBuildDeletionTests(
     public async Task Admission_InvalidatesStaleDeletionSnapshotWithoutChangingDesiredRevision()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = (await Mediator.Send(SourceBuildTestData.CreateTargetRequest(Data, group.Id))).AssertSuccess();
+        var created = (await Mediator.Send(SourceBuildTestData.CreateTargetRequest(Data, group.Name).ToCommand()))
+            .AssertSuccess();
         var configuration = Configuration(created.WebServiceId);
         await PersistConfigurationAsync(configuration);
         var snapshot = await Fixture.Database.WebServices().Find(x => x.Id == configuration.WebServiceId).SingleAsync();
@@ -166,7 +168,8 @@ public sealed class SourceBuildDeletionTests(
     public async Task ConcurrentQueueAndDeletion_NeverCommitBoth()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var service = (await Mediator.Send(SourceBuildTestData.CreateTargetRequest(Data, group.Id))).AssertSuccess();
+        var service = (await Mediator.Send(SourceBuildTestData.CreateTargetRequest(Data, group.Name).ToCommand()))
+            .AssertSuccess();
         var configuration = Configuration(service.WebServiceId);
         await PersistConfigurationAsync(configuration);
         var job = Job(configuration);

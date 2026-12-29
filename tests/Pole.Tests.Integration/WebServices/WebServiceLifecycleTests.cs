@@ -550,15 +550,9 @@ public sealed class WebServiceLifecycleTests(
     private async Task<WebService> CreateService()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var outcome = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "reviewed")))
-            .AssertSuccess<CreateWebServiceOutcome>();
-        if (outcome is CreateWebServiceError error)
-        {
-            var category = error.Value.GetType().Name;
-            throw new XunitException("Fixture creation rejected: " + category);
-        }
-
-        return await Load(Assert.IsType<CreateWebServiceResponse>(outcome.Value).WebServiceId);
+        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Name, "reviewed").ToCommand()))
+            .AssertSuccess();
+        return await Load(created.WebServiceId);
     }
 
     private Task<WebService> Load(string id) => WebServices.Find(item => item.Id == id).SingleAsync();

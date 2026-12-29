@@ -7,6 +7,7 @@ using MongoDB.Driver;
 using Pole.Actors;
 using Pole.Features.Audit.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
+using Pole.Features.Events.Abstractions;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
@@ -15,7 +16,6 @@ using Pole.Features.WebServices.Application.Configuration;
 using Pole.Features.WebServices.Application.Declarations;
 using Pole.Features.WebServices.Application.Releases;
 using Pole.Features.WebServices.Domain;
-using Pole.Features.WebServices.Events;
 using Pole.Workloads;
 
 namespace Pole.Features.WebServices.Application.Commands;
@@ -39,6 +39,17 @@ internal sealed record WebServicePreparation(
     int Replicas,
     string ComputeProfile,
     SelectedWebServiceReferences Selected
+);
+
+/// <param name="Service">The service as it is stored: active with an image, prepared without one.</param>
+/// <param name="Selected">Where the service runs.</param>
+/// <param name="Replicas">The replicas of its placement.</param>
+/// <param name="PublicTarget">The admitted ingress of a public service.</param>
+internal sealed record NewWebService(
+    WebService Service,
+    SelectedWebServiceReferences Selected,
+    int Replicas,
+    DeploymentTargetPublicIngressDto? PublicTarget
 );
 
 /// <param name="Current">The service as the transaction read it.</param>
@@ -108,6 +119,92 @@ internal sealed class WebServiceProvisioning(
                     preparation.ComputeProfile,
                     selected.Compute.ComputeProfileId));
 
+        // The step that gives the service its configuration also gives a public one its ingress.
+        var added = await AddAsync(
+            service,
+            ObjectId.GenerateNewId().ToString(),
+            selected,
+            preparation.Replicas,
+            ingress: null,
+            session,
+            cancellationToken);
+        if (added is WebServiceCommandError refused)
+            return refused;
+        if ((await persistCreated(session, service, service.ToCreateEvent(deployment: null), cancellationToken)).Value
+            is WebServiceNameAlreadyExists taken)
+            return new WebServiceCommandError(taken);
+
+        return Created(service, (PlacementSummaryDto)added.Value, preparation.Replicas, selected);
+    }
+
+    /// <summary>
+    ///     The service exists with its placement and public address. With an image it also has its first release; without
+    ///     one it waits for its build configuration.
+    /// </summary>
+    public async Task<WebServiceStepOutcome> CreateAsync(
+        NewWebService creation,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken)
+    {
+        var (service, selected) = (creation.Service, creation.Selected);
+        var deploymentId = ObjectId.GenerateNewId().ToString();
+        ResourceDeploymentIngressConfiguration? ingress = null;
+        if (creation.PublicTarget is { } publicTarget)
+        {
+            var opened = await publicAccess.OpenAsync(service, deploymentId, publicTarget, session, cancellationToken);
+            if (opened is WebServiceCommandError notOpened)
+                return notOpened;
+            ingress = (ResourceDeploymentIngressConfiguration)opened.Value;
+        }
+
+        var added = await AddAsync(
+            service,
+            deploymentId,
+            selected,
+            creation.Replicas,
+            ingress,
+            session,
+            cancellationToken);
+        if (added is WebServiceCommandError refused)
+            return refused;
+        var placement = (PlacementSummaryDto)added.Value;
+
+        var createdEvent = service.ToCreateEvent(WebServiceDeploymentWorkflow.ToEventDeployment(placement));
+        if ((await persistCreated(session, service, createdEvent, cancellationToken)).Value is
+            WebServiceNameAlreadyExists taken)
+            return new WebServiceCommandError(taken);
+
+        var created = Created(service, placement, creation.Replicas, selected);
+        if (service.Lifecycle is ActiveWebServiceLifecycle)
+            await persistRelease(
+                session,
+                Release(null, service, placement, createdEvent.EventCore, created.AuditEntry!.Changes),
+                cancellationToken);
+        return created;
+    }
+
+    private static PlacedWebService Created(
+        WebService service,
+        PlacementSummaryDto placement,
+        int replicas,
+        SelectedWebServiceReferences selected) => new(
+        service,
+        placement,
+        WebServiceAudit.Entry(
+            service,
+            WebServiceAudit.Created,
+            WebServiceAudit.CreationChanges(service, [(replicas, selected.Compute.DisplayName)])));
+
+    /// <summary>Registers a new service in its group and creates its placement.</summary>
+    private async Task<PlaceWebServiceOutcome> AddAsync(
+        WebService service,
+        string deploymentId,
+        SelectedWebServiceReferences selected,
+        int replicas,
+        ResourceDeploymentIngressConfiguration? ingress,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken)
+    {
         if (await registrar.RegisterAsync(
                 new RegisterResourceRequest(
                     service.TenantId,
@@ -120,41 +217,30 @@ internal sealed class WebServiceProvisioning(
                 cancellationToken) is ResourceRegistrationMutationError registrationError)
             return new WebServiceCommandError(registrationError);
 
-        // The step that gives the service its configuration also gives a public one its ingress.
-        var created = await createPlacement(
-            new CreateResourceDeploymentRequest(
-                ObjectId.GenerateNewId().ToString(),
-                service.TenantId,
-                WebServiceResourceDeployment.ResourceType,
-                service.Id,
-                service.ResourceGroupId,
-                service.IsolationScopeId,
-                new ResolvedResourceDeploymentTarget(
-                    selected.Target.Id,
-                    selected.Target.WorkloadConfiguration.Revision,
-                    null),
-                selected.Compute.ToResourceDeploymentConfiguration(),
-                Storage: null,
-                ResourcePlacementCapability.SingleTarget,
-                preparation.Replicas,
-                service.ActiveRevision,
-                DeferredActivation: true),
-            session,
-            cancellationToken);
-        if (created is CreateResourceDeploymentError placementError)
-            return new WebServiceCommandError(placementError);
-
-        if ((await persistCreated(session, service, service.ToCreateEvent(deployment: null), cancellationToken)).Value
-            is WebServiceNameAlreadyExists taken)
-            return new WebServiceCommandError(taken);
-
-        return new PlacedWebService(
-            service,
-            (PlacementSummaryDto)created.Value,
-            WebServiceAudit.Entry(
-                service,
-                WebServiceAudit.Created,
-                WebServiceAudit.CreationChanges(service, [(preparation.Replicas, selected.Compute.DisplayName)])));
+        return await createPlacement(
+                new CreateResourceDeploymentRequest(
+                    deploymentId,
+                    service.TenantId,
+                    WebServiceResourceDeployment.ResourceType,
+                    service.Id,
+                    service.ResourceGroupId,
+                    service.IsolationScopeId,
+                    new ResolvedResourceDeploymentTarget(
+                        selected.Target.Id,
+                        selected.Target.WorkloadConfiguration.Revision,
+                        ingress),
+                    selected.Compute.ToResourceDeploymentConfiguration(),
+                    Storage: null,
+                    ResourcePlacementCapability.SingleTarget,
+                    replicas,
+                    service.ActiveRevision,
+                    DeferredActivation: service.Lifecycle is PreparedWebServiceLifecycle),
+                session,
+                cancellationToken) switch
+            {
+                PlacementSummaryDto placement => placement,
+                CreateResourceDeploymentError error => new WebServiceCommandError(error),
+            };
     }
 
     /// <summary>
@@ -193,7 +279,10 @@ internal sealed class WebServiceProvisioning(
                 [WebServiceAudit.Placement(placement)]),
         ];
         if (!change.AwaitsArtifact)
-            await persistRelease(session, Release(current, next, placement, updated, changes), cancellationToken);
+            await persistRelease(
+                session,
+                Release(current, next, placement, updated.EventCore, changes),
+                cancellationToken);
 
         // Git configures every service that it prepared, so that step alone is not worth a record. A user who starts a
         // prepared service did something, even with the same values.
@@ -273,10 +362,10 @@ internal sealed class WebServiceProvisioning(
     }
 
     private WebServiceRelease Release(
-        WebService current,
+        WebService? current,
         WebService next,
         PlacementSummaryDto placement,
-        WebServiceUpdatedEvent updated,
+        EventCore eventCore,
         IReadOnlyList<AuditChange> changes)
     {
         var (userId, email, provenance) = actors.Current switch
@@ -287,7 +376,7 @@ internal sealed class WebServiceProvisioning(
                     context.SourceId,
                     context.RunId,
                     context.Authority.Commit,
-                    current.Spec.Image.ResolvedImage?.Tag,
+                    current?.Spec.Image.ResolvedImage?.Tag,
                     next.Spec.Image.ResolvedImage!.Tag)),
             var other => throw new InvalidOperationException($"{other.GetType().Name} cannot release a web service."),
         };
@@ -295,15 +384,15 @@ internal sealed class WebServiceProvisioning(
             next.TenantId,
             next.Id,
             next.ActiveRevision,
-            current.Lifecycle is PreparedWebServiceLifecycle
+            current is null or { Lifecycle: PreparedWebServiceLifecycle }
                 ? WebServiceReleaseAction.Create
                 : WebServiceReleaseAction.Update,
             userId,
             email,
             next.Spec,
             WebServiceDeploymentWorkflow.ToReleaseDeployment(placement),
-            updated.EventCore.TraceId,
-            updated.EventCore.CorrelationId,
+            eventCore.TraceId,
+            eventCore.CorrelationId,
             new WebServiceReleaseFactory.CreateOptions(
                 ObjectId.GenerateNewId().ToString(),
                 clock.GetUtcNow().UtcDateTime),

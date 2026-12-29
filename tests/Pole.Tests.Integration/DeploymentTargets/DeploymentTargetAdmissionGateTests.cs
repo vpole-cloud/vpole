@@ -42,7 +42,7 @@ public sealed class DeploymentTargetAdmissionGateTests(
 
         await AssertRejectedAsync(
             "/api/v1/web-services/",
-            Data.CreateWebServiceRequest(group.Id, "admission-web", "admission.example.com").Body);
+            Data.CreateWebServiceRequest(group.Name, "admission-web", "admission.example.com").Body);
         await AssertRejectedAsync(
             "/api/v1/function-apps/",
             new CreateFunctionAppRequestBody(

@@ -55,7 +55,7 @@ public sealed class WebServicePlacementQuotaTests(
     public async Task PlacementChanges_ChargeTheResolvedProfileAndReplicasOfThatServiceOnly()
     {
         var (first, second) = await CreateTwoAsync();
-        var changed = second.Placement;
+        var changed = second.Placement!;
         var profileId = ObjectId.GenerateNewId().ToString();
         await Fixture.Database
             .GetCollection<ComputeProfile>("ComputeProfiles")
@@ -209,7 +209,7 @@ public sealed class WebServicePlacementQuotaTests(
                 break;
         }
 
-        Assert.Equal(created.Placement.DeploymentId, placement.DeploymentId);
+        Assert.Equal(created.Placement!.DeploymentId, placement.DeploymentId);
         Assert.Equal(3, placement.FixedReplicas);
         await AssertUsageAsync(750, 768, 3, 1);
         var release = await Fixture.Database
@@ -255,7 +255,7 @@ public sealed class WebServicePlacementQuotaTests(
     {
         var created = await CreateAsync();
         var original = await DbContext.ResourceDeployments
-            .Find(item => item.Id == created.Placement.DeploymentId)
+            .Find(item => item.Id == created.Placement!.DeploymentId)
             .SingleAsync();
         var claimId = ObjectId.GenerateNewId().ToString();
         var started = original.UpdatedAtUtc.AddMilliseconds(1);
@@ -283,26 +283,27 @@ public sealed class WebServicePlacementQuotaTests(
         await AssertUsageAsync(1000, 1024, 4, 1);
     }
 
-    private async Task<CreateWebServiceResponse> CreateAsync()
+    private async Task<WebServiceSaved> CreateAsync()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        return (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
+        return (await Mediator.Send(Data.CreateWebServiceRequest(group.Name).ToCommand())).AssertSuccess();
     }
 
     /// <summary>A service with two replicas and one with three.</summary>
-    private async Task<(CreateWebServiceResponse First, CreateWebServiceResponse Second)> CreateTwoAsync()
+    private async Task<(WebServiceSaved First, WebServiceSaved Second)> CreateTwoAsync()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var first = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "first"))).AssertSuccess();
-        var request = Data.CreateWebServiceRequest(group.Id, "second");
+        var first = (await Mediator.Send(Data.CreateWebServiceRequest(group.Name, "first").ToCommand()))
+            .AssertSuccess();
+        var request = Data.CreateWebServiceRequest(group.Name, "second");
         var second = (await Mediator.Send(
-            request with
+            (request with
             {
                 Body = request.Body with
                 {
                     Replicas = 3,
                 },
-            })).AssertSuccess();
+            }).ToCommand())).AssertSuccess();
         return (first, second);
     }
 
@@ -332,8 +333,7 @@ public sealed class WebServicePlacementQuotaTests(
     private static object? Outcome(MediatorResult<WebServiceCommandOutcome> result) =>
         Assert.IsType<WebServiceCommandOutcome>(result.Value).Value;
 
-    private Task<ResourceDeployment> LoadDeploymentAsync(CreateWebServiceResponse service) => DbContext
-        .ResourceDeployments
+    private Task<ResourceDeployment> LoadDeploymentAsync(WebServiceSaved service) => DbContext.ResourceDeployments
         .Find(item => item.ResourceId == service.WebServiceId)
         .SingleAsync();
 

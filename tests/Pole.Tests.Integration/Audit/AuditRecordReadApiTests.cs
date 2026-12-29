@@ -157,9 +157,9 @@ public sealed class AuditRecordReadApiTests(
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("audit-read"));
         using var create = await Client.PostAsJsonAsync(
             "/api/v1/web-services",
-            Data.CreateWebServiceRequest(group.Id, "audit-read").Body);
+            Data.CreateWebServiceRequest(group.Name, "audit-read").Body);
         Assert.Equal(HttpStatusCode.Accepted, create.StatusCode);
-        var serviceId = (await create.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.WebServiceId;
+        var serviceId = (await create.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.Id;
         using var delete = await Client.DeleteAsync("/api/v1/web-services/audit-read");
         Assert.True(delete.IsSuccessStatusCode, $"Deletion returned {delete.StatusCode}.");
 

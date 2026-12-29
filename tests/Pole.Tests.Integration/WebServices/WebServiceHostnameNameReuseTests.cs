@@ -58,7 +58,8 @@ public sealed class WebServiceHostnameNameReuseTests(
     public async Task Hostname_changes_do_not_reach_the_service_that_took_the_name()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "reused"))).AssertSuccess();
+        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Name, "reused").ToCommand()))
+            .AssertSuccess();
         var generated = await Bindings.Find(item => item.ResourceId == created.WebServiceId).SingleAsync();
         _reuse = true;
 

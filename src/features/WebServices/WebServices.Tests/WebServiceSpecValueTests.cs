@@ -125,7 +125,7 @@ public sealed class WebServiceSpecValueTests
             WebServiceTestData.TenantId,
             "507f1f77bcf86cd799439003",
             ObjectId.GenerateNewId().ToString(),
-            WebServiceTestData.CreateSpec().ToDomain(),
+            WebServiceTestData.CreateSpec(),
             WebServiceExposure.Create(),
             WebServiceFactory.DefaultOptions);
         return service with

@@ -6,19 +6,17 @@ placed on the cluster at creation, with its replica count, resolved compute snap
 generation, operational status, and optional hostnames. A response carries it as `placement`;
 releases and events still carry a list with one item.
 
-`POST /web-services` takes the placement choices in `placement` (`isolationScopeId`,
-`computeProfileId`) and `replicas` beside it.
-
-| Request                                                                                    | What it does                                                                                                                                                                                   |
-| ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PUT /web-services/{name}`                                                                 | Replaces the specification, exposure, tags and `replicas`. `placement.computeProfile` is a name; without it the current profile stays. One request makes at most one revision and one release. |
-| `GET /web-services/{name}/deletion`, `DELETE /web-services/{name}`                         | Lists the connections that a deletion removes, and deletes the service; see [requests by name](#requests-by-name).                                                                             |
-| `POST /web-services/{name}/redeploy`, `POST /web-services/{name}/rollback`                 | Start a release again, or an earlier one.                                                                                                                                                      |
-| `GET /web-services/{id}/hostnames`                                                         | Lists the hostnames of the service.                                                                                                                                                            |
-| `POST /web-services/{name}/hostnames`, `DELETE /web-services/{name}/hostnames/{bindingId}` | Adds or removes an alias. The service is named, so a name that moved to another service after authorization is refused as not found.                                                           |
-| `GET /web-services/{id}/changes`                                                           | Lists builds and releases as one history, newest first; see [changes](#changes).                                                                                                               |
-| `GET /web-services/{id}/changes/{changeId}`                                                | Reads one change by the ID of its build or release, or the one with the newest release as `current`.                                                                                           |
-| `POST /resource-deployments/{deploymentId}/retry`                                          | Retries a failed apply or deletion, as for every other resource; needs `pole/resource-deployments.write`. The release that waits for the deployment completes, and no new release appears.     |
+| Request                                                                                    | What it does                                                                                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /web-services`                                                                       | Creates the service and answers its `id` and `placement`. The group, `placement.isolationScope` and `placement.computeProfile` are names; without the last two the default scope of the group and the default profile are used. |
+| `PUT /web-services/{name}`                                                                 | Replaces the specification, exposure, tags and `replicas`. `placement.computeProfile` is a name; without it the current profile stays. One request makes at most one revision and one release.                                  |
+| `GET /web-services/{name}/deletion`, `DELETE /web-services/{name}`                         | Lists the connections that a deletion removes, and deletes the service; see [requests by name](#requests-by-name).                                                                                                              |
+| `POST /web-services/{name}/redeploy`, `POST /web-services/{name}/rollback`                 | Start a release again, or an earlier one.                                                                                                                                                                                       |
+| `GET /web-services/{id}/hostnames`                                                         | Lists the hostnames of the service.                                                                                                                                                                                             |
+| `POST /web-services/{name}/hostnames`, `DELETE /web-services/{name}/hostnames/{bindingId}` | Adds or removes an alias. The service is named, so a name that moved to another service after authorization is refused as not found.                                                                                            |
+| `GET /web-services/{id}/changes`                                                           | Lists builds and releases as one history, newest first; see [changes](#changes).                                                                                                                                                |
+| `GET /web-services/{id}/changes/{changeId}`                                                | Reads one change by the ID of its build or release, or the one with the newest release as `current`.                                                                                                                            |
+| `POST /resource-deployments/{deploymentId}/retry`                                          | Retries a failed apply or deletion, as for every other resource; needs `pole/resource-deployments.write`. The release that waits for the deployment completes, and no new release appears.                                      |
 
 The reads return the version of a service as `configurationRevision`, and `GET /web-services/{id}` also as an `ETag` with
 the service's ID. It moves when the configuration changes: a change by a user or Git, another image tag, a rollback to
@@ -37,8 +35,8 @@ valid name.
 
 CPU, memory, extended resources, and Kubernetes scheduling are resolved from a
 [`ComputeProfile`](../ComputeProfiles/README.md) and persisted as an immutable
-`ResourceDeployment` snapshot. Create uses the default profile when no ID is supplied. Update
-without an ID, or with the ID already in use, preserves the snapshot; another ID selects that profile,
+`ResourceDeployment` snapshot. Create uses the default profile when no name is supplied. Update
+without a name, or with the profile already in use, preserves the snapshot; another name selects that profile,
 which must be available.
 Rollback preserves the currently deployed compute policy. Quota admission measures resolved
 requests of the deployment and its admitted replica count. The service stops consuming quota when
@@ -136,17 +134,21 @@ the stale attempt without issuing an unfenced delete.
 ## Shared commands
 
 `WebServices.Application/Commands` holds what a user and a repository can both ask for. The commands name the service, its
-group, its compute profile, its Secrets and its connections, as YAML does. The endpoint that creates a service still has
-its own handler.
+group, its compute profile, its Secrets and its connections, as YAML does.
 
-| Command               | Sent by                                               | Result                                                      |
-| --------------------- | ----------------------------------------------------- | ----------------------------------------------------------- |
-| `PrepareWebService`   | GitOps, `Prepare` phase                               | The service, its registration and an inactive placement     |
-| `ConfigureWebService` | `PUT /web-services/{name}`; GitOps, `Configure` phase | The whole configuration, a placement to run and a release   |
-| `DeleteWebService`    | `DELETE /web-services/{name}`; GitOps removal         | The service, its connections and its placement are deleting |
+| Command               | Sent by                                               | Result                                                                    |
+| --------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------- |
+| `CreateWebService`    | `POST /web-services`                                  | The whole service: running with its first release, or waiting for a build |
+| `PrepareWebService`   | GitOps, `Prepare` phase                               | The service, its registration and an inactive placement                   |
+| `ConfigureWebService` | `PUT /web-services/{name}`; GitOps, `Configure` phase | The whole configuration, a placement to run and a release                 |
+| `DeleteWebService`    | `DELETE /web-services/{name}`; GitOps removal         | The service, its connections and its placement are deleting               |
 
 - A user's command uses only the IDs that its authorization found by name, also for Secrets and connections. A command from
   GitOps uses only the IDs of the accepted plan. Without either it is refused.
+- A user creates a service in one transaction, so nothing half-made stays behind a refusal. `creationMode: SourceBuild`
+  makes a service without an image, which waits for its build configuration. A declaration needs two steps, because its
+  Secret is bound between them; it has a second revision and event after them. A new service cannot name a Secret or
+  connection yet, because a binding needs its consumer first.
 - Read access to a Secret or connection is enough to name it. One that the user may not read gets the same answer as a
   missing one, and the value of a Secret still needs a binding for the service.
 - A connection without a name keeps the stored reference, so that a user who cannot see the connection can still save the
@@ -168,8 +170,9 @@ its own handler.
 - A build that finishes, a hostname or a rollout changes the stored service without changing its version. A user's command
   that meets this reads the service again, at most three times. GitOps makes a new plan instead.
 
-`WebServiceCommandParityTests` compares the stored state, events, audit records, releases and quota of both routes.
-`ResourceCommandBoundaryTests` rejects a declaration that changes a service without a command. The adoption of a service
+`WebServiceCreationTests` and `WebServiceCommandParityTests` compare the stored state, events, audit records, releases and
+quota of both routes. `ResourceCommandBoundaryTests` rejects an endpoint or a declaration that changes a service without a
+command, and names the endpoints of the operations that only a user has. The adoption of a service
 stores the names of its placement, which only a manifest has, in a step of its own.
 
 ### Requests by name

@@ -246,7 +246,7 @@ public sealed class WebServiceKubernetesTests(
         string port = "8080",
         IReadOnlyDictionary<string, string>? environment = null)
     {
-        var spec = WebServiceKubernetesTestData.Spec().ToDomain() with
+        var spec = WebServiceKubernetesTestData.Spec() with
         {
             Image = image,
             Config = new WebServiceConfig

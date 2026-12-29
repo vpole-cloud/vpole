@@ -23,13 +23,8 @@ public sealed class WebServiceHostnameExposureGlobalTests(
         Services.ActAs(Data.User);
         await EnablePublicWebTargetAsync();
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var creation = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "demo-api"))).AssertHandlerOutcome();
-        if (creation is CreateWebServiceError creationError)
-            Assert.Fail(
-                $"{creationError.Value.GetType().Name}: " + JsonSerializer.Serialize(
-                    creationError.Value,
-                    creationError.Value.GetType()));
-        var created = Assert.IsType<CreateWebServiceResponse>(creation.Value);
+        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Name, "demo-api").ToCommand()))
+            .AssertSuccess();
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(HostnameSnapshot())).Status);
         var before = await WebServices.Find(item => item.Id == created.WebServiceId).SingleAsync();
         var placement = await DbContext.ResourceDeployments.Find(item => item.ResourceId == before.Id).SingleAsync();

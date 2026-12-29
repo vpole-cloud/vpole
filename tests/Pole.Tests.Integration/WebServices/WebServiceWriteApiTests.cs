@@ -173,12 +173,13 @@ public sealed class WebServiceWriteApiTests(
 
     private async Task<string> CreateAsync()
     {
-        groupId = (await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup())).Id;
-        var body = Data.CreateWebServiceRequest(groupId, Name).Body;
+        var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
+        groupId = group.Id;
+        var body = Data.CreateWebServiceRequest(group.Name, Name).Body;
         using var response = await Client.PostAsJsonAsync("/api/v1/web-services", body);
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
-        saved = new UpdateWebServiceRequestBody(body.Spec!.ToCommand(), body.Tags, body.Exposure, body.Replicas);
-        return (await response.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.WebServiceId;
+        saved = new UpdateWebServiceRequestBody(body.Spec, body.Tags, body.Exposure, body.Replicas);
+        return (await response.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.Id;
     }
 
     private async Task<string> ConnectAsync(string serviceId, string name) =>

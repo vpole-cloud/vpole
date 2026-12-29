@@ -150,12 +150,12 @@ public sealed class WebServiceMetadataUpdateTests(
     private async Task<WebService> CreatePrivateServiceAsync()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var request = Data.CreateWebServiceRequest(group.Id);
+        var request = Data.CreateWebServiceRequest(group.Name);
         var created = (await Mediator.Send(
-            request with
+            (request with
             {
                 Body = request.Body with { Exposure = WebServiceExposureMode.Private },
-            })).AssertSuccess();
+            }).ToCommand())).AssertSuccess();
         return await Fixture.Database.WebServices().Find(item => item.Id == created.WebServiceId).SingleAsync();
     }
 

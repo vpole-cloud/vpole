@@ -54,12 +54,6 @@ public static class ResultAssertionExtensions
         };
 
 
-    public static CreateWebServiceResponse AssertSuccess(this MediatorResult<CreateWebServiceOutcome> result) =>
-        result.AssertSuccess<CreateWebServiceOutcome>().AssertSuccess();
-
-    public static CreateWebServiceError AssertFailure(this MediatorResult<CreateWebServiceOutcome> result) =>
-        result.AssertSuccess<CreateWebServiceOutcome>().AssertFailure();
-
     public static RollbackWebServiceResponse AssertSuccess(this MediatorResult<RollbackWebServiceOutcome> result) =>
         result.AssertSuccess<RollbackWebServiceOutcome>().AssertSuccess();
 
@@ -71,18 +65,6 @@ public static class ResultAssertionExtensions
 
     public static WebServiceNotFound AssertFailure(this MediatorResult<GetWebServiceReleasesOutcome> result) =>
         result.AssertSuccess<GetWebServiceReleasesOutcome>().AssertFailure();
-
-    public static CreateWebServiceResponse AssertSuccess(this CreateWebServiceOutcome outcome) => outcome switch
-    {
-        CreateWebServiceResponse success => success,
-        CreateWebServiceError error => UnexpectedError<CreateWebServiceResponse>(error),
-    };
-
-    public static CreateWebServiceError AssertFailure(this CreateWebServiceOutcome outcome) => outcome switch
-    {
-        CreateWebServiceResponse success => UnexpectedSuccess<CreateWebServiceError>(success),
-        CreateWebServiceError error => error,
-    };
 
     public static RollbackWebServiceResponse AssertSuccess(this RollbackWebServiceOutcome outcome) => outcome switch
     {

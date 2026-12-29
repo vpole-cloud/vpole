@@ -26,11 +26,17 @@ public sealed class WebServiceSinglePlacementTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedMediatorIntegrationTestBase(fixture)
 {
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        Services.ActAs(Data.User);
+    }
+
     [Fact]
     public async Task A_second_placement_on_another_target_is_refused_and_leaves_no_quota_behind()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
+        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Name).ToCommand())).AssertSuccess();
         var targetId = await AddTargetAsync();
         var request = Placement(created.WebServiceId, group.Id, targetId);
 
@@ -42,7 +48,7 @@ public sealed class WebServiceSinglePlacementTests(
         var stored = await DbContext.ResourceDeployments
             .Find(item => item.ResourceId == created.WebServiceId)
             .SingleAsync();
-        Assert.Equal(created.Placement.DeploymentId, stored.Id);
+        Assert.Equal(created.Placement!.DeploymentId, stored.Id);
         Assert.Equal(ResourcePlacementCapability.SingleTarget, stored.PlacementCapability);
         await AssertInstancesAsync(2);
     }
@@ -51,7 +57,7 @@ public sealed class WebServiceSinglePlacementTests(
     public async Task Racing_placements_on_two_targets_leave_one()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
+        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Name).ToCommand())).AssertSuccess();
         var targetId = await AddTargetAsync();
         // The service itself stays registered, so only the placement is missing when both writers start.
         await DbContext.ResourceDeployments.DeleteOneAsync(item => item.ResourceId == created.WebServiceId);
@@ -91,7 +97,7 @@ public sealed class WebServiceSinglePlacementTests(
     public async Task A_capability_other_than_the_registered_one_is_refused()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
+        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Name).ToCommand())).AssertSuccess();
         var targetId = await AddTargetAsync();
         var request = Placement(created.WebServiceId, group.Id, targetId) with
         {

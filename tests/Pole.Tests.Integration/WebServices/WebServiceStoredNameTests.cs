@@ -54,13 +54,13 @@ public sealed class WebServiceStoredNameTests(
     public async Task Deletion_finishes_after_the_apply_failed_for_good(string name)
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
+        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Name).ToCommand())).AssertSuccess();
         await Fixture.Database
             .WebServices()
             .UpdateOneAsync(
                 item => item.Id == created.WebServiceId,
                 Builders<WebService>.Update.Set(item => item.Name, name));
-        await MakeCellReadyAsync(created.Placement.DeploymentId);
+        await MakeCellReadyAsync(created.Placement!.DeploymentId);
 
         await ReconcileAsync(created.Placement.DeploymentId);
 

@@ -12,6 +12,8 @@ namespace Pole.Features.WebServices.Application.Commands;
 
 internal union WebServiceIngressOutcome(ResourceDeploymentIngressChange, WebServiceCommandError);
 
+internal union OpenWebServiceOutcome(ResourceDeploymentIngressConfiguration, WebServiceCommandError);
+
 /// <summary>
 ///     Turns the exposure of a service into the ingress settings of its placement. A public service keeps the settings
 ///     that it became public with, because its hostnames and certificates belong to them; a private one has none.
@@ -28,14 +30,15 @@ internal sealed class WebServicePublicAccess(
         mode is WebServiceExposureMode.Public && placement.Ingress is null;
 
     public async Task<DeploymentTargetPublicIngressAdmissionResult> AdmitAsync(
-        WebService service,
-        ResourceDeploymentPlanningItem placement,
+        string tenantId,
+        string isolationScopeId,
+        string deploymentTargetId,
         CancellationToken cancellationToken) => await admitTarget(
         new DeploymentTargetAdmissionRequest(
-            service.TenantId,
+            tenantId,
             WebServiceResourceDeployment.ResourceType,
-            service.IsolationScopeId,
-            placement.DeploymentTargetId,
+            isolationScopeId,
+            deploymentTargetId,
             DeploymentTargetRequiredCapabilities.PublicIngress),
         cancellationToken);
 
@@ -57,6 +60,21 @@ internal sealed class WebServicePublicAccess(
                 : new PreserveIngress();
 
         var target = admitted ?? throw new InvalidOperationException("A service opens only on an admitted target.");
+        return await OpenAsync(service, placement.DeploymentId, target, session, cancellationToken) switch
+        {
+            ResourceDeploymentIngressConfiguration ingress => new ReplaceIngress(ingress),
+            WebServiceCommandError error => error,
+        };
+    }
+
+    /// <summary>Reserves the public address of a placement and returns the settings that it stores.</summary>
+    public async Task<OpenWebServiceOutcome> OpenAsync(
+        WebService service,
+        string deploymentId,
+        DeploymentTargetPublicIngressDto target,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken)
+    {
         var zones = await getOrCreateZones(
             [
                 new GetOrCreateGeneratedZoneRequest(
@@ -77,7 +95,7 @@ internal sealed class WebServicePublicAccess(
                 service.TenantId,
                 WebServiceResourceDeployment.ResourceType,
                 service.Id,
-                placement.DeploymentId),
+                deploymentId),
             session,
             cancellationToken);
         if (hostnames.SingleOrDefault(item => item.Kind == HostnameBindingKinds.Generated) is not { } generated)
@@ -87,10 +105,10 @@ internal sealed class WebServicePublicAccess(
                     new CreateGeneratedHostnameBindingRequest(
                         service.TenantId,
                         zone.Id,
-                        placement.DeploymentTargetId,
+                        target.DeploymentTargetId,
                         WebServiceResourceDeployment.ResourceType,
                         service.Id,
-                        placement.DeploymentId,
+                        deploymentId,
                         service.Exposure.GeneratedHostnameLabel(service.Id)),
                 ],
                 session,
@@ -107,11 +125,10 @@ internal sealed class WebServicePublicAccess(
                 new DeploymentTargetPublicIngressAdmissionError(
                     new DeploymentTargetPublicIngressUnavailable(target.DeploymentTargetId)));
 
-        return new ReplaceIngress(
-            ResourceDeploymentIngressConfiguration.Create(
-                target.IngressClassName,
-                target.ClusterIssuerName,
-                target.PublicBaseDomain,
-                hostnames.Select(item => item.Hostname).Distinct().Order(StringComparer.Ordinal)));
+        return ResourceDeploymentIngressConfiguration.Create(
+            target.IngressClassName,
+            target.ClusterIssuerName,
+            target.PublicBaseDomain,
+            hostnames.Select(item => item.Hostname).Distinct().Order(StringComparer.Ordinal));
     }
 }

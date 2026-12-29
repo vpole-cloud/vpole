@@ -13,7 +13,11 @@ export interface SourceBuildCreation {
 }
 
 export type CreationCommand = Readonly<
-  { input: NewWebService } & ({ mode: 'image' } | { mode: 'git'; source: SourceBuildCreation })
+  {
+    input: NewWebService
+    /** The permissions and the inventory know the group by its ID. */
+    resourceGroupId: string
+  } & ({ mode: 'image' } | { mode: 'git'; source: SourceBuildCreation })
 >
 export interface AcceptedCreation {
   sourceRepositoryId?: string
@@ -100,6 +104,7 @@ export function creationReducer(_state: CreationState, event: CreationEvent): Cr
 // This command stays local to the editor; no credential or form payload enters a shared cache.
 export function creationCommand(
   input: NewWebService,
+  resourceGroupId: string,
   mode: CreationMode,
   source?: SourceBuildCreation,
 ): CreationCommand {
@@ -113,8 +118,9 @@ export function creationCommand(
     return {
       mode,
       input: snapshot,
+      resourceGroupId,
       source: structuredClone(source),
     }
   }
-  return { mode, input: snapshot }
+  return { mode, input: snapshot, resourceGroupId }
 }

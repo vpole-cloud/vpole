@@ -40,6 +40,7 @@ public sealed class WebServiceAdoptionExecutionTests(
     {
         await base.InitializeAsync();
         await Fixture.PrepareNamedCatalogAsync();
+        Services.ActAs(Data.User);
     }
 
     [Theory]
@@ -49,13 +50,13 @@ public sealed class WebServiceAdoptionExecutionTests(
     public async Task Manual_web_adoption_validates_the_full_preview_vector_and_preserves_owner_data(string? change)
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("demo"));
-        var request = Data.CreateWebServiceRequest(group.Id, "manual-web");
+        var request = Data.CreateWebServiceRequest(group.Name, "manual-web");
         var created = (await Mediator.Send(
-            request with
+            (request with
             {
                 Body = request.Body with { Exposure = WebServiceExposureMode.Private },
-            })).AssertSuccess<CreateWebServiceOutcome>();
-        var id = Assert.IsType<CreateWebServiceResponse>(created.Value).WebServiceId;
+            }).ToCommand())).AssertSuccess();
+        var id = created.WebServiceId;
         var original = await WebServices.Find(item => item.Id == id).SingleAsync();
         original = original with
         {

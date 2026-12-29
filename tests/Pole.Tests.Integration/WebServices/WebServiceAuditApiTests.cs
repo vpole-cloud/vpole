@@ -30,7 +30,7 @@ public sealed class WebServiceAuditApiTests(
     public async Task Api_mutations_record_the_signed_in_user_or_token_without_secret_values()
     {
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("audit"));
-        var body = Data.CreateWebServiceRequest(group.Id, "audited").Body;
+        var body = Data.CreateWebServiceRequest(group.Name, "audited").Body;
         var config = body.Spec.Config with
         {
             EnvironmentVariables = body.Spec.Config.EnvironmentVariables.SetItem(MarkerName, MarkerValue),
@@ -38,7 +38,7 @@ public sealed class WebServiceAuditApiTests(
         body = body with { Spec = body.Spec with { Config = config } };
         using var create = await Client.PostAsJsonAsync("/api/v1/web-services", body);
         Assert.Equal(HttpStatusCode.Accepted, create.StatusCode);
-        var serviceId = (await create.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.WebServiceId;
+        var serviceId = (await create.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.Id;
 
         var changedSpec = body.Spec with
         {
@@ -50,7 +50,7 @@ public sealed class WebServiceAuditApiTests(
         using var update = await Client.PutAsJsonAsync(
             "/api/v1/web-services/audited",
             new UpdateWebServiceRequestBody(
-                changedSpec.ToCommand(),
+                changedSpec,
                 ImmutableHashSet.Create("audited"),
                 body.Exposure,
                 Replicas: 2));
@@ -183,8 +183,8 @@ public sealed class WebServiceAuditApiTests(
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("audit"));
         using var create = await Client.PostAsJsonAsync(
             "/api/v1/web-services",
-            Data.CreateWebServiceRequest(group.Id, "rejected").Body);
-        var serviceId = (await create.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.WebServiceId;
+            Data.CreateWebServiceRequest(group.Name, "rejected").Body);
+        var serviceId = (await create.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.Id;
         var before = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, serviceId);
 
         using var stale = await Client.PostAsync("/api/v1/web-services/rejected/redeploy?expectedRevision=7", null);

@@ -382,14 +382,6 @@ public static class WebServiceDtoExtensions
 
     public static ImageInfoDto ToDto(this ImageInfo image) => new(image.Server, image.Name, image.Tag);
 
-    public static WebServiceSpec ToDomain(this WebServiceSpecDto dto) => new(
-        dto.Image is { } image ? image.ToDomain() : new UnboundSourceBuildImage(),
-        dto.Config.ToDomain(),
-        dto.Autoscaling?.ToDomain(),
-        dto.Probes.ToDomain(),
-        dto.InternetAccess,
-        dto.Metrics?.ToDomain());
-
     public static WebServiceMetrics ToDomain(this WebServiceMetricsDto dto) => new(dto.Port, dto.Path);
 
     public static AutoscalingSpec ToDomain(this AutoscalingSpecDto dto) => new(
@@ -414,27 +406,11 @@ public static class WebServiceDtoExtensions
         dto.TimeoutSeconds,
         dto.FailureThreshold,
         dto.SuccessThreshold);
+}
 
-    public static WebServiceConfig ToDomain(this WebServiceConfigDto dto) => new()
+public sealed class WebServiceExposureModeJsonConverter : JsonStringEnumConverter<WebServiceExposureMode>
+{
+    public WebServiceExposureModeJsonConverter() : base(allowIntegerValues: false)
     {
-        EnvironmentVariables = dto.EnvironmentVariables ?? ImmutableDictionary<string, string>.Empty,
-        PortMappings = dto.PortMappings
-            .Select(pm => new PortMapping(pm.ServicePort, pm.TargetPort, pm.Protocol, pm.Name))
-            .ToImmutableList(),
-        ConnectionEnvironmentReferences
-            = (dto.ConnectionEnvironmentReferences ??
-                ImmutableDictionary<string, ConnectionEnvironmentReferenceDto>.Empty).ToImmutableDictionary(
-                pair => pair.Key,
-                pair => new ConnectionEnvironmentReference(
-                    ObjectId.Parse(pair.Value.ConnectionId).ToString(),
-                    pair.Value.ValueKind,
-                    pair.Value.ConfigurationKey)),
-        SecretEnvironmentReferences
-            = (dto.SecretEnvironmentReferences ?? ImmutableDictionary<string, SecretEnvironmentReferenceDto>.Empty)
-            .ToImmutableDictionary(
-                pair => pair.Key,
-                pair => new SecretEnvironmentReference(ObjectId.Parse(pair.Value.SecretId).ToString(), pair.Value.Key)),
-    };
-
-    public static ImageInfo ToDomain(this ImageInfoDto dto) => new(dto.Server, dto.Name, dto.Tag, SecretName: null);
+    }
 }

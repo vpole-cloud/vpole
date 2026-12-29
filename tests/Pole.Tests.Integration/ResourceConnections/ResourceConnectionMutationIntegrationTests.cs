@@ -503,8 +503,8 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
     private async Task<ResourceConnection> CreateWebConnectionAsync()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        _ = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "caller"))).AssertSuccess();
-        _ = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "receiver"))).AssertSuccess();
+        _ = (await Mediator.Send(Data.CreateWebServiceRequest(group.Name, "caller").ToCommand())).AssertSuccess();
+        _ = (await Mediator.Send(Data.CreateWebServiceRequest(group.Name, "receiver").ToCommand())).AssertSuccess();
         return await Services.ConnectAsync(
             Data,
             "caller-to-receiver",

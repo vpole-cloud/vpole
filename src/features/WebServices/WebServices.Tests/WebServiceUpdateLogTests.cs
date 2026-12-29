@@ -14,8 +14,8 @@ public sealed class WebServiceUpdateLogTests
     [Fact]
     public void Of_ReturnsEqual_ForEquivalentWebServiceSpecsWithDifferentCollectionInstances()
     {
-        var previous = WebServiceTestData.CreateSpec().ToDomain();
-        var next = WebServiceTestData.CreateSpec().ToDomain();
+        var previous = WebServiceTestData.CreateSpec();
+        var next = WebServiceTestData.CreateSpec();
 
         var updateLog = UpdateLog<WebServiceSpec>.Of(previous, next);
 
@@ -25,7 +25,7 @@ public sealed class WebServiceUpdateLogTests
     [Fact]
     public void Of_ReturnsDifferent_WhenWebServiceEnvironmentVariableChanges()
     {
-        var previous = WebServiceTestData.CreateSpec().ToDomain();
+        var previous = WebServiceTestData.CreateSpec();
         var next = previous with
         {
             Config = previous.Config with
@@ -45,7 +45,7 @@ public sealed class WebServiceUpdateLogTests
     [Fact]
     public void Of_ReturnsDifferent_WhenWebServicePortMappingOrderChanges()
     {
-        var previous = WebServiceTestData.CreateSpec().ToDomain() with
+        var previous = WebServiceTestData.CreateSpec() with
         {
             Config = new WebServiceConfig
             {

@@ -259,7 +259,7 @@ public sealed class SecretApiTests(
             });
         var secret = await create.Content.ReadFromJsonAsync<SavedSecretResponse>();
         Assert.NotNull(secret);
-        var service = Data.CreateWebServiceRequest(group.Id).Body;
+        var service = Data.CreateWebServiceRequest(group.Name).Body;
         var createdConsumer = await Client.PostAsJsonAsync("/api/v1/web-services/", service);
         Assert.Equal(HttpStatusCode.Accepted, createdConsumer.StatusCode);
         var consumer = await createdConsumer.Content.ReadFromJsonAsync<CreateWebServiceResponse>();
@@ -300,7 +300,7 @@ public sealed class SecretApiTests(
         Assert.NotNull(usage);
         var binding = Assert.Single(usage).Binding;
         Assert.Equal("pole/web-service", binding.ConsumerType);
-        Assert.Equal(consumer.WebServiceId, binding.ConsumerId);
+        Assert.Equal(consumer.Id, binding.ConsumerId);
         Assert.Equal("access", binding.Name);
         var duplicate = await Client.PostAsJsonAsync(
             "/api/v1/secrets/canonical-binding/bindings",
@@ -322,13 +322,13 @@ public sealed class SecretApiTests(
                     TenantId: group.TenantId,
                     ResourceGroupId: group.Id,
                     ResourceTypeId: ResourceTypeId.Create("pole/web-service"),
-                    ResourceId: consumer.WebServiceId),
+                    ResourceId: consumer.Id),
                 session: session);
         await session.CommitTransactionAsync();
         var cleanup = new RemoveSecretBindingsOnResourceUnregistered(
             serviceScope.ServiceProvider.GetRequiredService<RemoveConsumerSecretBindings>());
         await cleanup.Handle(
-            new ResourceUnregisteredEvent(group.Id, "pole/web-service", consumer.WebServiceId)
+            new ResourceUnregisteredEvent(group.Id, "pole/web-service", consumer.Id)
             {
                 EventCore = EventCore.Create(group.TenantId),
             });

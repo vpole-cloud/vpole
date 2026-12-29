@@ -507,10 +507,11 @@ public sealed class OperationAccessArchitectureTests
             var expected = request.Name switch
             {
                 "GetWebServicesRequest" => new ResourceGroupDeclaration(ResourceGroupDeclarationKind.ReadScopedList),
-                "CreateWebServiceRequest" => new ResourceGroupDeclaration(ResourceGroupDeclarationKind.ResourceGroup),
-                "PrepareWebService" => new ResourceGroupDeclaration(ResourceGroupDeclarationKind.ResourceGroupByName),
+                "CreateWebService" or "PrepareWebService" => new ResourceGroupDeclaration(
+                    ResourceGroupDeclarationKind.ResourceGroupByName),
                 "AddWebServiceHostnameRequest" or "DeleteWebServiceHostnameRequest" or "ConfigureWebService"
-                    or "DeleteWebService" => new ResourceGroupDeclaration(
+                    or "DeleteWebService" or "GetWebServiceDeletionRequest" or "RedeployWebServiceRequest"
+                    or "RollbackWebServiceRequest" => new ResourceGroupDeclaration(
                         ResourceGroupDeclarationKind.ResourceByName,
                         typeof(Pole.Features.WebServices.Domain.WebService)),
                 _ => new ResourceGroupDeclaration(

@@ -174,16 +174,15 @@ describe('web service placement API', () => {
   it('sends one placement and never sends replicas in the specification', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
-      json: async () => ({ webServiceId: '507f1f77bcf86cd799439013', placement: {} }),
+      json: async () => ({ id: '507f1f77bcf86cd799439013', placement: {} }),
     })
     vi.stubGlobal('fetch', fetchMock)
 
     await createWebService('https://pole.test', {
       name: 'api',
-      resourceGroupId: '507f1f77bcf86cd799439014',
+      resourceGroup: 'Applications',
       exposure: 'Private',
-      isolationScopeId: '507f1f77bcf86cd799439015',
-      computeProfileId: '507f1f77bcf86cd799439016',
+      placement: { isolationScope: 'default', computeProfile: 'small' },
       replicas: 2,
       spec: {
         ...blankService('image').spec,
@@ -194,17 +193,15 @@ describe('web service placement API', () => {
 
     const request = fetchMock.mock.calls.at(0)?.[1] as RequestInit
     const body = JSON.parse(String(request.body))
-    expect(body.placement).toEqual({
-      isolationScopeId: '507f1f77bcf86cd799439015',
-      computeProfileId: '507f1f77bcf86cd799439016',
-    })
+    expect(body.resourceGroup).toBe('Applications')
+    expect(body.placement).toEqual({ isolationScope: 'default', computeProfile: 'small' })
     expect(body.creationMode).toBe('Image')
     expect(body.replicas).toBe(2)
     expect(body.exposure).toBe('Private')
     expect(body.spec.internetAccess).toBe(true)
     expect(body.spec.metrics).toEqual({ port: 9090, path: '/metrics' })
     expect(body.spec).not.toHaveProperty('replicas')
-    expect(body).not.toHaveProperty('computeProfileId')
+    expect(body).not.toHaveProperty('computeProfile')
   })
 
   it('uses placement responses for hostname mutations and a string resource type for bindings', async () => {

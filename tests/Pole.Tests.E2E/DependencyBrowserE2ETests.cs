@@ -125,7 +125,7 @@ public sealed class DependencyBrowserE2ETests(
                 new
                 {
                     name = appName,
-                    resourceGroupId = groupId,
+                    resourceGroup = groupName,
                     exposure = "Private",
                     creationMode = "SourceBuild",
                     tags = new[] { "e2e" },
@@ -135,6 +135,7 @@ public sealed class DependencyBrowserE2ETests(
                         config = new
                         {
                             environmentVariables = literal,
+                            secretEnvironmentReferences = new { },
                             portMappings = new[]
                                 { new { servicePort = 80, targetPort = "8080", protocol = "TCP", name = "http" } },
                         },
@@ -145,7 +146,7 @@ public sealed class DependencyBrowserE2ETests(
                     replicas = 1,
                 },
                 ct);
-            var appId = Text(app, "webServiceId");
+            var appId = Text(app, "id");
             var deliveryCleanup = resources.CreateCleanupSequence("dependency source delivery");
             string? cleanupSourceId = null;
             string? cleanupConfigurationId = null;

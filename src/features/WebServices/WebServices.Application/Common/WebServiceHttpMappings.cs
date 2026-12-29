@@ -75,27 +75,6 @@ public static class WebServiceHttpMappings
         _ => throw new ArgumentOutOfRangeException(nameof(error.Reason)),
     };
 
-    public static HttpProblem MapError(CreateWebServiceError error) => error switch
-    {
-        WebServiceNameAlreadyExists => Problem(
-            HttpStatusCode.Conflict,
-            "web-services.name-already-exists",
-            "Web service name already exists"),
-        ResourceGroupOwnershipError ownership => ResourceGroupContractHttpMappings.MapOwnershipError(ownership),
-        DeploymentTargetNewWorkloadAdmissionError target => DeploymentTargetContractHttpMappings
-            .MapNewWorkloadAdmissionError(target),
-        DeploymentTargetPublicIngressAdmissionError target => DeploymentTargetContractHttpMappings
-            .MapPublicIngressAdmissionError(target),
-        ComputeProfileResolutionError compute => ComputeProfileContractHttpMappings.MapResolutionError(compute),
-        GeneratedDomainZoneError zone => DomainContractHttpMappings.MapGeneratedZoneError(zone),
-        GeneratedHostnameBindingError binding => DomainContractHttpMappings.MapGeneratedBindingError(binding),
-        CreateResourceDeploymentError deployment => ResourceDeploymentContractHttpMappings.MapDeploymentError(
-            deployment),
-        ResourceRegistrationMutationError registration =>
-            ResourceGroupContractHttpMappings.MapRegistrationMutationError(registration),
-        QuotaExecutionError quota => QuotaContractHttpMappings.MapExecutionError(quota),
-    };
-
     public static HttpProblem MapCommandError(WebServiceCommandError error) => error switch
     {
         WebServiceNameNotFound missing => MapNameNotFound(missing),
@@ -114,6 +93,7 @@ public static class WebServiceHttpMappings
                 _ => throw new ArgumentOutOfRangeException(nameof(error)),
             }),
             ("name", unavailable.Name)),
+        ResourceGroupOwnershipError ownership => ResourceGroupContractHttpMappings.MapOwnershipError(ownership),
         WebServiceIsDeleting deleting => MapUpdateUnavailable(deleting.WebServiceId),
         WebServiceUpdateUnavailable unavailable => MapUpdateUnavailable(unavailable.WebServiceId),
         WebServiceHasNoActiveDeployments empty => MapNoActiveDeployments(empty),

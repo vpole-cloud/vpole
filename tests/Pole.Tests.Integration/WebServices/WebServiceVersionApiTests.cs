@@ -26,10 +26,10 @@ public sealed class WebServiceVersionApiTests(
     public async Task The_version_moves_with_the_configuration_and_not_with_every_release()
     {
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var body = Data.CreateWebServiceRequest(group.Id, Name).Body;
+        var body = Data.CreateWebServiceRequest(group.Name, Name).Body;
         using var createdResponse = await Client.PostAsJsonAsync("/api/v1/web-services", body);
         var created = await ReadAsync<CreateWebServiceResponse>(createdResponse);
-        var service = $"/api/v1/web-services/{created.WebServiceId}";
+        var service = $"/api/v1/web-services/{created.Id}";
         await AssertVersionAsync(version: 1, activeRevision: 1);
 
         using (var redeployed = await Client.PostAsync(
@@ -68,7 +68,7 @@ public sealed class WebServiceVersionApiTests(
         {
             using var response = await Client.PutAsJsonAsync(
                 $"/api/v1/web-services/{Name}",
-                new UpdateWebServiceRequestBody(body.Spec!.ToCommand(), body.Tags, body.Exposure, replicas));
+                new UpdateWebServiceRequestBody(body.Spec, body.Tags, body.Exposure, replicas));
             Assert.True(response.StatusCode == HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
         }
 
@@ -77,7 +77,7 @@ public sealed class WebServiceVersionApiTests(
             using var response = await Client.GetAsync(service);
             var read = await ReadAsync<WebServiceDto>(response);
             Assert.Equal((version, activeRevision), (read.ConfigurationRevision, read.ActiveRevision));
-            Assert.Equal($"\"{created.WebServiceId}.{version}\"", response.Headers.ETag!.ToString());
+            Assert.Equal($"\"{created.Id}.{version}\"", response.Headers.ETag!.ToString());
         }
     }
 

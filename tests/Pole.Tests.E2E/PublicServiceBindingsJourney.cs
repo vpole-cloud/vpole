@@ -47,7 +47,7 @@ public sealed class PublicServiceBindingsJourney(
                     new
                     {
                         name = consumerName,
-                        resourceGroupId = group,
+                        resourceGroup = name,
                         exposure = "Public",
                         tags = new[] { "e2e" },
                         spec = new
@@ -59,20 +59,17 @@ public sealed class PublicServiceBindingsJourney(
                             config = new
                             {
                                 environmentVariables = new Dictionary<string, string>(),
+                                secretEnvironmentReferences = new { },
                                 portMappings = new[]
                                     { new { servicePort = 80, targetPort = "8080", protocol = "TCP", name = "http" } },
                             },
                             autoscaling = (object?)null,
                             probes = new { startup = Probe(), liveness = Probe(), readiness = Probe() },
                         },
-                        placement = new
-                        {
-                            isolationScopeId = (string?)null,
-                            computeProfileId = (string?)null,
-                        },
+                        placement = new { },
                         replicas = 1,
                     },
-                    token)).GetProperty("webServiceId")
+                    token)).GetProperty("id")
                 .GetString()!;
             resources.Defer("delete public binding consumer", cleanup => CleanupPublicServiceAsync(consumer, cleanup));
             await fixture.WaitForNamespaceCreationAsync(group, token);

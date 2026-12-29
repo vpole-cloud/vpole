@@ -25,10 +25,10 @@ public sealed class SecretAuditApiTests(
     public async Task Accepted_changes_are_recorded_without_values_and_refused_changes_are_not()
     {
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("secret-audit"));
-        var service = Data.CreateWebServiceRequest(group.Id).Body;
+        var service = Data.CreateWebServiceRequest(group.Name).Body;
         using var consumerResponse = await Client.PostAsJsonAsync("/api/v1/web-services/", service);
         await AssertStatusAsync(HttpStatusCode.Accepted, consumerResponse);
-        var consumer = (await consumerResponse.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.WebServiceId;
+        var consumer = (await consumerResponse.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.Id;
         using var createdResponse = await Client.PostAsJsonAsync(
             Route,
             new

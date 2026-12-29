@@ -8,9 +8,8 @@ import { blankService } from './newService'
 
 const input = (): NewWebService => ({
   name: 'application',
-  resourceGroupId: 'group',
-  isolationScopeId: 'scope',
-  computeProfileId: 'profile',
+  resourceGroup: 'Applications',
+  placement: { isolationScope: 'default', computeProfile: 'small' },
   replicas: 1,
   exposure: 'Private',
   spec: blankService('git').spec,
@@ -30,7 +29,7 @@ const source = () => ({
 it('captures the intended service and Dockerfile before any accepted writes', () => {
   const service = input()
   const code = source()
-  const command = creationCommand(service, 'git', code)
+  const command = creationCommand(service, 'group', 'git', code)
   code.dockerfile = 'FROM changed-after-submission'
   code.repository.branch = 'changed-after-submission'
   service.name = 'changed-after-submission'
@@ -39,8 +38,9 @@ it('captures the intended service and Dockerfile before any accepted writes', ()
 })
 
 it('rejects a missing Dockerfile and an invalid technical name before creating any resource', () => {
-  const git = (change: object) => () => creationCommand(input(), 'git', { ...source(), ...change })
-  expect(() => creationCommand(input(), 'git')).toThrow('Select a repository')
+  const git = (change: object) => () =>
+    creationCommand(input(), 'group', 'git', { ...source(), ...change })
+  expect(() => creationCommand(input(), 'group', 'git')).toThrow('Select a repository')
   expect(git({ technicalName: 'Invalid Name' })).toThrow('technical name')
   expect(git({ repository: { ...source().repository, technicalName: 'Invalid' } })).toThrow(
     'technical name',
@@ -49,7 +49,7 @@ it('rejects a missing Dockerfile and an invalid technical name before creating a
 })
 
 it('goes back to the form only while no service can exist', () => {
-  const command = creationCommand(input(), 'git', source())
+  const command = creationCommand(input(), 'group', 'git', source())
   const failed = (event: object) =>
     creationReducer(
       { kind: 'creating', command },

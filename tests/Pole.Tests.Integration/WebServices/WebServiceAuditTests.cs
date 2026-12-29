@@ -33,7 +33,8 @@ public sealed class WebServiceAuditTests(
     public async Task Deletion_request_records_the_user_once_and_the_record_outlives_the_service()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "orders"))).AssertSuccess();
+        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Name, "orders").ToCommand()))
+            .AssertSuccess();
         var before = (await RecordsAsync(created.WebServiceId)).Select(item => item.Id).ToHashSet();
 
         (await Mediator.Send(Data.DeleteWebService("orders"))).AssertSuccess();
@@ -55,19 +56,19 @@ public sealed class WebServiceAuditTests(
     public async Task Replica_changes_are_recorded_with_their_values()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var request = Data.CreateWebServiceRequest(group.Id);
+        var request = Data.CreateWebServiceRequest(group.Name);
         var created = (await Mediator.Send(
-            request with
+            (request with
             {
                 Body = request.Body with
                 {
                     Replicas = 3,
                 },
-            })).AssertSuccess();
+            }).ToCommand())).AssertSuccess();
         (await Mediator.Send(
             Data.UpdateWebService(
                 "web-api",
-                request.Body.Spec,
+                TestData.ValidWebServiceSpec(),
                 exposure: request.Body.Exposure,
                 replicas: 4,
                 tags: request.Body.Tags))).AssertSuccess();
@@ -84,7 +85,7 @@ public sealed class WebServiceAuditTests(
     public async Task Rollback_records_the_restored_image_tag()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
+        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Name).ToCommand())).AssertSuccess();
         await Fixture.Database
             .WebServiceReleases()
             .UpdateOneAsync(
@@ -117,9 +118,10 @@ public sealed class WebServiceAuditTests(
     public async Task Internet_access_is_recorded_and_a_rollback_does_not_reopen_it()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var request = Data.CreateWebServiceRequest(group.Id);
+        var request = Data.CreateWebServiceRequest(group.Name);
         var open = TestData.ValidWebServiceSpec() with { InternetAccess = true };
-        var created = (await Mediator.Send(request with { Body = request.Body with { Spec = open } })).AssertSuccess();
+        var created = (await Mediator.Send(
+            (request with { Body = request.Body with { Spec = open.ToCommand() } }).ToCommand())).AssertSuccess();
         await Fixture.Database
             .WebServiceReleases()
             .UpdateOneAsync(
@@ -156,7 +158,7 @@ public sealed class WebServiceAuditTests(
     public async Task A_service_stored_before_internet_access_reads_as_closed()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
+        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Name).ToCommand())).AssertSuccess();
         var removed = await Fixture.Database
             .WebServices()
             .UpdateOneAsync(
@@ -173,7 +175,7 @@ public sealed class WebServiceAuditTests(
     public async Task User_image_tag_change_without_a_user_identity_is_rejected_and_not_recorded()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
+        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Name).ToCommand())).AssertSuccess();
         var context = new TenantContextAccessor
         {
             Current = new TenantContext(Data.TenantId, "Test", TenantRole.Member, ResourceGroupRoles.None),

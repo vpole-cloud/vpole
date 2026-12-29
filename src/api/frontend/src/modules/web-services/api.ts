@@ -136,9 +136,9 @@ export async function fetchWebService(
 /** What a new service is made of. A service that vPole builds from source has no image yet. */
 export interface NewWebService {
   name: string
-  resourceGroupId: string
-  isolationScopeId: string
-  computeProfileId: string
+  /** The names of the group, the scope and the profile. */
+  resourceGroup: string
+  placement: { isolationScope: string; computeProfile: string }
   replicas: number
   exposure: WebService['exposure']['mode']
   spec: WebServiceSpec
@@ -150,14 +150,12 @@ export async function createWebService(
   token?: string,
   tenantId?: string,
 ) {
-  const { isolationScopeId, computeProfileId, ...service } = input
-  return sendJson<{ webServiceId: string }>(`${apiBaseUrl}/api/v1/web-services`, {
+  return sendJson<{ id: string }>(`${apiBaseUrl}/api/v1/web-services`, {
     method: 'POST',
     headers: buildHeaders(token, tenantId),
     body: JSON.stringify({
-      ...service,
-      creationMode: service.spec.image ? 'Image' : 'SourceBuild',
-      placement: { isolationScopeId, computeProfileId },
+      ...input,
+      creationMode: input.spec.image ? 'Image' : 'SourceBuild',
       tags: [],
     }),
   })

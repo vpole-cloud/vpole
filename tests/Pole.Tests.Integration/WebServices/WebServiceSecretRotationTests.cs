@@ -128,12 +128,12 @@ public sealed class WebServiceSecretRotationTests(
     private async Task<(WebService Service, Secret Secret)> CreateServiceWithSecretAsync()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var request = Data.CreateWebServiceRequest(group.Id);
+        var request = Data.CreateWebServiceRequest(group.Name);
         var created = (await Mediator.Send(
-            request with
+            (request with
             {
                 Body = request.Body with { Exposure = WebServiceExposureMode.Private },
-            })).AssertSuccess();
+            }).ToCommand())).AssertSuccess();
         var secret = Assert.IsType<Secret>(
             await new SecretUserCommands(Services, Data.User).CreateAsync(
                 group.TenantId,
@@ -146,12 +146,13 @@ public sealed class WebServiceSecretRotationTests(
                 group.TenantId,
                 secret.Id,
                 created.WebServiceId));
+        var spec = TestData.ValidWebServiceSpec();
         (await Mediator.Send(
             Data.UpdateWebService(
                 "web-api",
-                request.Body.Spec with
+                spec with
                 {
-                    Config = request.Body.Spec.Config with
+                    Config = spec.Config with
                     {
                         EnvironmentVariables = ImmutableDictionary<string, string>.Empty.Add("MODE", PlainValue),
                         SecretEnvironmentReferences

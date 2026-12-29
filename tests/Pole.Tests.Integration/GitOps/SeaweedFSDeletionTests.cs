@@ -230,9 +230,10 @@ public sealed class SeaweedFSDeletionTests(
     private async Task<WebService> CreateWebServiceAsync()
     {
         var group = await DbContext.ResourceGroups.Find(item => item.Name == "objects").SingleAsync();
-        var request = Data.CreateWebServiceRequest(group.Id);
+        var request = Data.CreateWebServiceRequest(group.Name);
         var created = (await SendAsync(
-            request with { Body = request.Body with { Exposure = WebServiceExposureMode.Private } })).AssertSuccess();
+                (request with { Body = request.Body with { Exposure = WebServiceExposureMode.Private } }).ToCommand()))
+            .AssertSuccess();
         return await WebServices.Find(item => item.Id == created.WebServiceId).SingleAsync();
     }
 

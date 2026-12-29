@@ -5,6 +5,7 @@ using System.Net;
 using System.Text.Json;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.WebServices.Application.Commands;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Endpoints;
 using Pole.Features.WebServices.Domain;
@@ -25,25 +26,25 @@ public sealed class WebServiceSpecValidationApiTests(
     {
         await ApplyCurrentWebServiceSchema();
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var body = Data.CreateWebServiceRequest(group.Id).Body with { Exposure = WebServiceExposureMode.Private };
+        var body = Data.CreateWebServiceRequest(group.Name).Body with { Exposure = WebServiceExposureMode.Private };
         using var createdResponse = await Client.PostAsJsonAsync("/api/v1/web-services", body);
         Assert.Equal(HttpStatusCode.Accepted, createdResponse.StatusCode);
         var created = (await createdResponse.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!;
-        var original = await Fixture.Database.WebServices().Find(item => item.Id == created.WebServiceId).SingleAsync();
+        var original = await Fixture.Database.WebServices().Find(item => item.Id == created.Id).SingleAsync();
         var writes = await Fixture.DbContext.OutboxMessages.CountDocumentsAsync(Builders<OutboxMessage>.Filter.Empty);
         var releases = await Fixture.Database
             .WebServiceReleases()
-            .CountDocumentsAsync(item => item.WebServiceId == created.WebServiceId);
+            .CountDocumentsAsync(item => item.WebServiceId == created.Id);
 
-        foreach (var (spec, field) in InvalidSpecs(body.Spec!))
+        foreach (var (spec, field) in InvalidSpecs(body.Spec))
         {
             using var create = await Client.PostAsJsonAsync(
                 "/api/v1/web-services",
                 body with { Name = "invalid-spec", Spec = spec });
-            await AssertValidationError(create, "Body.Spec." + field);
+            await AssertValidationError(create, "Spec." + field);
             using var update = await Client.PutAsJsonAsync(
                 "/api/v1/web-services/web-api",
-                new UpdateWebServiceRequestBody(spec.ToCommand(), body.Tags, body.Exposure, Replicas: 2));
+                new UpdateWebServiceRequestBody(spec, body.Tags, body.Exposure, Replicas: 2));
             await AssertValidationError(update, "Spec." + field);
         }
 
@@ -57,9 +58,7 @@ public sealed class WebServiceSpecValidationApiTests(
             await Fixture.DbContext.OutboxMessages.CountDocumentsAsync(Builders<OutboxMessage>.Filter.Empty));
         Assert.Equal(
             releases,
-            await Fixture.Database
-                .WebServiceReleases()
-                .CountDocumentsAsync(item => item.WebServiceId == created.WebServiceId));
+            await Fixture.Database.WebServiceReleases().CountDocumentsAsync(item => item.WebServiceId == created.Id));
     }
 
     [Fact]
@@ -67,7 +66,7 @@ public sealed class WebServiceSpecValidationApiTests(
     {
         await ApplyCurrentWebServiceSchema();
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var body = Data.CreateWebServiceRequest(group.Id).Body with { Exposure = WebServiceExposureMode.Private };
+        var body = Data.CreateWebServiceRequest(group.Name).Body with { Exposure = WebServiceExposureMode.Private };
 
         foreach (var name in new[]
                  {
@@ -76,7 +75,7 @@ public sealed class WebServiceSpecValidationApiTests(
                  })
         {
             using var refused = await Client.PostAsJsonAsync("/api/v1/web-services", body with { Name = name });
-            await AssertValidationError(refused, "Body.Name");
+            await AssertValidationError(refused, "Name");
         }
 
         Assert.Equal(
@@ -99,9 +98,9 @@ public sealed class WebServiceSpecValidationApiTests(
             Probes = new ProbeSpecDto(probe, probe, probe with { SuccessThreshold = 10 }),
             Metrics = new WebServiceMetricsDto(9090),
         };
-        var body = Data.CreateWebServiceRequest(group.Id).Body with
+        var body = Data.CreateWebServiceRequest(group.Name).Body with
         {
-            Spec = spec,
+            Spec = spec.ToCommand(),
             Exposure = WebServiceExposureMode.Private,
         };
         using var response = await Client.PostAsJsonAsync("/api/v1/web-services", body);
@@ -112,7 +111,7 @@ public sealed class WebServiceSpecValidationApiTests(
             "/api/v1/web-services/web-api",
             new UpdateWebServiceRequestBody(updatedSpec.ToCommand(), body.Tags, body.Exposure, Replicas: 2));
         Assert.Equal(HttpStatusCode.Accepted, updated.StatusCode);
-        var saved = await Fixture.Database.WebServices().Find(item => item.Id == created.WebServiceId).SingleAsync();
+        var saved = await Fixture.Database.WebServices().Find(item => item.Id == created.Id).SingleAsync();
         Assert.Equal(new WebServiceMetrics(9090, "/metrics"), saved.Spec.Metrics);
         Assert.Equal("http", saved.Spec.Probes.Startup.Port);
         Assert.Equal(1, saved.Spec.Probes.Startup.FailureThreshold);
@@ -132,7 +131,7 @@ public sealed class WebServiceSpecValidationApiTests(
         Assert.True(document.RootElement.GetProperty("errors").TryGetProperty(field, out _), field);
     }
 
-    private static IEnumerable<(WebServiceSpecDto Spec, string Field)> InvalidSpecs(WebServiceSpecDto spec)
+    private static IEnumerable<(WebServiceCommandSpec Spec, string Field)> InvalidSpecs(WebServiceCommandSpec spec)
     {
         foreach (var phase in new[] { "Startup", "Liveness", "Readiness" })
         {

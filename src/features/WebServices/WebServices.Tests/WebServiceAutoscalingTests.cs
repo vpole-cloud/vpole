@@ -234,7 +234,7 @@ public sealed class WebServiceAutoscalingTests
             WebServiceTestData.TenantId,
             "507f1f77bcf86cd799439032",
             "507f1f77bcf86cd799439033",
-            WebServiceTestData.CreateSpec().ToDomain() with { Autoscaling = scaling },
+            WebServiceTestData.CreateSpec() with { Autoscaling = scaling },
             WebServiceExposure.Create(),
             WebServiceFactory.DefaultOptions);
         return service.ToKubernetes(

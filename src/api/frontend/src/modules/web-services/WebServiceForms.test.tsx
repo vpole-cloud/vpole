@@ -125,7 +125,7 @@ beforeEach(() => {
       if (failCreate)
         return Promise.resolve(new Response('This name already exists.', { status: 409 }))
       created = true
-      return json({ webServiceId: service.id, placement: service.placement })
+      return json({ id: service.id, placement: service.placement })
     }
     if (path.endsWith('/web-services')) return json(page(created ? [...records.values()] : []))
     if (path.endsWith('/deletion')) return json({ confirmation: null, visible: [], hiddenCount: 0 })
@@ -192,6 +192,7 @@ beforeEach(() => {
       return json([
         {
           id: 'profile',
+          technicalName: 'small',
           displayName: 'Default',
           isDefault: true,
           resources: { requests: { cpuMillis: 100, memoryMi: 128 } },
@@ -437,7 +438,7 @@ it('lists active isolation scopes by name and sends the chosen identity with ten
   })
   await submit()
   const [, request] = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
-  expect(JSON.parse(request!.body as string).placement.isolationScopeId).toBe('production-id')
+  expect(JSON.parse(request!.body as string).placement.isolationScope).toBe('Production')
 })
 
 it('resets scope selection on a group change and ignores late choices from the previous group', async () => {
@@ -775,7 +776,7 @@ it('stays where the user went while a creation request is completing', async () 
   await click('Configuration')
   await fill(setting('Tag'), 'opened-during-create')
   await act(async () => {
-    finish(new Response(JSON.stringify({ webServiceId: service.id, placement: service.placement })))
+    finish(new Response(JSON.stringify({ id: service.id, placement: service.placement })))
   })
   await settle()
   expect(window.location.pathname).toBe('/web-services/second/configuration')
@@ -854,9 +855,9 @@ it('keeps the catalog separate, then creates an image with auth/tenant headers a
   })
   expect(JSON.parse(request!.body as string)).toMatchObject({
     name: 'sample',
-    resourceGroupId: group.id,
+    resourceGroup: group.name,
     exposure: 'Private',
-    placement: { isolationScopeId: 'default-id', computeProfileId: 'profile' },
+    placement: { isolationScope: 'default', computeProfile: 'small' },
     replicas: 1,
   })
   expect(window.location.pathname).toBe('/web-services/service')
@@ -1143,7 +1144,7 @@ it('does not announce a creation that completes after the tenant changed', async
   await submit()
   await chooseTenant('beta')
   await act(async () => {
-    resolveCreate(new Response(JSON.stringify({ webServiceId: service.id })))
+    resolveCreate(new Response(JSON.stringify({ id: service.id })))
   })
   expect(container.textContent).not.toContain('is created')
   expect(window.location.pathname).toBe('/web-services')
@@ -1454,7 +1455,7 @@ it('freezes the selected Git source and delivery mode while the initial create r
   expect(container.querySelector('.choice-card input')!.matches(':disabled')).toBe(true)
   expect(setting('Repository').matches(':disabled')).toBe(true)
   expect(setting('Repository').value).toBe('repository')
-  await act(async () => resolveCreate(new Response(JSON.stringify({ webServiceId: service.id }))))
+  await act(async () => resolveCreate(new Response(JSON.stringify({ id: service.id }))))
   const write = fetchMock.mock.calls.find(
     ([url, init]) =>
       String(url).endsWith('/source-build-configurations') && init?.method === 'POST',

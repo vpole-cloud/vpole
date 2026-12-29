@@ -302,13 +302,13 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
     private async Task<(WebService Service, PlacementSummaryDto Deployment)> CreatePublicServiceAsync()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var template = Data.CreateWebServiceRequest(group.Id);
+        var template = Data.CreateWebServiceRequest(group.Name);
         var created = (await Mediator.Send(
-            template with
+            (template with
             {
                 Body = template.Body with { Exposure = WebServiceExposureMode.Public },
-            })).AssertSuccess();
-        return (await LoadServiceAsync(created.WebServiceId), created.Placement);
+            }).ToCommand())).AssertSuccess();
+        return (await LoadServiceAsync(created.WebServiceId), created.Placement!);
     }
 
     private async Task<string> CreateZoneAsync(string deploymentTargetId)

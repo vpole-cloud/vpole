@@ -277,10 +277,10 @@ public sealed class SourceBuildApiTests(
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var response = await Client.PostAsJsonAsync(
             "/api/v1/web-services",
-            SourceBuildTestData.CreateTargetRequest(Data, group.Id).Body);
+            SourceBuildTestData.CreateTargetRequest(Data, group.Name).Body);
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var created = await response.Content.ReadFromJsonAsync<CreateWebServiceResponse>();
-        return await Fixture.Database.WebServices().Find(item => item.Id == created!.WebServiceId).SingleAsync();
+        return await Fixture.Database.WebServices().Find(item => item.Id == created!.Id).SingleAsync();
     }
 
     private async Task<SourceRepository> CreateSourceRepositoryAsync(string tenantId)

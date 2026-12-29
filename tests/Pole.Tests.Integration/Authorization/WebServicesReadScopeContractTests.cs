@@ -140,6 +140,8 @@ public sealed class WebServicesReadScopeContractTests(
             replicas = 1,
         });
 
+    protected override bool CreatesByGroupName => true;
+
     protected override GuardedAction Create(string resourceGroupId) => Write(
         "create",
         "POST",
@@ -147,16 +149,10 @@ public sealed class WebServicesReadScopeContractTests(
         body: new
         {
             name = "scoped-create",
-            resourceGroupId,
+            resourceGroup = new[] { VisibleA, Hidden }.Single(group => group.Id == resourceGroupId).Name,
             tags = Array.Empty<string>(),
-            placement = new
-            {
-                isolationScopeId = (string?)null,
-                deploymentTargetId = TestData.DefaultDeploymentTargetId,
-                computeProfileId = (string?)null,
-            },
             replicas = 1,
-            spec = TestData.ValidWebServiceSpec(),
+            spec = TestData.ValidWebServiceSpec().ToCommand(),
         });
 
     private static GuardedAction Write(

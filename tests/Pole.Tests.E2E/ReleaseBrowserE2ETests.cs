@@ -44,7 +44,7 @@ public sealed class ReleaseBrowserE2ETests(
                 new
                 {
                     name,
-                    resourceGroupId = groupId,
+                    resourceGroup = name,
                     exposure = "Private",
                     tags = new[] { "e2e" },
                     spec = Spec("initial"),
@@ -52,7 +52,7 @@ public sealed class ReleaseBrowserE2ETests(
                     replicas = 1,
                 },
                 ct);
-            var id = Text(created, "webServiceId");
+            var id = Text(created, "id");
             resources.Defer("delete release browser application", cleanup => DeleteWebServiceAsync(id, cleanup));
             var targetRestorationRequired = false;
             resources.Defer(
