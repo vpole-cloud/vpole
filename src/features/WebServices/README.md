@@ -19,8 +19,8 @@ releases and events still carry a list with one item.
 | `POST /resource-deployments/{deploymentId}/retry`                                          | Retries a failed apply or deletion, as for every other resource; needs `pole/resource-deployments.write`. The release that waits for the deployment completes, and no new release appears.        |
 
 The reads return the version of a service as `configurationRevision`, and `GET /web-services/{id}` also as an `ETag` with
-the service's ID. It moves when the configuration changes: a change by a user or Git, another image tag, or a rollback to
-another configuration. `activeRevision` moves with every release. The same image tag again, a rollback to an equal
+the service's ID. It moves when the configuration changes: a change by a user or Git, another image tag, a rollback to
+another configuration, or the first configuration of a prepared service. `activeRevision` moves with every release. The same image tag again, a rollback to an equal
 configuration, a finished build, a redeploy, a hostname, the progress of a rollout, a Git plan and a deletion do not move
 the version, because they change nothing that an open form holds.
 
@@ -130,6 +130,43 @@ accepts a Create or Replace. A superseded write is conditionally deleted using o
 resource version returned by that write, then rejected; a missing ingress or a newer mutation
 cannot be removed by the stale attempt. If Kubernetes omits that identity, reconciliation rejects
 the stale attempt without issuing an unfenced delete.
+
+## Shared commands
+
+`WebServices.Application/Commands` holds what a user and a repository can both ask for. The commands name the service, its
+group, its compute profile, its Secrets and its connections, as YAML does. Only GitOps sends them so far; the endpoints
+that create, change and delete a service still have their own handlers.
+
+| Command               | Sent by                    | Result                                                                   |
+| --------------------- | -------------------------- | ------------------------------------------------------------------------ |
+| `PrepareWebService`   | GitOps, `Prepare` phase    | The service, its registration and an inactive placement                  |
+| `ConfigureWebService` | GitOps, `Configure` phase  | The whole configuration, a placement to run and a release                |
+| `DeleteWebService`    | GitOps removal             | The service, its connections and its placement are deleting              |
+
+- A user's command uses only the IDs that its authorization found by name, also for Secrets and connections. A command from
+  GitOps uses only the IDs of the accepted plan. Without either it is refused.
+- Read access to a Secret or connection is enough to name it. One that the user may not read gets the same answer as a
+  missing one, and the value of a Secret still needs a binding for the service.
+- A connection without a name keeps the stored reference, so that a user who cannot see the connection can still save the
+  form. It is kept only for the same variable, value and configuration key. Any other use needs the name, and the refusal
+  does not say whether a connection exists.
+- Equal values store nothing and start no release. New tags alone make a release and leave the pods running.
+- A service with its own image needs one in every command, and keeps its registry access only for the same repository. A
+  service with a build keeps the delivered image, and a command that names one is refused. A service that still waits for its
+  first build can be changed; its release comes with the first image.
+- A public service stores the ingress settings of its cluster when it becomes public, and a private one stores none. A
+  public service keeps them when the settings of the cluster change later.
+- A placement keeps its compute profile even when that profile is disabled later. Only a new choice must be available.
+- The keys that the running pods use stay available until the new rollout is confirmed.
+- A user's deletion confirms the connections of the service, as for
+  [Redis](../RedisServices/README.md#shared-commands), and removes the custom hostnames that no repository owns. GitOps
+  sends the connections of the approved plan, and a custom hostname stops its removal.
+- A build that finishes, a hostname or a rollout changes the stored service without changing its version. A user's command
+  that meets this reads the service again, at most three times. GitOps makes a new plan instead.
+
+`WebServiceCommandParityTests` compares the stored state, events, audit records, releases and quota of both routes.
+`ResourceCommandBoundaryTests` rejects a declaration that changes a service without a command. The adoption of a service
+stores the names of its placement, which only a manifest has, in a step of its own.
 
 ## Image requirements
 

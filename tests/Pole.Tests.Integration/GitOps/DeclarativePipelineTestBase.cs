@@ -66,7 +66,7 @@ public abstract partial class DeclarativePipelineTestBase(
             return async (
                 session, current,
                 next, changed,
-                ct, mutation) =>
+                ct) =>
             {
                 if (rejectNextWebServiceRevision)
                 {
@@ -74,7 +74,7 @@ public abstract partial class DeclarativePipelineTestBase(
                     return new WebServiceUpdateConflict(current.Id);
                 }
 
-                return await persist(session, current, next, changed, ct, mutation);
+                return await persist(session, current, next, changed, ct);
             };
         });
         foreach (var descriptor in services.Where(item =>

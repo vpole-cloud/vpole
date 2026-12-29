@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Microsoft.Extensions.DependencyInjection;
+using Pole.Actors;
 using Pole.Mediator;
 using Pole.Testing;
 using Xunit;
@@ -104,6 +105,10 @@ public abstract class MediatorIntegrationTestBase : IAsyncLifetime
             }
         }
     }
+
+    /// <summary>Makes the test's own scope act for its user, as the middleware does for a request.</summary>
+    protected void ActAsUser() => Services.GetRequiredService<ActorContext>()
+        .Establish(new UserActor(Data.User.UserId, Data.User.Email, IsPlatformAdministrator: false));
 
     protected virtual void ConfigureServices(IServiceCollection services)
     {

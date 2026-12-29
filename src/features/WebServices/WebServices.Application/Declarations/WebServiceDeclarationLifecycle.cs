@@ -2,17 +2,23 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
+using Pole.Actors;
+using Pole.Features.ComputeProfiles.Contracts;
+using Pole.Features.DeploymentTargets.Contracts;
+using Pole.Features.Domains.Contracts;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.SourceBuilds.Contracts;
+using Pole.Features.WebServices.Application.Commands;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Configuration;
-using Pole.Features.WebServices.Application.Lifecycle;
 using Pole.Features.WebServices.Application.Mongo;
 using Pole.Features.WebServices.Domain;
+using Pole.Mediator;
 using static Pole.Features.WebServices.Application.Declarations.WebServiceDeclarations;
 using static Pole.Features.WebServices.Application.Declarations.WebServicePlanning;
 
@@ -20,13 +26,11 @@ namespace Pole.Features.WebServices.Application.Declarations;
 
 internal sealed class WebServiceDeclarationLifecycle(
     IMongoCollection<WebService> services,
-    IGitOpsMutations git,
     LoadResourceDeploymentPlanningSnapshot loadPlanningPlacements,
     LoadSourceBuildConfigurationReference loadBuildConfiguration,
-    IQuotaUsageRelease releaseQuota,
     IGitLifecyclePlanGuard lifecycleGuard,
     LoadResourceConnectionCascadePlanning loadCascadePlanning,
-    ApplyWebServiceDeletion deleteWorkflow
+    IMediator mediator
 )
 {
     public async Task<ReadLifecycleResourceOutcome> ReadLifecycleAsync(
@@ -79,26 +83,13 @@ internal sealed class WebServiceDeclarationLifecycle(
         if (!SameLifecycleVersions(LifecycleVersions(current, placements), request.Expected.Documents))
             return new DeclarationPreconditionsChanged();
 
-        if (!await git.AuthorizeAsync(
-                new AuthorizeGitResourceMutationRequest(
-                    tenant,
-                    Kind,
-                    current.Id,
-                    Lifecycle: request.Authority,
-                    LifecycleEffect: GitLifecycleMutationEffect.Remove),
-                session,
-                cancellationToken))
-            return new StaleGitExecution();
-        if (current.Lifecycle is DeletingWebServiceLifecycle)
-            return new GitLifecycleRemovalRequested();
-        if (placements.Count == 0 || placements.Any(item => item.State == ResourceDeploymentPlanningState.Deleting))
-            return PlanningBlocked(WebServiceDeclarationError.PlacementUnavailable);
-
         var scope = await lifecycleGuard.ReadScopeAsync(request.Authority, session, cancellationToken);
         if (scope is StaleGitExecution stale)
             return stale;
         var approved = ((GitLifecycleApprovedScope)scope.Value).Resources;
-        if (current.Spec.Image.SourceBuildConfigurationId is { } configurationId)
+        // What it used may be gone already, so a removal that has begun is not reviewed again.
+        var deleting = current.Lifecycle is DeletingWebServiceLifecycle;
+        if (!deleting && current.Spec.Image.SourceBuildConfigurationId is { } configurationId)
         {
             var configuration = approved.SingleOrDefault(item =>
                 item.Resource.Address.Kind == "SourceBuildConfiguration" &&
@@ -119,10 +110,12 @@ internal sealed class WebServiceDeclarationLifecycle(
                 return new DeclarationPreconditionsChanged();
         }
 
-        var connections = await loadCascadePlanning(
-            new LoadResourceConnectionCascadePlanningRequest(tenant, ResourceType, current.Id),
-            session,
-            cancellationToken);
+        var connections = deleting
+            ? []
+            : await loadCascadePlanning(
+                new LoadResourceConnectionCascadePlanningRequest(tenant, ResourceType, current.Id),
+                session,
+                cancellationToken);
         foreach (var connection in connections)
         {
             var item = approved.SingleOrDefault(item => item.Resource.Address.Kind == "ResourceConnection" &&
@@ -136,45 +129,46 @@ internal sealed class WebServiceDeclarationLifecycle(
                 return new DeclarationPreconditionsChanged();
         }
 
-        var placement = placements.Single();
-        var quota = WebServiceDeploymentWorkflow.ToQuotaInput(placement.Compute, placement.FixedReplicas, current.Spec);
-        await releaseQuota.ReleaseAsync(
-            new ReleaseQuotaUsageRequest<WebServiceQuotaInput>(tenant, quota),
-            session,
-            cancellationToken);
-        var result = await deleteWorkflow(
-            new ApplyWebServiceDeletionRequest(
-                current,
-                new ResourceDeploymentSetDeletionRequest(
+        return await mediator.Send(
+                new DeleteWebService(
                     tenant,
-                    ResourceType,
-                    current.Id,
-                    current.ActiveRevision,
-                    placements.Select(item => new ResourceDeploymentSetDeletionItem(
-                            item.DeploymentId,
-                            item.Revision,
-                            new ComputeProfileReference(item.Compute.ComputeProfileId)))
-                        .ToArray()),
-                WebServiceAudit.GitOps(request.Authority.SourceId, request.Authority.RunId),
-                request.Authority,
-                connections),
-            session,
-            cancellationToken);
-        return result switch
-        {
-            WebServiceDeletionApplied => new GitLifecycleRemovalRequested(),
-            WebServiceUpdateConflict { Reason: WebServiceUpdateConflictReason.SecretBindingsRequireRemoval } =>
-                new DeclarationReadBlocked(new GitLifecycleDependencyRetained()),
-            WebServiceUpdateConflict { Reason: WebServiceUpdateConflictReason.GitOwnedConfiguration } =>
-                new StaleGitExecution(),
-            WebServiceUpdateConflict => new DeclarationPreconditionsChanged(),
-            WebServiceHostnameAttachmentRemovalRequired => new DeclarationReadBlocked(
-                new GitLifecycleDependencyRetained()),
-            SourceBuildWebServiceHasActiveJobs => new DeclarationReadBlocked(new WebServiceLifecycleBuildInProgress()),
-            ResourceDeploymentMutationError error => new DeclarationReadBlocked(
-                new WebServiceLifecycleDeploymentRejected(error)),
-        };
+                    request.Resource.Address.Name,
+                    Accepted: new AcceptedWebServiceRemoval(current.Id, connections)),
+                cancellationToken) switch
+            {
+                WebServiceCommandOutcome outcome => outcome switch
+                {
+                    WebServiceSaved => new GitLifecycleRemovalRequested(),
+                    WebServiceCommandError error => Refused(error),
+                },
+                // The removal's actor covers exactly this command, so the pipeline has no reason to refuse it.
+                PipelineRejected => PlanningBlocked(WebServiceDeclarationError.UnexpectedOperation),
+            };
     }
+
+    private static RemoveLifecycleResourceOutcome Refused(WebServiceCommandError error) => error switch
+    {
+        ActorDeclined or WebServiceUpdateConflict { Reason: WebServiceUpdateConflictReason.GitOwnedConfiguration } =>
+            new StaleGitExecution(),
+        WebServiceHostnameAttachmentRemovalRequired
+            or WebServiceUpdateConflict { Reason: WebServiceUpdateConflictReason.SecretBindingsRequireRemoval } =>
+            new DeclarationReadBlocked(new GitLifecycleDependencyRetained()),
+        SourceBuildWebServiceHasActiveJobs => new DeclarationReadBlocked(new WebServiceLifecycleBuildInProgress()),
+        WebServiceHasNoActiveDeployments => PlanningBlocked(WebServiceDeclarationError.PlacementUnavailable),
+        ResourceDeploymentMutationError rejected => new DeclarationReadBlocked(
+            new WebServiceLifecycleDeploymentRejected(rejected)),
+        WebServiceNameNotFound or WebServiceVersionChanged or WebServiceChangedMeanwhile or WebServiceUpdateConflict
+            or WebServiceConnectionsNotConfirmed => new DeclarationPreconditionsChanged(),
+        // Only a creation or a change has these answers.
+        WebServiceNameAlreadyExists or WebServiceReferenceUnavailable or WebServiceIsDeleting
+            or WebServiceUpdateUnavailable or WebServiceImageMismatched or WebServiceConnectionNameRequired
+            or WebServiceConnectionConflict or WebServiceDependencyUnavailable
+            or DeploymentTargetNewWorkloadAdmissionError or DeploymentTargetPublicIngressAdmissionError
+            or ComputeProfileResolutionError or GeneratedDomainZoneError or GeneratedHostnameBindingError
+            or ResourceRegistrationMutationError or CreateResourceDeploymentError
+            or AdvanceResourceDeploymentRevisionError or QuotaExecutionError => PlanningBlocked(
+                WebServiceDeclarationError.UnexpectedOperation),
+    };
 
     public async Task<IReadOnlyList<GitLifecycleDependency>> ReadDependenciesAsync(
         ReadLifecycleDependenciesRequest request,

@@ -33,6 +33,12 @@ public sealed class SourceBuildRealtimePersistenceTests(
 {
     private const string EventName = "pole.source-builds/v1/source-build-job-state-changed";
 
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        ActAsUser();
+    }
+
     protected override void ConfigureServices(IServiceCollection services) =>
         services.AddGitProvidersFeature(new ConfigurationBuilder().Build());
 

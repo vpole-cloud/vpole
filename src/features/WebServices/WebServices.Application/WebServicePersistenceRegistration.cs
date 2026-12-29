@@ -47,6 +47,9 @@ public static class WebServicePersistenceRegistration
         services.AddCapability<MongoLoadSucceededWebServiceRelease, LoadSucceededWebServiceRelease>(x => x.InvokeAsync);
         services.AddCapability<MongoLoadWebServiceDeploymentSnapshot, LoadWebServiceDeploymentSnapshot>(x =>
             x.InvokeAsync);
+        services.AddCapability<MongoLoadWebServiceForCommand, LoadWebServiceByName>(x => x.LoadAsync);
+        services.AddCapability<MongoLoadWebServiceForCommand, ReloadWebService>(x => x.ReloadAsync);
+        services.AddCapability<MongoBindAdoptedWebServicePlacement, BindAdoptedWebServicePlacement>(x => x.InvokeAsync);
         services.AddCapability<MongoPersistCreatedWebService, PersistCreatedWebService>(x => x.InvokeAsync);
         services.AddCapability<MongoPersistUpdatedWebService, PersistUpdatedWebServiceOutcome>(x =>
             x.InvokeOutcomeAsync);
@@ -73,7 +76,6 @@ public static class WebServicePersistenceRegistration
         services.AddScoped<WebServiceDeclarationFences>();
         services.AddScoped<WebServiceDeclarationReferences>();
         services.AddScoped<WebServiceDeclarationExecution>();
-        services.AddScoped<WebServiceDeclarationIngress>();
         services.AddScoped<WebServiceDeclarationAdoption>();
         services.AddScoped<WebServiceDeclarationLifecycle>();
         services.AddScoped<DeclarativeWebServiceProvider>();

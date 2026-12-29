@@ -20,8 +20,8 @@ public sealed class ResourceCommandBoundaryTests
     private static readonly string[] Features =
         ["RedisServices", "SeaweedFS", "ResourceConnections", "Secrets", "Backups"];
 
-    /// <summary>Features whose declarations already send the shared commands while their endpoints do not yet (#348).</summary>
-    private static readonly string[] FeaturesOfDeclarations = ["Functions"];
+    /// <summary>Features whose declarations already send the shared commands while their endpoints do not yet (#347, #348).</summary>
+    private static readonly string[] FeaturesOfDeclarations = ["Functions", "WebServices"];
 
     /// <summary>
     ///     Endpoints of operations that only a user has: Git declares neither buckets nor credentials, and it neither makes
@@ -42,11 +42,11 @@ public sealed class ResourceCommandBoundaryTests
     /// <summary>
     ///     What an entry may be given besides its own types: a named read or planning fence, the mediator, and the shared
     ///     services that plan, authorize or record a Git operation. Anything else might change a resource, so a new
-    ///     service is added here deliberately. <c>NameAdoptedSecretBinding</c> does write: it is a step inside the
-    ///     transaction of an adoption, and no user can send it.
+    ///     service is added here deliberately. <c>NameAdoptedSecretBinding</c> and <c>BindAdoptedWebServicePlacement</c> do
+    ///     write: they are steps inside the transaction of an adoption, and no user can send them.
     /// </summary>
     private const string AllowedService
-        = @"^((Load|Find|Resolve|Select|Fence)[A-Z]\w*|IMongoCollection<\w+>|IMediator|IActorContext|SeaweedFSQueries|Backup(Archive|Destination|Policy)Queries|AuthorizedNames|ITenantPermissionEvaluator|IGitOpsMutations|IGitOperationCommands|IGitLifecyclePlanGuard|MongoRunTransaction|ResourceGroupLocators|ResourceConnectionEndpointCatalog|ResourceConnectionTopologyAdmission|SecretBindingConsumerCatalog|SecretPlanningFence|NameAdoptedSecretBinding|TimeProvider)$";
+        = @"^((Load|Find|Resolve|Select|Fence)[A-Z]\w*|IMongoCollection<\w+>|IMediator|IActorContext|SeaweedFSQueries|Backup(Archive|Destination|Policy)Queries|AuthorizedNames|ITenantPermissionEvaluator|IGitOpsMutations|IGitOperationCommands|IGitLifecyclePlanGuard|MongoRunTransaction|ResourceGroupLocators|ResourceConnectionEndpointCatalog|ResourceConnectionTopologyAdmission|SecretBindingConsumerCatalog|SecretPlanningFence|NameAdoptedSecretBinding|BindAdoptedWebServicePlacement|TimeProvider)$";
 
     [Fact]
     public void Entries_change_resources_only_through_commands()

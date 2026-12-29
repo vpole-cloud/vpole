@@ -42,6 +42,12 @@ public sealed class WebServiceSecretRotationTests(
 
     private readonly FakeKubernetesClientProvider _clusters = new();
 
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        ActAsUser();
+    }
+
     protected override void ConfigureServices(IServiceCollection services)
     {
         services.AddSingleton<IKubernetesClientProvider>(_clusters);

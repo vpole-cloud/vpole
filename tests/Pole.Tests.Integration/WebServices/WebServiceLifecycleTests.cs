@@ -60,6 +60,7 @@ public sealed class WebServiceLifecycleTests(
     public override async Task InitializeAsync()
     {
         await base.InitializeAsync();
+        ActAsUser();
         await Fixture.PrepareNamedCatalogAsync();
         var targets = Fixture.Database.GetCollection<DeploymentTarget>("DeploymentTargets");
         var target = await targets.Find(item => item.Id == TestData.DefaultDeploymentTargetId).SingleAsync();

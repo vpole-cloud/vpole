@@ -10,6 +10,7 @@ using Pole.Features.GitOps.Primitives;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.WebServices.Application.Common;
+using Pole.Features.WebServices.Application.Configuration;
 using Pole.Features.WebServices.Application.Mongo;
 using Pole.Features.WebServices.Domain;
 using static Pole.Features.WebServices.Application.Declarations.WebServiceDeclarations;
@@ -27,6 +28,7 @@ internal sealed class WebServiceDeclarationAdoption(
     WebServiceDeclarationReferences referencePreparation,
     WebServicePlanningReader planningReader,
     WebServiceDeclarationFences fences,
+    BindAdoptedWebServicePlacement bindPlacement,
     WebServiceDeclarationLifecycle lifecycle
 )
 {
@@ -149,7 +151,7 @@ internal sealed class WebServiceDeclarationAdoption(
             spec.Exposure,
             new PlanningPlacement(groupId, scopeId, targetId, buildId),
             new PlanningCompute(computeId, spec.FixedReplicas, ComputeProjection(compute)),
-            DesiredIngress(spec, target.Target));
+            DesiredIngress(spec, target.Target, placement));
         if (!JsonElement.DeepEquals(projected.Identity, desired.Identity))
             return new DeclarationReadBlocked(new DeclarationReplacementRequired());
 
@@ -288,19 +290,18 @@ internal sealed class WebServiceDeclarationAdoption(
                 cancellationToken) is not DeploymentTargetPlanningSnapshot target)
             return PlanningBlocked(WebServiceDeclarationError.DeploymentTargetUnavailable);
 
-        var bound = current.BindDeclaredPlacement(
-            new WebServiceDeclaredPlacement(
-                target.Target.TechnicalName,
-                targetId,
-                spec.Placement.ComputeProfile,
-                computeId));
-        var result = await services.UpdateOneAsync(
-            session,
-            WebServiceFilters.AtPlanningVersion(current),
-            Builders<WebService>.Update
-                .Set(item => item.DeclaredPlacement, bound.DeclaredPlacement)
-                .Inc(item => item.PlanningFence, 1),
-            cancellationToken: cancellationToken);
-        return result.ModifiedCount == 1 ? new GitLifecycleResourceAdopted() : new DeclarationPreconditionsChanged();
+        return await bindPlacement(
+                current,
+                new WebServiceDeclaredPlacement(
+                    target.Target.TechnicalName,
+                    targetId,
+                    spec.Placement.ComputeProfile,
+                    computeId),
+                session,
+                cancellationToken) switch
+            {
+                AdoptedWebServicePlacementBound => new GitLifecycleResourceAdopted(),
+                WebServiceUpdateConflict => new DeclarationPreconditionsChanged(),
+            };
     }
 }

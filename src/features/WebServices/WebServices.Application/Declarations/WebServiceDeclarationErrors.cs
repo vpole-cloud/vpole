@@ -24,6 +24,7 @@ public enum WebServiceDeclarationError
     PlacementChanged,
     SecretUnavailable,
     PublicIngressUnavailable,
+    UnexpectedOperation,
 }
 
 public sealed record WebServiceDeclarationRejected(

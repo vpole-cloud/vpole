@@ -25,6 +25,12 @@ public sealed class WebServicePlacementQuotaTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedMediatorIntegrationTestBase(fixture)
 {
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        ActAsUser();
+    }
+
     [Fact]
     public async Task Delete_ReleasesOnlyTheUsageOfThatService_Once()
     {

@@ -20,6 +20,7 @@ public sealed class WebServiceHostnameExposureGlobalTests(
     [Fact]
     public async Task CustomHostnamesBlockManualExposureDowngradeAndRollBackPlacementChanges()
     {
+        ActAsUser();
         await EnablePublicWebTargetAsync();
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var creation = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "demo-api"))).AssertHandlerOutcome();
