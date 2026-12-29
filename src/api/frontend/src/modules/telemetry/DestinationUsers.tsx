@@ -6,8 +6,8 @@ import { useAppServices } from '../../shell/AppContext'
 import { Button, Notice } from '../../ui/components'
 import { typeHeading } from '../audit/labels'
 import './telemetry.css'
-import { signalNames } from './texts'
-import type { TelemetryDestinationUser, TelemetrySignal } from './types'
+import { SignalList } from './SignalList'
+import type { TelemetryDestinationUser } from './types'
 import { useDestinationUsers } from './useDestinations'
 
 const pageSize = 20
@@ -95,15 +95,7 @@ export function DestinationUserList({
                   : `${typeHeading(user.resourceType, resourceTypes)} in ${group}`}
               </p>
             </div>
-            {withSignals && (
-              <ul className="telemetry-signals" aria-label="Signals">
-                {(Object.keys(signalNames) as TelemetrySignal[])
-                  .filter((signal) => user.signals[signal])
-                  .map((signal) => (
-                    <li key={signal}>{signalNames[signal]}</li>
-                  ))}
-              </ul>
-            )}
+            {withSignals && <SignalList signals={user.signals} />}
           </li>
         )
       })}
