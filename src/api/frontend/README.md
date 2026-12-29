@@ -328,7 +328,7 @@ tests:
 - The permission is lost while the form has changes. Its actions are off, and nothing asks about changes that can no
   longer be saved.
 - The answer is unknown and the user presses the button again. The write takes effect once: a create that the server
-  cannot recognize is not repeated, and an update carries its expected revision.
+  cannot recognize is not repeated, and an update carries its expected revision where the API accepts one.
 
 Query invalidation replaces global refresh counters. A provider owns its dependent namespaces
 (inventory/detail, group resources, Overview/Search, operations/readiness/endpoints, and related
