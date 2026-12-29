@@ -22,7 +22,7 @@
         <Compile Include="Common\PostgresResourceDeployment.fs"/>
         <Compile Include="Common\PostgresTelemetry.fs"/>
         <Compile Include="Common\PostgresAudit.fs"/>
-        <Compile Include="Common\PostgresPreparedPlacement.fs"/>
+        <Compile Include="Common\PostgresNewPlacement.fs"/>
         <Compile Include="Common\PostgresClusterCredentials.fs"/>
         <Compile Include="Common\PostgresClusterEventExtensions.fs"/>
         <Compile Include="Realtime\PostgresRealtimeConsumers.fs"/>
@@ -46,6 +46,7 @@
         <Compile Include="Clusters\LoadPostgresClusterPage.fs"/>
         <Compile Include="Clusters\PostgresClusterGroupLocator.fs"/>
         <Compile Include="Credentials\PostgresCredentialErrors.fs"/>
+        <Compile Include="Credentials\PostgresPassword.fs"/>
         <Compile Include="Credentials\CreatePostgresCredential.fs"/>
         <Compile Include="Credentials\InitializePostgresBootstrap.fs"/>
         <Compile Include="Credentials\LoadPostgresCredential.fs"/>
@@ -60,10 +61,12 @@
         <Compile Include="Lifecycle\FinalizePostgresClusterDeletionConsumer.fs"/>
         <Compile Include="Creation/PostgresCreationErrors.fs"/>
         <Compile Include="Creation/PlacePostgresCluster.fs"/>
-        <Compile Include="Creation/CreatePostgresCluster.fs"/>
+        <Compile Include="Creation/CreateRestoredPostgres.fs"/>
         <Compile Include="Commands/PostgresCommandContracts.fs"/>
         <Compile Include="Commands/PostgresCommandTransaction.fs"/>
         <Compile Include="Commands/PostgresProvisioning.fs"/>
+        <Compile Include="Commands/PostgresReferenceResolver.fs"/>
+        <Compile Include="Commands/CreatePostgres.fs"/>
         <Compile Include="Commands/PreparePostgres.fs"/>
         <Compile Include="Commands/ConfigurePostgres.fs"/>
         <Compile Include="Commands/DeletePostgres.fs"/>
@@ -82,6 +85,7 @@
         <Compile Include="Kubernetes\PostgresResourceDeploymentAdapter.fs"/>
         <Compile Include="Endpoints\PostgresEndpointErrors.fs"/>
         <Compile Include="Common\PostgresHttpMappings.fs"/>
+        <Compile Include="Endpoints\PostgresRequestBody.fs"/>
         <Compile Include="Endpoints\CreatePostgresCluster.fs"/>
         <Compile Include="Endpoints\DeletePostgresCluster.fs"/>
         <Compile Include="Endpoints\UpdatePostgresCluster.fs"/>

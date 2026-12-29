@@ -7,27 +7,26 @@ open Pole.Features.Postgres.Domain
 open Pole.Features.ResourceDeployments.Contracts
 open Pole.Workloads
 
-type PostgresPreparedPlacement =
+type PostgresNewPlacement =
     { DeploymentId: string
+      /// Null for the default scope of the group.
       IsolationScopeId: string
       Target: ResolvedResourceDeploymentTarget
       Compute: ResourceDeploymentComputeConfiguration
       Storage: ResourceDeploymentStorageConfiguration }
 
 [<RequireQualifiedAccess>]
-module PostgresPreparedPlacements =
-    let createRequest (cluster: PostgresCluster) (placement: PostgresPreparedPlacement) =
-        if
-            not cluster.IsPrepared
-            || not (cluster.Lifecycle :? ActivePostgresClusterLifecycle)
-        then
-            invalidArg "cluster" "Deferred placement requires an active prepared PostgreSQL identity."
+module PostgresNewPlacements =
+    /// Nothing runs for a prepared cluster until it is configured; any other one is reconciled at once.
+    let createRequest (cluster: PostgresCluster) (placement: PostgresNewPlacement) =
+        if not (cluster.Lifecycle :? ActivePostgresClusterLifecycle) then
+            invalidArg "cluster" "A new placement requires an active PostgreSQL cluster."
 
         if placement.Storage.StorageProfileId <> cluster.Spec.StorageProfileId then
-            invalidArg "placement" "The prepared storage profile must match the PostgreSQL configuration."
+            invalidArg "placement" "The storage profile must match the PostgreSQL configuration."
 
         if placement.Compute.DeploymentTargetId <> placement.Target.DeploymentTargetId then
-            invalidArg "placement" "The prepared compute profile must match the PostgreSQL target."
+            invalidArg "placement" "The compute profile must match the PostgreSQL target."
 
         CreateResourceDeploymentRequest(
             placement.DeploymentId,
@@ -42,6 +41,6 @@ module PostgresPreparedPlacements =
             ResourcePlacementCapability.SingleTarget,
             FixedReplicas = cluster.Spec.Instances,
             ResourceRevision = cluster.Revision,
-            DeferredActivation = true,
+            DeferredActivation = cluster.IsPrepared,
             StorageSizeGb = System.Nullable cluster.Spec.Storage
         )

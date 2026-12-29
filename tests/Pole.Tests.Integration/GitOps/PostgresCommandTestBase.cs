@@ -12,6 +12,7 @@ using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.Postgres.Application.Commands;
+using Pole.Features.Postgres.Application.Credentials;
 using Pole.Features.Postgres.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Domain;
@@ -75,24 +76,20 @@ public abstract class PostgresCommandTestBase(
         });
     }
 
-    /// <summary>The managed credential and the binding of the Secret with the first password.</summary>
+    /// <summary>The managed credential and, for a declared cluster, the binding of the Secret with the first password.</summary>
     private protected override async Task<IReadOnlyList<OwnedDocument>> OwnedDocumentsAsync(BsonDocument resource)
     {
         var id = resource["_id"].ToString();
-        var bootstrap = Assert
-            .IsType<ConfiguredPostgresProvisioning>((await ClusterAsync(resource["Name"].AsString)).Provisioning)
-            .Bootstrap;
         var credential = await Fixture.Database
             .GetCollection<BsonDocument>("Secrets")
-            .Find(
-                new BsonDocument(
-                    "_id",
-                    new BsonDocument(
-                        "$in",
-                        new BsonArray { bootstrap.CredentialId, ObjectId.Parse(bootstrap.CredentialId) })))
+            .Find(new BsonDocument("Management.ResourceId", id))
             .SingleAsync();
         List<OwnedDocument> owned = [new("credential", credential, credential["Management"]["BindingId"].ToString())];
-        var secret = await Secrets.Find(item => item.Id == bootstrap.SourceSecretId).SingleAsync();
+        if ((await ClusterAsync(resource["Name"].AsString)).Provisioning is not ConfiguredPostgresProvisioning
+            configured)
+            return owned;
+
+        var secret = await Secrets.Find(item => item.Id == configured.Bootstrap.SourceSecretId).SingleAsync();
         owned.AddRange(
             secret.Bindings
                 .Where(binding => binding.Consumer.ResourceId == id)
@@ -149,6 +146,24 @@ public abstract class PostgresCommandTestBase(
         new PostgresDesiredCapacity(1, 4, PostgresReplicationMode.Asynchronous),
         new PostgresBootstrapReference(Password, "password"),
         accepted);
+
+    /// <summary>A user's request for the cluster of <see cref="Declaration" />, with the password in it.</summary>
+    private protected CreatePostgres Creation(
+        string name = Requested,
+        string group = Group,
+        string scope = Scope,
+        string password = SecretLeakProbe.Marker) => new(
+        Data.TenantId,
+        name,
+        group,
+        16,
+        FSharpOption<int>.Some(1),
+        FSharpOption<int>.Some(4),
+        "postgres-storage",
+        null,
+        FSharpOption<string>.Some(scope),
+        FSharpOption<string>.Some(NamedCatalogTestData.ProfileName),
+        new PostgresPassword(password));
 
     private protected BindSecret Binding(string name = Requested) => new(
         Data.TenantId,

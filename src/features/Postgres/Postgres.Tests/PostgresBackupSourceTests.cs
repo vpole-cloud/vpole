@@ -15,15 +15,6 @@ namespace Pole.Features.Postgres.Tests;
 public sealed class PostgresBackupSourceTests
 {
     [Fact]
-    public void Creation_authority_does_not_print_the_administrator_password()
-    {
-        var authority = PostgresCreationAuthority.NewNewCluster(
-            "sensitive-owner-password",
-            new AuditUserActor(TestData.User.UserId, TestData.User.Email));
-        Assert.DoesNotContain("sensitive-owner-password", authority.ToString());
-    }
-
-    [Fact]
     public async Task Missing_and_unsupported_sources_are_exact_typed_outcomes()
     {
         var reads = 0;

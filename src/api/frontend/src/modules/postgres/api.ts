@@ -60,7 +60,7 @@ export async function createPostgresCluster(
   tenantId?: string,
   signal?: AbortSignal,
 ) {
-  return sendJson<PostgresCluster>(`${apiBaseUrl}/api/v1/postgres/`, {
+  return sendJson<Pick<PostgresCluster, 'id' | 'placement'>>(`${apiBaseUrl}/api/v1/postgres/`, {
     method: 'POST',
     headers: buildHeaders(token, tenantId),
     body: JSON.stringify(input),

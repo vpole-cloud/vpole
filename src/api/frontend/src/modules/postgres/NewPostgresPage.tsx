@@ -8,8 +8,15 @@ import {
   fetchPostgresCapabilities,
   validationMessage,
 } from '../../api'
+import { computeQuotas, fieldRefusal } from '../../data/fieldRefusal'
 import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import { quotaRefusal } from '../../data/quotaRefusal'
+import {
+  isResourceName,
+  resourceNameMaximumLength,
+  resourceNamePattern,
+  resourceNameRule,
+} from '../../data/resourceName'
 import { isBlocking, requirement, type Requirement } from '../../data/requirements'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useResourceChoices } from '../../data/useResourceChoices'
@@ -63,8 +70,8 @@ const passwordChoices: Choice<'generated' | 'own'>[] = [
 /** The fields under "More settings", as the API names them in its errors. */
 const moreFields = [
   'Version',
-  'Placement.IsolationScopeId',
-  'StorageProfileId',
+  'Placement.IsolationScope',
+  'Storage.Profile',
   'Instances',
   'ReplicationMode',
   'Password',
@@ -122,6 +129,7 @@ function NewPostgresForm() {
     computeProfile,
     storageProfile,
     profiles: storageProfiles,
+    names,
     allowed: choicesReady,
   } = useResourceChoices(api, postgresType, postgresPermissions.write, {
     groupId,
@@ -178,7 +186,7 @@ function NewPostgresForm() {
   }
 
   const fieldError = (field: string, quotas: string[] = []) => {
-    const message = validationMessage(mutation.error, field) || quotaRefusal(mutation.error, quotas)
+    const message = fieldRefusal(mutation.error, field, quotas)
     return message && <span className="field-error">{message}</span>
   }
   // Every instance has its own disk, so the refused amount is not the number in the field. The sentence goes away with
@@ -223,6 +231,10 @@ function NewPostgresForm() {
       onSubmit={(event) => {
         event.preventDefault()
         if (mutation.busy || cluster.paused) return
+        if (!isResourceName(name.trim())) {
+          setValidation(`Name: ${resourceNameRule}`)
+          return
+        }
         const incomplete =
           !hasHealthyCurrentQueryData(capabilities) ||
           !choicesReady ||
@@ -232,7 +244,7 @@ function NewPostgresForm() {
           instances < 1 ||
           (replicationMode === 'SynchronousHa' && instances < 3) ||
           ownPassword === ''
-        if (incomplete || !name.trim() || !validSize) {
+        if (incomplete || !validSize) {
           if (incomplete) setMoreOpen(true)
           setValidation(
             replicationMode === 'SynchronousHa' && instances < 3
@@ -249,16 +261,17 @@ function NewPostgresForm() {
                 api.baseUrl,
                 {
                   name: name.trim(),
-                  resourceGroupId: group,
+                  resourceGroup: names.resourceGroup,
                   version: selectedVersion,
                   instances,
                   replicationMode,
-                  storage: size,
-                  storageProfileId: storageProfile,
-                  computeProfileId: computeProfile,
+                  placement: {
+                    isolationScope: names.isolationScope,
+                    computeProfile: names.computeProfile,
+                  },
+                  storage: { sizeGb: size, profile: names.storageProfile },
                   // A generated password exists only in this request; the server keeps it encrypted.
                   password: ownPassword ?? generatePassword(),
-                  placement: { isolationScopeId: isolation },
                 },
                 origin.credential(),
                 api.tenantId,
@@ -286,7 +299,7 @@ function NewPostgresForm() {
             },
           )
           .catch((error: unknown) => {
-            if (moreFields.some((field) => validationMessage(error, field))) setMoreOpen(true)
+            if (moreFields.some((field) => fieldRefusal(error, field))) setMoreOpen(true)
           })
       }}
     >
@@ -296,12 +309,14 @@ function NewPostgresForm() {
           <h2 className="panel__title">Database</h2>
           <RequiredFieldsNote />
           <div className="field-pair">
-            <Field label="Name">
+            <Field label="Name" hint={resourceNameRule}>
               <input
                 className="field__control"
+                required
+                maxLength={resourceNameMaximumLength}
+                pattern={resourceNamePattern}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                required
                 aria-invalid={Boolean(validationMessage(mutation.error, 'Name'))}
               />
               {fieldError('Name')}
@@ -318,7 +333,7 @@ function NewPostgresForm() {
               >
                 <GroupOptions groups={groups.items} selected={group} state={requirements.group} />
               </select>
-              {fieldError('ResourceGroupId')}
+              {fieldError('ResourceGroup')}
             </Field>
           </div>
         </section>
@@ -368,7 +383,7 @@ function NewPostgresForm() {
                 value={size}
                 onChange={(event) => setSize(Number(event.target.value))}
               />
-              {fieldError('Storage', ['StorageGb'])}
+              {fieldError('StorageSizeGb', ['StorageGb'])}
               {refusedDisks && <span className="field-error">{refusedDisks}</span>}
             </Field>
             <Field label="Compute profile" note={note('compute', computeProfile)}>
@@ -387,7 +402,7 @@ function NewPostgresForm() {
                   </option>
                 ))}
               </select>
-              {fieldError('ComputeProfileId', ['CpuMillis', 'MemoryMi'])}
+              {fieldError('Placement.ComputeProfile', computeQuotas)}
             </Field>
           </div>
         </section>
@@ -461,7 +476,7 @@ function NewPostgresForm() {
                   </option>
                 ))}
               </select>
-              {fieldError('Placement.IsolationScopeId')}
+              {fieldError('Placement.IsolationScope')}
             </Field>
             <Field label="Storage profile" note={note('storage', storageProfile)}>
               <select
@@ -478,7 +493,7 @@ function NewPostgresForm() {
                   </option>
                 ))}
               </select>
-              {fieldError('StorageProfileId')}
+              {fieldError('Storage.Profile')}
             </Field>
             <Field
               label="Replication mode"

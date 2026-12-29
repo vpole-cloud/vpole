@@ -41,9 +41,13 @@ public sealed partial class DatabaseBrowserE2ETests
                 "/api/v1/postgres/",
                 new
                 {
-                    name = name + "-pg", resourceGroupId = hostGroup, version = 17, instances = 3, storage = 1,
-                    replicationMode = "SynchronousHa", password, storageProfileId = postgresProfile.ProfileId,
-                    placement = new { },
+                    name = name + "-pg",
+                    resourceGroup = name + "-host",
+                    version = 17,
+                    instances = 3,
+                    replicationMode = "SynchronousHa",
+                    storage = new { sizeGb = 1, profile = postgresProfile.ProfileName },
+                    password,
                 },
                 ct);
             var postgresId = postgres.GetProperty("id").GetString()!;

@@ -55,8 +55,8 @@ public sealed class PostgresManagedSecretRollbackTests(
     {
         var group = await DbContext.InsertResourceGroupAsync(PostgresTestData.SeedResourceGroup());
         var outboxBefore = await DbContext.OutboxMessages.CountDocumentsAsync(_ => true);
-        var result = await Mediator.Send(PostgresTestData.CreatePostgresClusterRequest(group.Id));
-        Assert.IsType<CreatePostgresClusterOutcome.CreatePostgresClusterRejected>(result.AssertSuccess());
+        var result = await Mediator.Send(PostgresTestData.CreatePostgres(group.Name));
+        _ = result.AssertRefused();
         Assert.Equal(0, await DbContext.Postgres.CountDocumentsAsync(_ => true));
         Assert.Equal(0, await DbContext.ResourceDeployments.CountDocumentsAsync(_ => true));
         Assert.Equal(0, await DbContext.ResourceRegistrations.CountDocumentsAsync(_ => true));

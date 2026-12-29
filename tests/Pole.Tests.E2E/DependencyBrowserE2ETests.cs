@@ -78,11 +78,10 @@ public sealed class DependencyBrowserE2ETests(
                 new
                 {
                     name = pgName,
-                    resourceGroupId = groupId,
+                    resourceGroup = groupName,
                     version = 17,
                     instances = 1,
-                    storage = 1,
-                    storageProfileId = profileId,
+                    storage = new { sizeGb = 1, profile = Text(profile, "technicalName") },
                     password = $"test-{Guid.NewGuid():N}",
                 },
                 ct);

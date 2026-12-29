@@ -581,7 +581,7 @@ public sealed class PostgresLifecycleTests(
             Id(),
             "source",
             new PostgresCopyRecoveryTarget("20261012T130001"));
-        var configuration = new PostgresCreationConfiguration(
+        var configuration = new RestoredPostgresConfiguration(
             "restored-after-profile-rename",
             source.ResourceGroupId,
             17,
@@ -599,13 +599,13 @@ public sealed class PostgresLifecycleTests(
             return Task.FromResult(RestoreTargetCreationDecision.Recorded);
         };
 
-        var result = await Services.GetRequiredService<PostgresClusterCreator>()
+        var result = await Services.GetRequiredService<RestoredPostgresCreator>()
             .CreateAsync(
-                new PostgresCreationCommand(
+                new RestoredPostgresCreation(
                     source.TenantId,
                     targetId,
                     configuration,
-                    PostgresCreationAuthority.NewRecovery(
+                    new PostgresRecovery(
                         origin,
                         new PostgresRestorePlacement(
                             placement.ResolvedPlacement.DeploymentTargetId,
@@ -613,7 +613,7 @@ public sealed class PostgresLifecycleTests(
                         receipt)),
                 default);
 
-        Assert.IsType<PostgresCreationOutcome.Created>(result);
+        Assert.IsType<RestoredPostgresOutcome.Created>(result);
         var restored = await DbContext.ResourceDeployments.Find(item => item.ResourceId == targetId).SingleAsync();
         Assert.Equal(placement.RuntimeCellId, restored.RuntimeCellId);
         Assert.Equal(renamedCompute.DisplayName, restored.ResolvedPlacement.Compute.DisplayName);
@@ -643,7 +643,7 @@ public sealed class PostgresLifecycleTests(
             Id(),
             "source",
             new PostgresCopyRecoveryTarget("20261012T130001"));
-        var configuration = new PostgresCreationConfiguration(
+        var configuration = new RestoredPostgresConfiguration(
             "disabled-profile-restore",
             source.ResourceGroupId,
             17,
@@ -657,13 +657,13 @@ public sealed class PostgresLifecycleTests(
             _, _,
             _) => throw new InvalidOperationException("Rejected admission must never record a target.");
 
-        var result = await Services.GetRequiredService<PostgresClusterCreator>()
+        var result = await Services.GetRequiredService<RestoredPostgresCreator>()
             .CreateAsync(
-                new PostgresCreationCommand(
+                new RestoredPostgresCreation(
                     source.TenantId,
                     targetId,
                     configuration,
-                    PostgresCreationAuthority.NewRecovery(
+                    new PostgresRecovery(
                         origin,
                         new PostgresRestorePlacement(
                             placement.ResolvedPlacement.DeploymentTargetId,
@@ -671,7 +671,7 @@ public sealed class PostgresLifecycleTests(
                         receipt)),
                 default);
 
-        var rejected = Assert.IsType<PostgresCreationOutcome.Rejected>(result);
+        var rejected = Assert.IsType<RestoredPostgresOutcome.Rejected>(result);
         Assert.IsType<CreatePostgresClusterError.CreateCompute>(rejected.Item);
         Assert.False(await clusters.Find(item => item.Id == targetId).AnyAsync());
         Assert.Equal(secretCount, await secrets.CountDocumentsAsync(_ => true));
@@ -693,7 +693,7 @@ public sealed class PostgresLifecycleTests(
             "source",
             new PostgresCopyRecoveryTarget("20261012T130001"));
         var placement = await DbContext.ResourceDeployments.Find(item => item.ResourceId == source.Id).SingleAsync();
-        var configuration = new PostgresCreationConfiguration(
+        var configuration = new RestoredPostgresConfiguration(
             "restored",
             source.ResourceGroupId,
             17,
@@ -718,20 +718,20 @@ public sealed class PostgresLifecycleTests(
             return RestoreTargetCreationDecision.AlreadyRecorded;
         };
 
-        var outcome = await Services.GetRequiredService<PostgresClusterCreator>()
+        var outcome = await Services.GetRequiredService<RestoredPostgresCreator>()
             .CreateAsync(
-                new PostgresCreationCommand(
+                new RestoredPostgresCreation(
                     source.TenantId,
                     targetId,
                     configuration,
-                    PostgresCreationAuthority.NewRecovery(
+                    new PostgresRecovery(
                         origin,
                         new PostgresRestorePlacement(
                             placement.ResolvedPlacement.DeploymentTargetId,
                             placement.RuntimeCellId),
                         receipt)),
                 default);
-        var error = Assert.IsType<PostgresCreationOutcome.Rejected>(outcome).Item;
+        var error = Assert.IsType<RestoredPostgresOutcome.Rejected>(outcome).Item;
         var reason = Assert.IsType<CreatePostgresClusterError.CreateState>(error).Item;
         Assert.True(reason.IsPostgresClusterRestoreTargetAlreadyCreated);
         Assert.True(creationAttempts > 0);

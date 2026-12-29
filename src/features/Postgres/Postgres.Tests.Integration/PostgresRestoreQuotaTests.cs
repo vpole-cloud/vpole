@@ -35,7 +35,7 @@ public sealed class PostgresRestoreQuotaTests(
 
         var outcome = await RestoreAsync(source);
 
-        Assert.IsType<PostgresCreationOutcome.Created>(outcome);
+        Assert.IsType<RestoredPostgresOutcome.Created>(outcome);
         Assert.Equal(2, await ClustersInUseAsync());
     }
 
@@ -49,7 +49,7 @@ public sealed class PostgresRestoreQuotaTests(
         await ReserveAndStopAsync();
         var other = ObjectId.GenerateNewId().ToString();
         Assert.IsType<CreatePostgresClusterError.CreateQuota>(
-            Assert.IsType<PostgresCreationOutcome.Rejected>(await RestoreAsync(source, targetId: other)).Item);
+            Assert.IsType<RestoredPostgresOutcome.Rejected>(await RestoreAsync(source, targetId: other)).Item);
         var reservations = await Reservations.Find(item => item.TenantId == PostgresTestData.TenantId).ToListAsync();
         var left = reservations.Single(reservation => reservation.State is ActiveQuotaReservationState);
         await Reservations.ReplaceOneAsync(
@@ -61,7 +61,7 @@ public sealed class PostgresRestoreQuotaTests(
 
         var outcome = await RestoreAsync(source, targetId: other);
 
-        Assert.IsType<PostgresCreationOutcome.Created>(outcome);
+        Assert.IsType<RestoredPostgresOutcome.Created>(outcome);
         Assert.Equal(2, await ClustersInUseAsync());
     }
 
@@ -76,44 +76,36 @@ public sealed class PostgresRestoreQuotaTests(
 
         if (fits)
         {
-            Assert.IsType<PostgresCreationOutcome.Created>(outcome);
+            Assert.IsType<RestoredPostgresOutcome.Created>(outcome);
             Assert.Equal(40, await UsageAsync(StorageQuota.QuotaKey));
             return;
         }
 
         var refused = Assert.IsType<CreatePostgresClusterError.CreateQuota>(
-            Assert.IsType<PostgresCreationOutcome.Rejected>(outcome).Item);
+            Assert.IsType<RestoredPostgresOutcome.Rejected>(outcome).Item);
         Assert.Equal(
             new QuotaExceeded(StorageQuota.QuotaKey, limitGb, 30, 10),
             Assert.IsType<QuotaReservationError>(refused.Item.Value).Value);
         Assert.Equal(10, await UsageAsync(StorageQuota.QuotaKey));
     }
 
-    private Task<PostgresCreationResult> SourceWithRoomForOneMoreAsync() => SourceAsync(
+    private Task<RestoredPostgres> SourceWithRoomForOneMoreAsync() => SourceAsync(
         QuotaDelta.Create(
         [
             new QuotaValue(PostgresClusterCountQuota.QuotaKey, 2),
             new QuotaValue(StorageQuota.QuotaKey, 20),
         ]));
 
-    private async Task<PostgresCreationResult> SourceAsync(QuotaDelta limits)
+    private async Task<RestoredPostgres> SourceAsync(QuotaDelta limits)
     {
         var group = await DbContext.InsertResourceGroupAsync(PostgresTestData.SeedResourceGroup());
         await Fixture.Database
             .GetCollection<TenantQuotaPolicy>("TenantQuotaPolicies")
             .InsertOneAsync(QuotaDomainFactory.CreatePolicy(PostgresTestData.TenantId, limits, DateTime.UtcNow));
-        var created = await Services.GetRequiredService<PostgresClusterCreator>()
-            .CreateAsync(
-                Command(
-                    ObjectId.GenerateNewId().ToString(),
-                    "source",
-                    group.Id,
-                    null,
-                    PostgresCreationAuthority.NewNewCluster(
-                        "postgres-secret",
-                        PostgresAudit.user(PostgresTestData.User))),
-                CancellationToken.None);
-        return Assert.IsType<PostgresCreationOutcome.Created>(created).Item;
+        var saved = (await Mediator.Send(PostgresTestData.CreatePostgres(group.Name, "source"))).AssertSaved();
+        return new RestoredPostgres(
+            await DbContext.Postgres.Find(cluster => cluster.Id == saved.ClusterId).SingleAsync(),
+            saved.Placement);
     }
 
     private async Task ReserveAndStopAsync()
@@ -129,17 +121,17 @@ public sealed class PostgresRestoreQuotaTests(
         Assert.IsAssignableFrom<ReservedQuotaUsage>(reserved.Value);
     }
 
-    private Task<PostgresCreationOutcome> RestoreAsync(
-        PostgresCreationResult source,
+    private Task<RestoredPostgresOutcome> RestoreAsync(
+        RestoredPostgres source,
         int instances = 1,
-        string? targetId = null) => Services.GetRequiredService<PostgresClusterCreator>()
+        string? targetId = null) => Services.GetRequiredService<RestoredPostgresCreator>()
         .CreateAsync(
             Command(
                 targetId ?? _targetId,
                 "restored",
                 source.Cluster.ResourceGroupId,
                 new PlacementRequest(source.Deployment.IsolationScopeId),
-                PostgresCreationAuthority.NewRecovery(
+                new PostgresRecovery(
                     new PostgresRecoveryOrigin(
                         ObjectId.GenerateNewId().ToString(),
                         ObjectId.GenerateNewId().ToString(),
@@ -152,16 +144,16 @@ public sealed class PostgresRestoreQuotaTests(
                 instances),
             CancellationToken.None);
 
-    private static PostgresCreationCommand Command(
+    private static RestoredPostgresCreation Command(
         string id,
         string name,
         string groupId,
         PlacementRequest? placement,
-        PostgresCreationAuthority authority,
+        PostgresRecovery recovery,
         int instances = 1) => new(
         PostgresTestData.TenantId,
         id,
-        new PostgresCreationConfiguration(
+        new RestoredPostgresConfiguration(
             name,
             groupId,
             17,
@@ -171,7 +163,7 @@ public sealed class PostgresRestoreQuotaTests(
             FSharpOption<string>.None,
             placement is null ? FSharpOption<PlacementRequest>.None : FSharpOption<PlacementRequest>.Some(placement),
             FSharpOption<PostgresReplicationMode>.None),
-        authority);
+        recovery);
 
     private Task<long> ClustersInUseAsync() => UsageAsync(PostgresClusterCountQuota.QuotaKey);
 

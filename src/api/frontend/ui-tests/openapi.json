@@ -10371,6 +10371,7 @@
     "/api/v1/postgres": {
       "post": {
         "tags": ["postgres"],
+        "description": "Creates a PostgreSQL database in the resource group with the given name. Without an isolation scope it belongs to the default scope of the group.",
         "operationId": "CreatePostgresCluster",
         "parameters": [
           {
@@ -10397,7 +10398,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PostgresClusterDto"
+                  "$ref": "#/components/schemas/CreatePostgresClusterResponse"
                 }
               }
             }
@@ -12731,24 +12732,13 @@
         }
       },
       "CreatePostgresClusterRequestBody": {
-        "required": [
-          "name",
-          "resourceGroupId",
-          "version",
-          "instances",
-          "storage",
-          "storageProfileId",
-          "computeProfileId",
-          "password",
-          "placement",
-          "replicationMode"
-        ],
+        "required": ["name", "resourceGroup", "version", "storage", "password"],
         "type": "object",
         "properties": {
           "name": {
             "type": ["null", "string"]
           },
-          "resourceGroupId": {
+          "resourceGroup": {
             "type": ["null", "string"]
           },
           "version": {
@@ -12759,25 +12749,45 @@
           "instances": {
             "$ref": "#/components/schemas/FSharpOptionOfint"
           },
+          "replicationMode": {
+            "$ref": "#/components/schemas/FSharpOptionOfPostgresReplicationMode"
+          },
           "storage": {
-            "$ref": "#/components/schemas/FSharpOptionOfint"
+            "$ref": "#/components/schemas/CreatePostgresClusterStorage"
           },
-          "storageProfileId": {
-            "type": ["null", "string"]
-          },
-          "computeProfileId": {
-            "$ref": "#/components/schemas/FSharpOptionOfstring"
+          "placement": {
+            "$ref": "#/components/schemas/FSharpOptionOfCreatePostgresClusterPlacement"
           },
           "password": {
             "type": ["null", "string"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreatePostgresClusterResponse": {
+        "required": ["id", "placement"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": ["null", "string"]
           },
           "placement": {
-            "$ref": "#/components/schemas/FSharpOptionOfPlacementRequest"
-          },
-          "replicationMode": {
-            "$ref": "#/components/schemas/FSharpOptionOfPostgresReplicationMode"
+            "$ref": "#/components/schemas/PlacementSummaryDto"
           }
         }
+      },
+      "CreatePostgresClusterStorage": {
+        "required": ["profile"],
+        "type": "object",
+        "properties": {
+          "sizeGb": {
+            "$ref": "#/components/schemas/FSharpOptionOfint"
+          },
+          "profile": {
+            "type": ["null", "string"]
+          }
+        },
+        "additionalProperties": false
       },
       "CreatePrivateAccessGrantBody": {
         "required": [
@@ -14501,6 +14511,18 @@
           }
         }
       },
+      "FSharpOptionOfCreatePostgresClusterPlacement": {
+        "type": ["null", "object"],
+        "properties": {
+          "isolationScope": {
+            "$ref": "#/components/schemas/FSharpOptionOfstring"
+          },
+          "computeProfile": {
+            "$ref": "#/components/schemas/FSharpOptionOfstring"
+          }
+        },
+        "additionalProperties": false
+      },
       "FSharpOptionOfGitResourceStatus": {
         "required": ["sourceId", "sourceUrl", "blocker", "pendingRemoval", "configurationApplied"],
         "type": ["null", "object"],
@@ -14525,15 +14547,6 @@
       "FSharpOptionOfint": {
         "pattern": "^-?(?:0|[1-9]\\d*)$",
         "type": ["null", "integer", "string"]
-      },
-      "FSharpOptionOfPlacementRequest": {
-        "required": ["isolationScopeId"],
-        "type": ["null", "object"],
-        "properties": {
-          "isolationScopeId": {
-            "type": ["null", "string"]
-          }
-        }
       },
       "FSharpOptionOfPostgresReplicationMode": {
         "enum": ["Asynchronous", "SynchronousHa", null]

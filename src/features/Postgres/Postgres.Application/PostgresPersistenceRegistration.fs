@@ -120,6 +120,7 @@ module PostgresPersistenceRegistration =
 
         services.AddScoped<PostgresClusterPlacer>() |> ignore
         services.AddScoped<PostgresProvisioning>() |> ignore
+        services.AddScoped<PostgresReferenceResolver>() |> ignore
         services.AddScoped<PostgresCommandTransaction>() |> ignore
 
         services.AddScoped<MongoPersistUpdatedPostgresCluster>() |> ignore

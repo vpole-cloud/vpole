@@ -68,10 +68,10 @@ public sealed class PostgresIntegrationTests(
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(PostgresTestData.SeedResourceGroup());
 
-        var result = await Mediator.Send(PostgresTestData.CreatePostgresClusterRequest(resourceGroup.Id));
+        var result = await Mediator.Send(PostgresTestData.CreatePostgres(resourceGroup.Name));
 
-        var response = result.AssertCreated();
-        var savedCluster = await DbContext.Postgres.Find(cluster => cluster.Id == response.Id).SingleAsync();
+        var response = result.AssertSaved();
+        var savedCluster = await DbContext.Postgres.Find(cluster => cluster.Id == response.ClusterId).SingleAsync();
         Assert.Equal(resourceGroup.Id, savedCluster.ResourceGroupId);
         Assert.Equal(17, savedCluster.Spec.Version);
         Assert.Equal(PostgresTestData.DefaultStorageProfileId, savedCluster.Spec.StorageProfileId);
@@ -128,14 +128,12 @@ public sealed class PostgresIntegrationTests(
     public async Task Create_RejectsDuplicateNameWithinTenant()
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(PostgresTestData.SeedResourceGroup());
-        var request = PostgresTestData.CreatePostgresClusterRequest(resourceGroup.Id, "orders-db");
+        var request = PostgresTestData.CreatePostgres(resourceGroup.Name, "orders-db");
 
-        _ = (await Mediator.Send(request)).AssertCreated();
+        _ = (await Mediator.Send(request)).AssertSaved();
         var duplicate = await Mediator.Send(request);
-        var rejected = Assert.IsType<CreatePostgresClusterOutcome.CreatePostgresClusterRejected>(
-            duplicate.AssertSuccess());
 
-        Assert.IsType<CreatePostgresClusterError.CreateNameAlreadyExists>(rejected.Item);
+        Assert.IsType<CreatePostgresClusterError.CreateNameAlreadyExists>(duplicate.AssertCreationRefused());
     }
 
     [Fact]
@@ -290,28 +288,18 @@ public sealed class PostgresIntegrationTests(
     public async Task Create_and_update_synchronous_ha_preserve_replica_and_resource_revision_metadata()
     {
         var group = await DbContext.InsertResourceGroupAsync(PostgresTestData.SeedResourceGroup());
-        var original = PostgresTestData.CreatePostgresClusterRequest(group.Id);
-        var body = original.Body;
         var created = (await Mediator.Send(
-            new CreatePostgresClusterRequest(
-                new CreatePostgresClusterRequestBody(
-                    body.Name,
-                    body.ResourceGroupId,
-                    body.Version,
-                    FSharpOption<int>.Some(3),
-                    body.Storage,
-                    body.StorageProfileId,
-                    body.ComputeProfileId,
-                    body.Password,
-                    body.Placement,
-                    FSharpOption<PostgresReplicationMode>.Some(PostgresReplicationMode.SynchronousHa)),
-                original.TenantId,
-                user: PostgresTestData.User))).AssertCreated();
-        var placement = await DbContext.ResourceDeployments.Find(item => item.ResourceId == created.Id).SingleAsync();
+                PostgresTestData.CreatePostgres(group.Name, instances: 3, mode: PostgresReplicationMode.SynchronousHa)))
+            .AssertSaved();
+        var placement = await DbContext.ResourceDeployments
+            .Find(item => item.ResourceId == created.ClusterId)
+            .SingleAsync();
         Assert.Equal(3, placement.FixedReplicas);
         Assert.Equal(1, placement.ResourceRevision);
-        var updated = (await ChangeAsync(created.Id, 1, instances: 4)).AssertSaved();
-        placement = await DbContext.ResourceDeployments.Find(item => item.ResourceId == created.Id).SingleAsync();
+        var updated = (await ChangeAsync(created.ClusterId, 1, instances: 4)).AssertSaved();
+        placement = await DbContext.ResourceDeployments
+            .Find(item => item.ResourceId == created.ClusterId)
+            .SingleAsync();
         Assert.Equal(4, placement.FixedReplicas);
         Assert.Equal(2, placement.ResourceRevision);
         Assert.Equal(2, placement.DesiredGeneration);
@@ -437,26 +425,11 @@ public sealed class PostgresIntegrationTests(
         var resourceGroup = await DbContext.InsertResourceGroupAsync(PostgresTestData.SeedResourceGroup());
         var profile = CreateComputeProfile(runtimeClassName: "kata");
         await DbContext.Database.GetCollection<ComputeProfile>("ComputeProfiles").InsertOneAsync(profile);
-        var request = new CreatePostgresClusterRequest(
-            new CreatePostgresClusterRequestBody(
-                "postgres-runtime-class",
-                resourceGroup.Id,
-                17,
-                FSharpOption<int>.Some(1),
-                FSharpOption<int>.Some(10),
-                PostgresTestData.DefaultStorageProfileId,
-                FSharpOption<string>.Some(profile.Id),
-                "postgres-secret",
-                FSharpOption<PlacementRequest>.None,
-                null),
-            PostgresTestData.TenantId,
-            user: PostgresTestData.User);
 
-        var result = await Mediator.Send(request);
+        var result = await Mediator.Send(
+            PostgresTestData.CreatePostgres(resourceGroup.Name, computeProfile: profile.TechnicalName));
 
-        var outcome = result.AssertSuccess();
-        var error = Assert.IsType<CreatePostgresClusterOutcome.CreatePostgresClusterRejected>(outcome).Item;
-        _ = Assert.IsType<CreatePostgresClusterError.CreateState>(error).Item;
+        Assert.True(result.AssertRefused().IsComputeRuntimeClassUnsupported);
         Assert.Equal(0, await DbContext.Postgres.CountDocumentsAsync(_ => true));
         Assert.Equal(0, await Credentials.CountDocumentsAsync(_ => true));
         Assert.Equal(0, await DbContext.ResourceDeployments.CountDocumentsAsync(_ => true));
@@ -612,9 +585,8 @@ public sealed class PostgresIntegrationTests(
         }
 
         // MarkAppliedAsync dates the placement ahead of the clock, so deletion is checked on a second cluster.
-        var deleted = await Mediator.Send(
-            PostgresTestData.CreatePostgresClusterRequest(cluster.ResourceGroupId, "postgres-deleted"));
-        var deletedId = deleted.AssertCreated().Id;
+        var deleted = await Mediator.Send(PostgresTestData.CreatePostgres("alpha", "postgres-deleted"));
+        var deletedId = deleted.AssertSaved().ClusterId;
         _ = (await DeleteAsync(deletedId)).AssertSaved();
         _ = await DeleteAsync(deletedId);
         Assert.Equal(
@@ -773,42 +745,66 @@ public sealed class PostgresIntegrationTests(
     }
 
     [Fact]
-    public async Task Create_ReturnsValidationFailure_WhenComputeProfileIdIsMalformed()
+    public async Task Create_refuses_values_that_no_cluster_can_have_before_it_writes()
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(PostgresTestData.SeedResourceGroup());
-        var request = new CreatePostgresClusterRequest(
-            new CreatePostgresClusterRequestBody(
-                "postgres-invalid-resources",
-                resourceGroup.Id,
-                17,
-                FSharpOption<int>.Some(1),
-                FSharpOption<int>.Some(10),
-                PostgresTestData.DefaultStorageProfileId,
-                FSharpOption<string>.Some("not-an-object-id"),
-                "postgres-secret",
-                FSharpOption<PlacementRequest>.None,
-                null),
-            PostgresTestData.TenantId,
-            user: PostgresTestData.User);
 
-        var result = await Mediator.Send(request);
+        await AssertInvalidAsync(PostgresTestData.CreatePostgres(resourceGroup.Name, "Orders DB"), "Name");
+        await AssertInvalidAsync(PostgresTestData.CreatePostgres(resourceGroup.Name, password: " "), "Password");
+        await AssertInvalidAsync(PostgresTestData.CreatePostgres(resourceGroup.Name, instances: 0), "Instances");
+        await AssertInvalidAsync(
+            PostgresTestData.CreatePostgres(resourceGroup.Name, storageProfile: ""),
+            "StorageProfile");
+        await AssertInvalidAsync(
+            PostgresTestData.CreatePostgres(
+                resourceGroup.Name,
+                instances: 2,
+                mode: PostgresReplicationMode.SynchronousHa),
+            "ReplicationMode");
 
-        var validation = result.AssertValidationRejected();
-        Assert.Contains(
-            validation.Errors.Keys,
-            key => key.StartsWith("Body.ComputeProfileId", StringComparison.Ordinal));
         Assert.Equal(0, await Credentials.CountDocumentsAsync(_ => true));
         Assert.Equal(0, await DbContext.ResourceDeployments.CountDocumentsAsync(_ => true));
+
+        async Task AssertInvalidAsync(CreatePostgres command, string field) => Assert.Equal(
+            field,
+            Assert.Single((await Mediator.Send(command)).AssertValidationRejected().Errors).Key);
+    }
+
+    /// <summary>Every name is refused at its field, and an earlier refusal says nothing about a later name.</summary>
+    [Fact]
+    public async Task Create_names_the_reference_that_is_not_available()
+    {
+        var group = await DbContext.InsertResourceGroupAsync(PostgresTestData.SeedResourceGroup());
+
+        await AssertUnavailableAsync(
+            PostgresTestData.CreatePostgres(
+                group.Name,
+                isolationScope: "gone",
+                computeProfile: "gone-too",
+                storageProfile: "gone-too"),
+            PostgresReference.IsolationScope);
+        await AssertUnavailableAsync(
+            PostgresTestData.CreatePostgres(group.Name, computeProfile: "gone", storageProfile: "gone-too"),
+            PostgresReference.ComputeProfile);
+        await AssertUnavailableAsync(
+            PostgresTestData.CreatePostgres(group.Name, storageProfile: "gone"),
+            PostgresReference.StorageProfile);
+
+        Assert.Equal(0, await DbContext.Postgres.CountDocumentsAsync(_ => true));
+        Assert.Equal(0, await Credentials.CountDocumentsAsync(_ => true));
+
+        async Task AssertUnavailableAsync(CreatePostgres command, PostgresReference reference) => Assert.Equal(
+            PostgresCommandError.NewReferenceUnavailable(reference, "gone"),
+            (await Mediator.Send(command)).AssertRefused());
     }
 
     private async Task<(PostgresCluster Cluster, ResourceDeployment Deployment)> CreateClusterAsync(
         string password = "postgres-secret")
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(PostgresTestData.SeedResourceGroup());
-        var result = await Mediator.Send(
-            PostgresTestData.CreatePostgresClusterRequest(resourceGroup.Id, password: password));
-        var response = result.AssertCreated();
-        var cluster = await DbContext.Postgres.Find(item => item.Id == response.Id).SingleAsync();
+        var result = await Mediator.Send(PostgresTestData.CreatePostgres(resourceGroup.Name, password: password));
+        var response = result.AssertSaved();
+        var cluster = await DbContext.Postgres.Find(item => item.Id == response.ClusterId).SingleAsync();
         var deployment = await DbContext.ResourceDeployments
             .Find(item => item.TenantId == PostgresTestData.TenantId &&
                 item.ResourceType == PostgresResourceDeployment.ResourceType.Value && item.ResourceId == cluster.Id)

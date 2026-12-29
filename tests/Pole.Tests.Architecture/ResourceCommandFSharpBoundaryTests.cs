@@ -12,7 +12,11 @@ namespace Pole.Tests.Architecture;
 /// </summary>
 public sealed class ResourceCommandFSharpBoundaryTests
 {
-    private static readonly string[] Entries = ["src/features/Postgres/Postgres.Application/Declarations/"];
+    private static readonly string[] Entries =
+    [
+        "src/features/Postgres/Postgres.Application/Declarations/",
+        "src/features/Postgres/Postgres.Application/Endpoints/",
+    ];
 
     private static readonly Regex Write = new(
         @"\.\s*(Insert(One|Many)|Update(One|Many)|ReplaceOne|Delete(One|Many)|FindOneAnd(Update|Replace|Delete)|BulkWrite)(Async)?\b");

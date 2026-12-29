@@ -3,8 +3,8 @@
 
 using System.Net;
 using System.Text.Json;
-using MongoDB.Bson;
 using MongoDB.Driver;
+using MongoDB.Bson;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Postgres.Application;
 using Pole.Features.Postgres.Application.Common;
@@ -29,6 +29,8 @@ public sealed class PostgresReadScopeContractTests(
 
     /// <summary>The list has no group filter; the read scope alone decides.</summary>
     protected override bool ListFiltersByResourceGroup => false;
+
+    protected override bool CreatesByGroupName => true;
 
     protected override async Task<string> SeedResourceAsync(
         string tenantId,
@@ -98,9 +100,9 @@ public sealed class PostgresReadScopeContractTests(
         new
         {
             name = "scoped-create",
-            resourceGroupId,
+            resourceGroup = new[] { VisibleA, Hidden }.Single(group => group.Id == resourceGroupId).Name,
             version = 17,
-            storageProfileId = ObjectId.GenerateNewId().ToString(),
+            storage = new { sizeGb = 1, profile = "standard" },
             password = "synthetic-password-1",
         });
 

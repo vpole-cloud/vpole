@@ -151,7 +151,7 @@ type PostgresDeclarationLifecycle
         | PostgresCommandError.SynchronousHaRequired _
         | PostgresCommandError.StorageShrinkUnsupported _
         | PostgresCommandError.ComputeRuntimeClassUnsupported
-        | PostgresCommandError.ComputeProfileNameUnavailable _
+        | PostgresCommandError.ReferenceUnavailable _
         | PostgresCommandError.Compute _
         | PostgresCommandError.Storage _
         | PostgresCommandError.Creation _

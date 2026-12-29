@@ -27,7 +27,8 @@ replacement that moves it.
 - The read by ID and the credential endpoints declare `ITenantResourceOperation<PostgresCluster>`; updates and deletion name
   the cluster and declare `ITenantResourceByNameOperation<PostgresCluster>`.
   `PostgresClusterGroupLocator` answers 404 `postgres.not-found` outside the scope; a role without the
-  permission in the cluster's group gets the standard 403. Creation declares `ITenantResourceGroupTarget`.
+  permission in the cluster's group gets the standard 403. Creation names its group and declares
+  `ITenantResourceGroupByNameTarget`.
 - `AddPostgresAuthorization` registers the permission set and the locator, also under the resource type
   `pole/postgresql` so other features can target a cluster by type, by its ID or by its name. Reconciliation, backups, GitOps
   and search paths stay tenant-scoped. The `postgres` realtime topic is group-scoped: subscribers
@@ -47,13 +48,18 @@ and name, checks it, and writes the cluster, its placement, quota usage, audit r
 
 | Command             | What it does                                                                                        |
 | ------------------- | --------------------------------------------------------------------------------------------------- |
+| `CreatePostgres`    | Creates a cluster that is ready to run, with the first password that a user gives.                  |
 | `PreparePostgres`   | Creates a prepared cluster and its placement. Nothing runs, but other resources may refer to it.    |
 | `ConfigurePostgres` | Changes the instances, storage, replication mode or compute profile, and starts a prepared cluster. |
 | `DeletePostgres`    | Accepts the deletion of a cluster and its data.                                                     |
 
-GitOps sends all three. `PUT` and `DELETE /postgres/{name}` send the last two for a user. `POST /postgres` still has a write
-of its own until [#346](https://github.com/vpole-cloud/vpole/issues/346) ends. The rules that are easy to break:
+GitOps sends the last three. `POST /postgres`, and `PUT` and `DELETE /postgres/{name}`, send the first one and the last two
+for a user. The rules that are easy to break:
 
+- **The first password.** A user gives it with the request, so their cluster is created in one step and stays `Direct`. It
+  travels in `PostgresPassword`, which prints as redacted and cannot be serialized, and an automation actor is refused. A
+  repository holds no password, so a declared cluster waits for a Secret. `PostgresCreationTests` lists everything else
+  that this makes different.
 - **Names and accepted IDs.** A user's IDs come only from the authorization of the names in the command. Git has no role
   in a group, so its commands carry the IDs that its plan accepted, and a reused name cannot replace them. An automation
   actor without accepted IDs is refused.
@@ -71,8 +77,18 @@ of its own until [#346](https://github.com/vpole-cloud/vpole/issues/346) ends. T
   later, when nothing of it runs any more. A user confirms the connections that the deletion removes; Git reviewed them
   in its plan. A repeated deletion succeeds and changes nothing.
 
-`PostgresCommandBoundaryTests` and `ResourceCommandFSharpBoundaryTests` reject a declaration that changes a cluster
-without a command. They are separate from `ResourceCommandBoundaryTests`, which reads only C#.
+`PostgresCommandBoundaryTests` and `ResourceCommandFSharpBoundaryTests` reject a declaration or an endpoint that changes a
+cluster without a command. Reading and rotating the administrator password are operations on the credential, so their
+endpoints are the only exceptions. A restore creates its cluster with `RestoredPostgresCreator`, because the backup
+operation checks the user and records the restore. They are separate from `ResourceCommandBoundaryTests`, which reads only C#.
+
+### Creation over HTTP
+
+`POST /postgres` takes the fields of a `PostgresCluster` declaration and a `password` in place of `bootstrapPassword`. The
+group, isolation scope and profiles are names. Without `placement` the cluster gets the default scope of its group and the
+default compute profile. A name that is malformed or unknown, or a profile that is disabled or closed to the tenant, gets
+422 `postgres.reference-unavailable` with `field` and `name`, one at a time: a later name is not looked at before. A group
+that the user may not see gets the same 404 as one that does not exist. A field that the request does not know gets 400.
 
 ### Changes and deletion over HTTP
 

@@ -5,8 +5,10 @@ using System.Reflection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Actors;
 using Pole.Database;
 using Pole.Features.ComputeProfiles.Contracts;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.Postgres.Application;
@@ -14,6 +16,7 @@ using Pole.Features.Postgres.Application.Clusters;
 using Pole.Features.Postgres.Application.Commands;
 using Pole.Features.Postgres.Application.Common;
 using Pole.Features.Postgres.Application.Declarations;
+using Pole.Features.Postgres.Application.Endpoints;
 using Pole.Features.Postgres.Application.ManagedDatabases;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -26,20 +29,35 @@ using Xunit;
 namespace Pole.Features.Postgres.Tests;
 
 /// <summary>
-///     The GitOps provider changes a cluster only through commands. <c>ResourceCommandBoundaryTests</c> reads C# sources,
+///     The GitOps provider and the endpoints change a cluster only through commands. <c>ResourceCommandBoundaryTests</c> reads C# sources,
 ///     so this checks the compiled F# types, where no spelling hides a service.
 ///     <c>ResourceCommandFSharpBoundaryTests</c> checks the writes to collections.
 /// </summary>
 public sealed class PostgresCommandBoundaryTests
 {
-    private static readonly string Entries = typeof(PostgresDeclarationExecution).Namespace!;
+    private static readonly string Declarations = typeof(PostgresDeclarationExecution).Namespace!;
+    private static readonly string Endpoints = typeof(PostgresClusterEndpoints).Namespace!;
+
+    /// <summary>
+    ///     What disclosing and rotating the password of a cluster gets. Both are operations on a credential and not on
+    ///     the resource, so they stay outside the commands.
+    /// </summary>
+    private static readonly Type[] CredentialEndpoints =
+    [
+        typeof(GetPostgresClusterConnectionStringHandler),
+        typeof(UpdatePostgresClusterPasswordHandler),
+        // The private module with the steps of the rotation.
+        typeof(UpdatePostgresClusterPasswordHandler).Assembly.GetType(
+            $"{Endpoints}.UpdatePostgresClusterPasswordWorkflow",
+            throwOnError: true)!,
+    ];
 
     /// <summary>
     ///     Named reads and planning fences, the mediator, and what plans, authorizes or records a Git operation. Anything
     ///     else might change a cluster, so a new service is added here deliberately. <see cref="AdoptPostgresCluster" />
     ///     does write: it is a step inside the transaction of an adoption, and no user can send it.
     /// </summary>
-    private static readonly HashSet<Type> Allowed =
+    private static readonly HashSet<Type> AllowedToDeclarations =
     [
         typeof(AdoptPostgresCluster),
         typeof(CheckStorageProfileSize),
@@ -69,18 +87,40 @@ public sealed class PostgresCommandBoundaryTests
         typeof(SelectPlacementStorage),
     ];
 
+    /// <summary>What reads a cluster for an answer, and the mediator for everything else.</summary>
+    private static readonly HashSet<Type> AllowedToEndpoints =
+    [
+        typeof(AuthorizedNames),
+        typeof(IActorContext),
+        typeof(IGitOpsMutations),
+        typeof(IMediator),
+        typeof(ITenantPermissionEvaluator),
+        typeof(LoadPostgresClusterById),
+        typeof(LoadPostgresClusterPage),
+        typeof(LoadResourceDeletionConnections),
+        typeof(LoadResourceDeployment),
+        typeof(LoadResourceDeployments),
+        typeof(PostgresSettings),
+        typeof(ReadPostgresManagedDatabaseCandidates),
+    ];
+
     [Fact]
     public void Declarations_get_no_service_that_changes_a_cluster()
     {
-        var entries = typeof(PostgresDeclarationExecution).Assembly
-            .GetTypes()
-            .Where(type => type.Namespace == Entries)
-            .ToArray();
+        var entries = TypesOf(Declarations);
 
         Assert.Contains(typeof(PostgresDeclarationLifecycle), entries);
-        Assert.Empty(entries.SelectMany(Violations));
-        // An entry that is gone must not leave its permission behind.
-        Assert.Empty(Allowed.Except(entries.SelectMany(Injected)));
+        AssertOnly(AllowedToDeclarations, entries);
+    }
+
+    [Fact]
+    public void Endpoints_get_no_service_that_changes_a_cluster_except_those_of_its_credentials()
+    {
+        var entries = TypesOf(Endpoints);
+
+        Assert.Contains(typeof(GetPostgresClusterHandler), entries);
+        Assert.All(CredentialEndpoints, type => Assert.NotEmpty(Violations(type, AllowedToEndpoints)));
+        AssertOnly(AllowedToEndpoints, [.. entries.Where(type => !BelongsToCredentials(type))]);
     }
 
     [Theory]
@@ -90,11 +130,28 @@ public sealed class PostgresCommandBoundaryTests
     [InlineData(typeof(ByFunction))]
     [InlineData(typeof(ByLocator))]
     [InlineData(typeof(ByDatabase))]
-    public void Guard_recognizes_a_service_that_changes_a_cluster(Type sample) => Assert.Single(Violations(sample));
+    public void Guard_recognizes_a_service_that_changes_a_cluster(Type sample) =>
+        Assert.Single(Violations(sample, AllowedToDeclarations));
 
-    private static IEnumerable<string> Violations(Type entry) => Injected(entry)
-        .Where(service => service.Namespace != Entries && !Allowed.Contains(service))
-        .Select(service => $"{entry.Name} gets {service.Name}");
+    private static Type[] TypesOf(string @namespace) =>
+    [
+        .. typeof(PostgresDeclarationExecution).Assembly.GetTypes().Where(type => type.Namespace == @namespace),
+    ];
+
+    private static bool BelongsToCredentials(Type? type) => type is not null &&
+        (CredentialEndpoints.Contains(type) || BelongsToCredentials(type.DeclaringType));
+
+    private static void AssertOnly(HashSet<Type> allowed, Type[] entries)
+    {
+        var violations = entries.SelectMany(entry => Violations(entry, allowed)).Distinct().ToArray();
+        Assert.True(violations.Length == 0, string.Join("\n", violations));
+        // An entry that is gone must not leave its permission behind.
+        Assert.Empty(allowed.Except(entries.SelectMany(Injected)));
+    }
+
+    private static IEnumerable<string> Violations(Type entry, HashSet<Type> allowed) => Injected(entry)
+        .Where(service => service.Namespace != entry.Namespace && !allowed.Contains(service))
+        .Select(service => $"{entry} gets {service.Name}");
 
     /// <summary>A delegate, an interface or a registered class of the platform that a type or a function takes.</summary>
     private static IEnumerable<Type> Injected(Type entry) => entry

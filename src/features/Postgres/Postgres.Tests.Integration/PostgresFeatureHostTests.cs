@@ -5,6 +5,7 @@ using Pole.Features.Audit.Application;
 using System.Net;
 using System.Runtime.Loader;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
@@ -88,14 +89,8 @@ public sealed class PostgresFeatureHostTests(
         using var versionsJson = JsonDocument.Parse(await versions.Content.ReadAsStringAsync());
         Assert.Equal(16, versionsJson.RootElement.GetProperty("from").GetInt32());
         Assert.Equal(18, versionsJson.RootElement.GetProperty("to").GetInt32());
-        using var invalid = await client.PostAsJsonAsync(
-            route,
-            PostgresTestData.CreatePostgresClusterRequest("not-an-object-id", "invalid").Body);
-        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
-        var invalidBody = await invalid.Content.ReadAsStringAsync();
-        Assert.True(invalidBody.StartsWith("{"), invalidBody);
-        using var problem = JsonDocument.Parse(invalidBody);
-        Assert.True(problem.RootElement.GetProperty("errors").TryGetProperty("Body.ResourceGroupId", out _));
+        using var invalid = await client.PostAsJsonAsync(route, PostgresTestData.CreateBody("missing-group"));
+        Assert.Equal(HttpStatusCode.NotFound, invalid.StatusCode);
         var store = new PostgresTestStore(fixture.Client, fixture.Database);
         await store.StorageProfiles.InsertOneAsync(PostgresTestData.SeedStorageProfile());
         await fixture.Database
@@ -106,21 +101,42 @@ public sealed class PostgresFeatureHostTests(
         {
             using var refusedName = await client.PostAsJsonAsync(
                 route,
-                PostgresTestData.CreatePostgresClusterRequest(group.Id, refused).Body);
+                PostgresTestData.CreateBody(group.Name, refused));
             Assert.Equal(HttpStatusCode.BadRequest, refusedName.StatusCode);
             using var nameProblem = JsonDocument.Parse(await refusedName.Content.ReadAsStringAsync());
             var error = Assert.Single(nameProblem.RootElement.GetProperty("errors").EnumerateObject());
-            Assert.Equal("Body.Name", error.Name);
+            Assert.Equal("Name", error.Name);
             Assert.Contains("maximum 30 characters", Assert.Single(error.Value.EnumerateArray()).GetString());
         }
 
-        using var created = await client.PostAsJsonAsync(
-            route,
-            PostgresTestData.CreatePostgresClusterRequest(group.Id).Body);
+        // Each body is the accepted one below without a value, or with a field that the server does not know.
+        foreach (var refused in new object?[]
+                 {
+                     null,
+                     Changed("storage", null),
+                     Changed("storage", new { sizeGb = 10, profile = "standard", profileId = "other" }),
+                     Changed("placement", new { deploymentTarget = "other" }),
+                     Changed("resourceGroupId", group.Id),
+                 })
+        {
+            using var refusedBody = await client.PostAsync(route, refused is null ? null : JsonContent.Create(refused));
+            Assert.Equal(HttpStatusCode.BadRequest, refusedBody.StatusCode);
+        }
+
+        JsonObject Changed(string field, object? value)
+        {
+            var body = JsonSerializer.SerializeToNode(
+                PostgresTestData.CreateBody(group.Name),
+                JsonSerializerOptions.Web)!.AsObject();
+            body[field] = JsonSerializer.SerializeToNode(value);
+            return body;
+        }
+
+        using var created = await client.PostAsJsonAsync(route, PostgresTestData.CreateBody(group.Name));
         Assert.True(created.StatusCode == HttpStatusCode.Accepted, await created.Content.ReadAsStringAsync());
         using var createdBody = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
         var clusterId = createdBody.RootElement.GetProperty("id").GetString()!;
-        var name = createdBody.RootElement.GetProperty("name").GetString()!;
+        const string name = "postgres-main";
         await AssertVersionAsync(1);
         var first = $"\"{clusterId}.1\"";
         using var invalidUpdate = await SendAsync(HttpMethod.Put, name, new { instances = 0 });
@@ -147,6 +163,8 @@ public sealed class PostgresFeatureHostTests(
             JsonSerializer.SerializeToElement<object?>(null),
             first);
         Assert.Equal(HttpStatusCode.BadRequest, nullBody.StatusCode);
+        using var rotationWithoutBody = await SendAsync(HttpMethod.Patch, clusterId + "/password", null);
+        Assert.Equal(HttpStatusCode.BadRequest, rotationWithoutBody.StatusCode);
         await AssertVersionAsync(1);
         using var acceptedUpdate = await SendAsync(HttpMethod.Put, name, new { storage = new { sizeGb = 25 } }, first);
         Assert.True(
@@ -191,7 +209,7 @@ public sealed class PostgresFeatureHostTests(
         host.Services.GetRequiredService<TestDeploymentTargetLookup>().RejectNewWorkloads = true;
         using var rejected = await client.PostAsJsonAsync(
             route,
-            PostgresTestData.CreatePostgresClusterRequest(group.Id, "rejected-postgres").Body);
+            PostgresTestData.CreateBody(group.Name, "rejected-postgres"));
         Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
         Assert.Contains("deployment-targets.new-workloads-unavailable", await rejected.Content.ReadAsStringAsync());
         Assert.Equal(1, await store.Postgres.CountDocumentsAsync(new BsonDocument()));

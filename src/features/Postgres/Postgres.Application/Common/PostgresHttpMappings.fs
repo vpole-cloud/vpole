@@ -195,6 +195,13 @@ module PostgresHttpMappings =
                 clusterId
         | _ -> invalidArg (nameof reason) "Unsupported PostgreSQL mutation conflict."
 
+    /// Where a declaration and the body of a request name it.
+    let private referenceField reference =
+        match reference with
+        | PostgresReference.IsolationScope -> "placement.isolationScope"
+        | PostgresReference.ComputeProfile -> "placement.computeProfile"
+        | PostgresReference.StorageProfile -> "storage.profile"
+
     let mapCommandError (error: PostgresCommandError) =
         match error with
         | PostgresCommandError.NameNotFound name ->
@@ -227,12 +234,12 @@ module PostgresHttpMappings =
                 clusterId
         | PostgresCommandError.ComputeRuntimeClassUnsupported ->
             mapCreateState CreatePostgresClusterStateError.PostgresClusterComputeRuntimeClassUnsupported
-        | PostgresCommandError.ComputeProfileNameUnavailable name ->
+        | PostgresCommandError.ReferenceUnavailable(reference, name) ->
             refusal
                 HttpStatusCode.UnprocessableEntity
                 "postgres.reference-unavailable"
                 "The PostgreSQL cluster refers to something that does not exist or that it cannot use"
-                [ "field", "placement.computeProfile"; "name", name ]
+                [ "field", referenceField reference; "name", name ]
         | PostgresCommandError.Compute value -> ComputeProfileContractHttpMappings.MapResolutionError(value)
         | PostgresCommandError.Storage value -> StorageProfileContractHttpMappings.MapResolutionError(value)
         | PostgresCommandError.Creation value -> mapCreateError value

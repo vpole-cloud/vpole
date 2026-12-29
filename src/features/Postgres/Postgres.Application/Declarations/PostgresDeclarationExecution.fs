@@ -107,7 +107,7 @@ type PostgresDeclarationExecution
             rejected operation PostgresDeclarationError.StorageShrinkUnsupported
         | PostgresCommandError.ComputeRuntimeClassUnsupported ->
             rejected operation PostgresDeclarationError.ComputeRuntimeClassUnsupported
-        | PostgresCommandError.ComputeProfileNameUnavailable _
+        | PostgresCommandError.ReferenceUnavailable _
         | PostgresCommandError.Compute _ -> rejected operation PostgresDeclarationError.ComputeProfileUnavailable
         | PostgresCommandError.Storage _ -> rejected operation PostgresDeclarationError.StorageProfileUnavailable
         | PostgresCommandError.Creation error -> creationFailed operation error

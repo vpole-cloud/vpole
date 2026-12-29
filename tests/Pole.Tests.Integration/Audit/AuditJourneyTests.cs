@@ -38,7 +38,7 @@ public sealed class AuditJourneyTests(
         var foreignTenantId = await SeedMembersAsync();
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("journey"));
         var serviceId = await ChangeWebServiceAsync(group.Id);
-        var clusterId = await CreateAppliedClusterAsync(group.Id);
+        var clusterId = await CreateAppliedClusterAsync(group.Name);
         using (var read = await Client.GetAsync($"/api/v1/postgres/{clusterId}/connection-string"))
             Assert.Equal(HttpStatusCode.OK, read.StatusCode);
 
@@ -122,18 +122,17 @@ public sealed class AuditJourneyTests(
     }
 
     /// <summary>Creates a cluster through the API, then marks its deployment applied as a reconciler would.</summary>
-    private async Task<string> CreateAppliedClusterAsync(string groupId)
+    private async Task<string> CreateAppliedClusterAsync(string resourceGroup)
     {
         using var created = await Client.PostAsJsonAsync(
             "/api/v1/postgres/",
             new
             {
                 name = "journey-db",
-                resourceGroupId = groupId,
+                resourceGroup,
                 version = 17,
                 instances = 1,
-                storage = 10,
-                storageProfileId = TestData.DefaultStorageProfileId,
+                storage = new { sizeGb = 10, profile = "storage-" + TestData.DefaultStorageProfileId },
                 password = Password,
             });
         Assert.True(

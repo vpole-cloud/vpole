@@ -18,7 +18,7 @@ open Pole.Features.Secrets.Contracts
 
 type PostgresPreparation =
     { Cluster: PostgresCluster
-      Placement: PostgresPreparedPlacement
+      Placement: PostgresNewPlacement
       StorageProfileName: string }
 
 type PostgresActivation =
@@ -72,37 +72,59 @@ type PostgresProvisioning
                     | PostgresBootstrapValuesTooLarge -> Error PostgresCommandError.BootstrapValuesTooLarge
         }
 
-    /// The cluster exists and may be referred to, but nothing runs until ActivateAsync.
-    member _.PrepareAsync(preparation: PostgresPreparation, session: IClientSessionHandle, ct: CancellationToken) =
+    let place (preparation: PostgresPreparation) session ct =
         task {
             let cluster = preparation.Cluster
 
             let! placed =
                 placer.PlaceAsync(
                     cluster,
-                    PostgresPreparedPlacements.createRequest cluster preparation.Placement,
+                    PostgresNewPlacements.createRequest cluster preparation.Placement,
                     session,
                     ct
                 )
 
             return
-                match placed with
-                | Error error -> Error(PostgresCommandError.Creation error)
-                | Ok placement ->
-                    Ok
-                        { Cluster = cluster
-                          Placement = placement
-                          AuditEntry =
-                            Some(
-                                PostgresAudit.entry
+                placed
+                |> Result.map (fun placement ->
+                    { Cluster = cluster
+                      Placement = placement
+                      AuditEntry =
+                        Some(
+                            PostgresAudit.entry
+                                cluster
+                                PostgresAudit.Created
+                                (PostgresAudit.creationChanges
                                     cluster
-                                    PostgresAudit.Created
-                                    (PostgresAudit.creationChanges
-                                        cluster
-                                        preparation.StorageProfileName
-                                        preparation.Placement.Compute.DisplayName)
-                            )
-                          Changed = true }
+                                    preparation.StorageProfileName
+                                    preparation.Placement.Compute.DisplayName)
+                        )
+                      Changed = true })
+                |> Result.mapError PostgresCommandError.Creation
+        }
+
+    /// The cluster exists and may be referred to, but nothing runs until ActivateAsync.
+    member _.PrepareAsync(preparation: PostgresPreparation, session: IClientSessionHandle, ct: CancellationToken) =
+        place preparation session ct
+
+    /// The cluster is reconciled at once, with a password that is already encrypted.
+    member _.CreateAsync
+        (
+            preparation: PostgresPreparation,
+            credential: PreparedManagedSecret,
+            session: IClientSessionHandle,
+            ct: CancellationToken
+        ) =
+        task {
+            match! place preparation session ct with
+            | Error error -> return Error error
+            | Ok placed ->
+                let! bound = placer.BindCredentialAsync(placed.Cluster, credential, placed.Placement, session, ct)
+
+                return
+                    bound
+                    |> Result.map (fun () -> placed)
+                    |> Result.mapError PostgresCommandError.Creation
         }
 
     /// The cluster gets its capacity and compute profile, a prepared one also its password, and is reconciled.

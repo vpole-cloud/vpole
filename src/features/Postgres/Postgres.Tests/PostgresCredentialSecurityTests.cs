@@ -1,11 +1,13 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Text.Json;
 using System.Collections.Immutable;
 using Microsoft.FSharp.Core;
 using MongoDB.Bson;
 using Pole.Features.Postgres.Application;
 using Pole.Features.Postgres.Application.Common;
+using Pole.Features.Postgres.Application.Commands;
 using Pole.Features.Postgres.Application.Credentials;
 using Pole.Features.Postgres.Application.Endpoints;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -119,23 +121,36 @@ public sealed class PostgresCredentialSecurityTests
     }
 
     [Fact]
-    public void CreateBodyAndPasswordBodyNeverRenderThePassword()
+    public void A_password_is_neither_printed_nor_serialized_on_its_way_to_the_encryption()
     {
+        const string password = "private-password";
         var body = new CreatePostgresClusterRequestBody(
             "db",
-            ClusterId,
+            "alpha",
             17,
-            FSharpOption<int>.None,
-            FSharpOption<int>.None,
-            TestData.DefaultStorageProfileId,
-            FSharpOption<string>.None,
-            "private-password",
-            FSharpOption<PlacementRequest>.None,
-            null);
-        Assert.DoesNotContain("private-password", body.ToString());
-        Assert.DoesNotContain(
-            "private-password",
-            new UpdatePostgresClusterPasswordRequestBody("private-password").ToString());
+            null,
+            null,
+            new CreatePostgresClusterStorage(null, "standard"),
+            null,
+            password);
+        var request = new CreatePostgresClusterRequest(body, TestData.TenantId);
+        var command = request.ToCommand();
+
+        Assert.All(
+            new object[]
+            {
+                body,
+                request,
+                command,
+                new UpdatePostgresClusterPasswordRequest(
+                    ClusterId,
+                    new UpdatePostgresClusterPasswordRequestBody(password),
+                    TestData.TenantId,
+                    TestData.User),
+            },
+            value => Assert.False(value.ToString()!.Contains(password), value.GetType().Name));
+        Assert.Throws<NotSupportedException>(() => JsonSerializer.Serialize(command));
+        Assert.Throws<NotSupportedException>(() => JsonSerializer.Deserialize<PostgresPassword>("\"x\""));
     }
 
     [Theory]
@@ -145,17 +160,15 @@ public sealed class PostgresCredentialSecurityTests
     {
         var body = new CreatePostgresClusterRequestBody(
             "db",
-            ClusterId,
+            "alpha",
             17,
-            FSharpOption<int>.None,
-            FSharpOption<int>.None,
-            TestData.DefaultStorageProfileId,
-            FSharpOption<string>.None,
-            new string('é', characters),
-            FSharpOption<PlacementRequest>.None,
-            null);
-        var result = new CreatePostgresClusterValidator(new PostgresSettings()).Validate(
-            new CreatePostgresClusterRequest(body, TestData.TenantId, user: TestData.User));
+            null,
+            null,
+            new CreatePostgresClusterStorage(null, "standard"),
+            null,
+            new string('é', characters));
+        var result = new CreatePostgresValidator(new PostgresSettings()).Validate(
+            new CreatePostgresClusterRequest(body, TestData.TenantId).ToCommand());
         Assert.Equal(valid, result.IsValid);
     }
 

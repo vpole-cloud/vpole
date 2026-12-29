@@ -9,16 +9,20 @@ open MongoDB.Driver
 open Pole.Features.Postgres.Application
 open Pole.Features.Postgres.Application.Clusters
 open Pole.Features.Postgres.Application.Common
+open Pole.Features.Postgres.Application.Credentials
 open Pole.Features.Postgres.Domain
 open Pole.Features.ResourceDeployments.Contracts
 open Pole.Features.ResourceGroups.Contracts
+open Pole.Features.Secrets.Contracts
 
-/// The writes that every new cluster needs, however it is created: the cluster, its registration and its placement.
+/// The writes of a new cluster, however it is created: the cluster, its registration and its placement, then the
+/// credential of one that runs at once.
 type PostgresClusterPlacer
     (
         persistCreatedCluster: PersistCreatedPostgresCluster,
         resourceRegistrar: IResourceRegistrar,
-        createResourceDeployment: CreateResourceDeployment
+        createResourceDeployment: CreateResourceDeployment,
+        createBoundSecret: CreateBoundManagedSecret
     ) =
 
     member _.PlaceAsync
@@ -57,4 +61,33 @@ type PostgresClusterPlacer
                     return
                         TypedResultInterop.createResourceDeployment deployment
                         |> Result.mapError CreateDeployment
+        }
+
+    member _.BindCredentialAsync
+        (
+            cluster: PostgresCluster,
+            credential: PreparedManagedSecret,
+            placement: PlacementSummaryDto,
+            session: IClientSessionHandle,
+            cancellationToken: CancellationToken
+        ) : Task<Result<unit, CreatePostgresClusterError>> =
+        task {
+            let! bound =
+                createBoundSecret.Invoke(
+                    CreateBoundManagedSecretRequest(
+                        credential,
+                        cluster.ResourceGroupId,
+                        placement.IsolationScopeId,
+                        placement.DeploymentId
+                    ),
+                    session,
+                    cancellationToken
+                )
+
+            return
+                match bound.Value with
+                | :? ManagedSecretFailure as error ->
+                    Error(CreateCredential(PostgresCredentialErrors.fromManaged cluster.Id error))
+                | :? ManagedSecretMutationSucceeded -> Ok()
+                | _ -> invalidOp "Unexpected managed Secret creation outcome."
         }

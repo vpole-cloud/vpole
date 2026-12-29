@@ -43,9 +43,12 @@ public sealed partial class DatabaseBrowserE2ETests
                 "/api/v1/postgres/",
                 new
                 {
-                    name = "before-recovery", resourceGroupId = group, version = 17, instances = 1, storage = 1,
+                    name = "before-recovery",
+                    resourceGroup = groupName,
+                    version = 17,
+                    instances = 1,
+                    storage = new { sizeGb = 1, profile = profiles.ProfileName },
                     password,
-                    storageProfileId = profiles.ProfileId, placement = new { },
                 },
                 ct);
             var id = source.GetProperty("id").GetString()!;
