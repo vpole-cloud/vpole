@@ -912,7 +912,7 @@ it('says that a prepared instance cannot be restored after its deletion', async 
   await render('Owner')
   await openDeletion()
   expect(dialogText()).toContain('It is removed at once and cannot be restored.')
-  expect(dialogText()).toContain('No connections use it.')
+  expect(dialogText()).toContain('It has no connections.')
 })
 
 it.each(['Deleting', 'Purging'])(

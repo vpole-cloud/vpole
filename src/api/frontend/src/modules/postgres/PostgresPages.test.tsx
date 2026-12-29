@@ -867,7 +867,7 @@ const connection = (name: string) => ({
 it('confirms deletion before issuing a tenant-scoped mutation', async () => {
   await open()
   await chooseDeletion()
-  expect(dialog()).toContain('No connections use it.')
+  expect(dialog()).toContain('It has no connections.')
   expect(deletions()).toEqual([])
   await click('Cancel')
   await chooseDeletion()
@@ -936,7 +936,7 @@ it('says why the connections cannot be read and tries again before it offers the
   expect(deletionButton().disabled).toBe(true)
   failConnections = false
   await click('Retry connections')
-  expect(dialog()).toContain('No connections use it.')
+  expect(dialog()).toContain('It has no connections.')
   expect(deletionButton().disabled).toBe(false)
 })
 

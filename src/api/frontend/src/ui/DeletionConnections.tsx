@@ -29,7 +29,7 @@ export function DeletionConnectionsState({
 /** What a deletion dialog says about the connections that go away with the resource. */
 function DeletionConnections({ connections }: { connections: ResourceDeletionConnections }) {
   const { visible, hiddenCount } = connections
-  if (visible.length + hiddenCount === 0) return <p>No connections use it.</p>
+  if (visible.length + hiddenCount === 0) return <p>It has no connections.</p>
   const hidden = `${hiddenCount} ${hiddenCount === 1 ? 'connection' : 'connections'} in groups you cannot see`
   if (visible.length === 0) return <p>This also removes {hidden}.</p>
   return (

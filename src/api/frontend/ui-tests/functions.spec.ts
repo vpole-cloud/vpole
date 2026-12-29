@@ -957,7 +957,7 @@ test('a secret binding that Git owns is explained, and the function stays', asyn
   }))
   await page.goto(address)
   const dialog = await openDeletion(page)
-  await expect(dialog).toContainText('No connections use it.')
+  await expect(dialog).toContainText('It has no connections.')
   await dialog.getByRole('button', { name: 'Delete function' }).click()
   await expect(dialog).toContainText('Remove that binding in the Git repository first')
   await page.keyboard.press('Escape')
@@ -978,7 +978,7 @@ test('without its connections a function cannot be deleted, and they can be read
   await expect(dialog.getByRole('button', { name: 'Delete function' })).toBeDisabled()
   api.json('GET', `${removal}/deletion`, { confirmation: null, visible: [], hiddenCount: 0 })
   await dialog.getByRole('button', { name: 'Retry connections' }).click()
-  await expect(dialog).toContainText('No connections use it.')
+  await expect(dialog).toContainText('It has no connections.')
   await expect(dialog.getByRole('button', { name: 'Delete function' })).toBeEnabled()
 })
 
