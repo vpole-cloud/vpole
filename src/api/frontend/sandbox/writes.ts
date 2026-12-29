@@ -393,6 +393,31 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
     ['POST', '/domain-zones', 201, (r) => ({ ...zone, ...echo(r, 'label', 'domain') })],
     ['DELETE', '/domain-zones/*', 204],
 
+    // The server answers a write with neither the delivery nor the users.
+    [
+      'POST',
+      '/telemetry/destinations',
+      201,
+      (r) => ({
+        ...known.telemetry.destinations[0],
+        delivery: null,
+        usedBy: null,
+        ...echo(r, 'name', 'resourceGroupId', 'isolationScopeId', 'settings'),
+      }),
+    ],
+    [
+      'PUT',
+      '/telemetry/destinations/*',
+      200,
+      (r) => ({
+        ...updated(at(known.telemetry.destinations, r)),
+        delivery: null,
+        usedBy: null,
+        ...echo(r, 'settings'),
+      }),
+    ],
+    ['DELETE', '/telemetry/destinations/*', 204],
+
     ['POST', '/gitops/sources', 201, () => source],
     ['PUT', '/gitops/sources/*', 200, (r) => updated(at(known.sources, r))],
     ['DELETE', '/gitops/sources/*', 204],

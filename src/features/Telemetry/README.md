@@ -242,7 +242,8 @@ Routes are under `/api/v1/telemetry` and need a tenant selected with `X-Pole-Ten
 
 `usedBy` of a destination, `/users` and `/services` are for the console. They show users only in groups where the caller has
 `pole/telemetry.bindings.read`. `hiddenUsers` says that there are others, without their number, names or groups; the refused
-deletion of a used destination says the same.
+deletion of a used destination says the same. The `delivery` of a destination includes the signals of hidden users on purpose:
+which kinds of data arrive is a property of the destination.
 
 Viewers read; Members also write and delete. The permissions are `ResourceGroup`-scoped, and a destination outside
 the caller's read scope is 404 `telemetry.destination-not-found`. The name is unique in the tenant and, like the

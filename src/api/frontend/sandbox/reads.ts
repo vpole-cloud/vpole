@@ -801,6 +801,23 @@ export const tenantReads = (
   api.json('GET', `${v1}/tenants/${beta.id}/members`, betaMembers)
   api.json('GET', `${v1}/private-access/grants/manage`, [])
 
+  // Telemetry
+  const telemetry = `${v1}/telemetry/destinations`
+  api.on('GET', telemetry, (request) => ({
+    body: listing(request, listed.telemetry.destinations),
+  }))
+  byId(api, telemetry, known.telemetry.destinations)
+  byId(
+    api,
+    telemetry,
+    known.telemetry.destinations,
+    ({ id, usedBy }, request) => ({
+      visible: listing(request, known.telemetry.users[id]),
+      hiddenUsers: usedBy?.hiddenUsers ?? false,
+    }),
+    '/users',
+  )
+
   // Choices in create forms
   api.json('GET', `${v1}/compute-profiles/available`, [
     availableComputeProfile,

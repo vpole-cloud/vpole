@@ -20,6 +20,7 @@ import {
 } from '../ui-tests/support/resources'
 import { seaweedFSBucket, seaweedFSInstance } from '../ui-tests/support/seaweedfs'
 import { tenantSecret } from '../ui-tests/support/secrets'
+import { telemetryExamples } from './telemetry'
 import { buildConfiguration, buildJob, sourceRepository } from '../ui-tests/support/sourceBuilds'
 import { gitOpsExamples } from './gitOps'
 import type { SandboxState } from './state'
@@ -475,6 +476,11 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
       name: 'backup-storage',
       keyNames: ['accessKeyId', 'secretAccessKey'],
     }),
+    tenantSecret('secret-telemetry', applications, {
+      name: 'telemetry-token',
+      purpose: 'Token of the telemetry provider',
+      keyNames: ['authorization'],
+    }),
     tenantSecret('secret-stripe', applications, {
       name: 'stripe-keys',
       purpose: 'Payments of the shop',
@@ -770,6 +776,7 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
       operations,
       copies,
     },
+    telemetry: telemetryExamples({ applications, data, services, postgres, source, many }),
     members,
     invitations,
   }

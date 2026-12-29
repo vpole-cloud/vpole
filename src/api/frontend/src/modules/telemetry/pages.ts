@@ -1,0 +1,28 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import type { ListKind } from '../../ui/listState'
+import { inAnyGroup } from '../../shell/permissions'
+import { telemetryPermissions } from './permissions'
+
+export const telemetryType = 'pole/telemetry-destination'
+/** The list, as breadcrumbs and links name it. */
+export const telemetryList = 'Telemetry'
+export const destinationSections = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'configuration', label: 'Configuration' },
+  { id: 'activity', label: 'Activity' },
+] as const
+
+export const destinationKind = {
+  one: 'destination',
+  many: 'destinations',
+  purpose:
+    'A destination receives logs, metrics and traces of your services, for example at your monitoring provider.',
+  read: telemetryPermissions.read,
+  create: {
+    label: 'New destination',
+    permission: telemetryPermissions.write,
+    context: inAnyGroup,
+  },
+} satisfies ListKind
