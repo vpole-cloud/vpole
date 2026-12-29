@@ -22,6 +22,7 @@ import { isUnsettled } from '../operations/deploymentStatus'
 import { resourceDeploymentPermissions } from '../operations/permissions'
 import { useDeploymentRetry } from '../operations/useDeploymentRetry'
 import { fetchFunction, fetchFunctionReleases } from './api'
+import { FunctionConfiguration } from './FunctionConfiguration'
 import { FunctionDeletionDialog } from './FunctionDeletionDialog'
 import { FunctionDeployments } from './FunctionDeployments'
 import { FunctionOverview } from './FunctionOverview'
@@ -139,6 +140,10 @@ function OpenFunction({
       fetchResourceGroup(api.baseUrl, resourceGroupId, credential(), api.tenantId, signal),
   })
   const [deleting, setDeleting] = useState(false)
+  const [visited, setVisited] = useState(section === 'configuration')
+  const [configurationDirty, setConfigurationDirty] = useState(false)
+  if (section === 'configuration' && !visited) setVisited(true)
+  const mayWrite = tenant.can(functionPermissions.write, { resourceGroupId })
   const mayDelete = tenant.can(functionPermissions.delete, { resourceGroupId })
   // A function that Git prepared and never configured can be deleted too.
   const canDelete =
@@ -236,7 +241,9 @@ function OpenFunction({
         </>
       }
       section={section}
-      sections={functionSections}
+      sections={functionSections.map((item) =>
+        item.id === 'configuration' ? { ...item, dirty: configurationDirty } : item,
+      )}
     >
       {section === 'overview' && <FunctionOverview details={details} releases={releases} />}
       {section === 'runs' && (
@@ -244,6 +251,26 @@ function OpenFunction({
       )}
       {section === 'deployments' && (
         <FunctionDeployments releases={releases} serving={Boolean(servingRelease(details))} />
+      )}
+      {/* Stays mounted, so a draft survives a look at another section. */}
+      {visited && releases.resource && (
+        <div hidden={section !== 'configuration'}>
+          <FunctionConfiguration
+            details={details}
+            releases={releases.resource}
+            active={section === 'configuration'}
+            mayWrite={mayWrite}
+            canConfigure={
+              canEditDesiredConfiguration(mayWrite, functionApp.gitOps) && status !== 'Deleting'
+            }
+            onDirtyChange={setConfigurationDirty}
+            onRefresh={() => Promise.all([onRefresh(), releases.refresh()])}
+            onSaved={afterWrite}
+          />
+        </div>
+      )}
+      {section === 'configuration' && !releases.resource && !releases.failure && (
+        <p>Loading the settings…</p>
       )}
       {section === 'activity' && (
         <ResourceActivity

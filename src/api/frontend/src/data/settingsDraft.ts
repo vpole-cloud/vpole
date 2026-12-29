@@ -12,6 +12,10 @@ export type SavedSettings<Name extends string> = Readonly<Record<Name, string>>
  */
 export type SettingsDraft<Name extends string> = Partial<Record<Name, { from: string; to: string }>>
 
+/** An item of a list, such as a variable, can be a setting that the server does not have; it is empty then. */
+export const savedValue = <Name extends string>(saved: SavedSettings<Name>, name: Name) =>
+  (saved as Partial<SavedSettings<Name>>)[name] ?? ''
+
 const namesOf = <Name extends string>(draft: SettingsDraft<Name>) => Object.keys(draft) as Name[]
 const only = <Name extends string>(
   draft: SettingsDraft<Name>,
@@ -33,7 +37,7 @@ const same = (name: string, left: string, right: string) =>
 export const withoutSettled = <Name extends string>(
   saved: SavedSettings<Name>,
   draft: SettingsDraft<Name>,
-) => only(draft, (name, { to }) => !same(name, to, saved[name]))
+) => only(draft, (name, { to }) => !same(name, to, savedValue(saved, name)))
 
 /**
  * The draft after somebody saved a new version. A value that the reader typed and took back is no edit, so it
@@ -46,7 +50,10 @@ export const draftForNewVersion = <Name extends string>(
 ) =>
   withoutSettled(
     saved,
-    only(draft, (name, { from, to }) => !same(name, from, to) || !same(name, from, before[name])),
+    only(
+      draft,
+      (name, { from, to }) => !same(name, from, to) || !same(name, from, savedValue(before, name)),
+    ),
   )
 
 export const changeSetting = <Name extends string>(
@@ -54,7 +61,10 @@ export const changeSetting = <Name extends string>(
   draft: SettingsDraft<Name>,
   name: Name,
   to: string,
-): SettingsDraft<Name> => ({ ...draft, [name]: { from: draft[name]?.from ?? saved[name], to } })
+): SettingsDraft<Name> => ({
+  ...draft,
+  [name]: { from: draft[name]?.from ?? savedValue(saved, name), to },
+})
 
 /** What the reader and somebody else both changed, to different values. */
 export const conflictsOf = <Name extends string>(
@@ -62,7 +72,7 @@ export const conflictsOf = <Name extends string>(
   draft: SettingsDraft<Name>,
 ) =>
   namesOf(withoutSettled(saved, draft)).filter(
-    (name) => !same(name, draft[name]!.from, saved[name]),
+    (name) => !same(name, draft[name]!.from, savedValue(saved, name)),
   )
 
 export function resolveConflict<Name extends string>(
@@ -75,5 +85,5 @@ export function resolveConflict<Name extends string>(
   const edit = draft[name]
   return keep === 'server' || !edit
     ? others
-    : { ...others, [name]: { from: saved[name], to: edit.to } }
+    : { ...others, [name]: { from: savedValue(saved, name), to: edit.to } }
 }

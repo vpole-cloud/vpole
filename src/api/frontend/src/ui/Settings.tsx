@@ -83,7 +83,9 @@ export function SaveBar({
   changes,
   form,
   busy,
+  waiting,
   blocked,
+  note,
   failure,
   saveLabel,
   onDiscard,
@@ -92,15 +94,19 @@ export function SaveBar({
   /** The ID of the form that the button sends. */
   form: string
   busy: boolean
-  /** Why the changes cannot be saved yet. */
+  /** What has to end before a save, without the reader; the button is off until then. */
+  waiting?: string
+  /** Why the changes cannot be saved yet. The button shows the reader where to decide. */
   blocked?: string
+  /** What a save does, after the names of the changes. */
+  note?: string
   /** Why the last save did not work. */
   failure?: ReactNode
   saveLabel: string
   onDiscard: () => void
 }) {
   const bar = useRef<HTMLDivElement>(null)
-  const text = blocked ?? changes.join(', ')
+  const text = waiting ?? blocked ?? `${changes.join(', ')}${note ? `. ${note}` : ''}`
   useLayoutEffect(() => {
     // The bar covers the end of the window, so a field with the focus has to stop above it. The first
     // change shows the bar, and its text can grow, while the reader types in such a field.
@@ -126,7 +132,12 @@ export function SaveBar({
       <Button disabled={busy} onClick={onDiscard}>
         Discard
       </Button>
-      <button className="save-bar__save" type="submit" form={form} disabled={busy}>
+      <button
+        className="save-bar__save"
+        type="submit"
+        form={form}
+        disabled={busy || Boolean(waiting)}
+      >
         {busy ? 'Saving…' : saveLabel}
       </button>
     </div>

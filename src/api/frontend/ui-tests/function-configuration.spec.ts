@@ -1,0 +1,480 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import type { Page } from '@playwright/test'
+import type { FunctionSpec } from '../src/modules/functions/types'
+import { expect, test } from './support/fixtures'
+import type { FakePoleApi } from './support/fakePoleApi'
+import {
+  functionApp,
+  functionPages,
+  functionRelease,
+  httpHandler,
+  shopHandlers,
+  timerHandler,
+  type Release,
+} from './support/functions'
+import { expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
+import { placement, resourceGroup } from './support/resources'
+import { ada, alpha, groupMemberOf, memberOf } from './support/world'
+
+const group = resourceGroup('group-apps', { name: 'Applications' })
+const id = 'fn-shop-jobs'
+const put = '/api/v1/function-apps/shop-jobs'
+const settingsPage = `/functions/${id}/configuration`
+const configuration = {
+  environmentVariables: { LOG_LEVEL: 'info', OLD: '1' },
+  secretReferences: {
+    DB_PASSWORD: { secretId: 'secret-db', secret: 'orders-db', key: 'password' },
+  },
+}
+const live = functionRelease(id, 4, Object.values(shopHandlers), undefined, { configuration })
+const starting = { type: 'provisioning', startFailures: null } as const
+const failed = {
+  type: 'failed',
+  failure: { code: 'readiness', message: 'The container answered nothing.' },
+} as const
+
+const appOf = (releases: Release[], changes: Parameters<typeof functionApp>[3] = {}) => ({
+  ...functionApp(id, group, releases, { name: 'shop-jobs', ...changes }),
+  tags: ['shop'],
+})
+const shopJobs = (
+  api: FakePoleApi,
+  releases: Release[] = [live],
+  changes: Parameters<typeof functionApp>[3] = {},
+) => {
+  const { state } = functionPages(api, group, { app: appOf(releases, changes), releases })
+  return {
+    /** What the next reads answer. */
+    now: (...next: Release[]) => {
+      state.releases = next
+      state.app = appOf(next, changes)
+    },
+  }
+}
+const accepted = (revisionNumber: number) => ({
+  status: 202,
+  body: {
+    functionAppId: id,
+    revisionId: `${id}-release-${revisionNumber}`,
+    revisionNumber,
+    placement: placement(id, group, { status: 'Pending' }),
+  },
+})
+const refused = (status: number, code: string) => ({
+  status,
+  headers: { 'Content-Type': 'application/problem+json' },
+  body: { status, title: 'Server title', code },
+})
+
+const save = (page: Page) => page.getByRole('button', { name: 'Save and roll out' })
+const bar = (page: Page) => page.locator('.save-bar')
+const image = (page: Page) => page.getByLabel('Container image')
+const card = (page: Page, name: string) => page.locator('.function-card', { hasText: name })
+const openCard = async (page: Page, name: string) => {
+  await card(page, name).locator('summary').first().click()
+  return page.getByRole('group', { name, exact: true })
+}
+
+test.beforeEach(async ({ signIn }) => {
+  await signIn(ada)
+})
+
+for (const theme of ['light', 'dark'] as const)
+  test(`the settings fit a phone and are readable, ${theme}`, async ({ page, api }) => {
+    memberOf(api, alpha)
+    const longest = 'a-handler-with-the-longest-name-that-a-function-may-have-in-vpole'
+    shopJobs(api, [
+      functionRelease(
+        id,
+        4,
+        [
+          httpHandler('create-order'),
+          timerHandler('nightly-report', '0 3 * * *'),
+          httpHandler(longest, { route: `${longest}/{identifier}/${longest}` }),
+        ],
+        undefined,
+        { configuration },
+      ),
+    ])
+    await useTheme(page, theme)
+    await page.setViewportSize(mobile)
+    await page.goto(settingsPage)
+    await openCard(page, 'create-order')
+    const report = await openCard(page, 'nightly-report')
+    await report.getByText('Overlap, missed runs and retries').click()
+    await report.getByLabel('Attempts', { exact: true }).fill('11')
+    await openCard(page, longest)
+    await page.getByRole('button', { name: 'Remove OLD' }).click()
+    await page.getByText('Advanced: concurrency').click()
+    await expect(page.getByLabel('Wait for a start at most, s')).toBeVisible()
+    await expect(save(page)).toBeInViewport()
+    await expectFitsViewport(page)
+    await expectReadableText(bar(page))
+    await expectReadableText(page.locator('.settings'))
+  })
+
+test('one save with the keyboard alone sends everything that the newest release has, with the changes', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const { now } = shopJobs(api)
+  api.on('PUT', put, ({ body }) => {
+    const { spec } = body as { spec: FunctionSpec }
+    now(
+      functionRelease(id, 5, [shopHandlers.create], starting, {
+        image: { ...live.spec.image, ...spec.image },
+      }),
+      live,
+    )
+    return accepted(5)
+  })
+  await page.goto(settingsPage)
+  await expect(save(page)).toHaveCount(0)
+  await image(page).focus()
+  await page.keyboard.press('End')
+  await page.keyboard.type('-beta')
+  await card(page, 'nightly-report').locator('summary').first().focus()
+  await page.keyboard.press('Enter')
+  const report = page.getByRole('group', { name: 'nightly-report', exact: true })
+  await report.getByRole('button', { name: 'Every hour' }).press('Enter')
+  await expect(report).toContainText('Every hour, in UTC. Next:')
+  await page.getByRole('button', { name: 'Add handler' }).press('Enter')
+  // The name of the new handler has the focus.
+  await page.keyboard.type('clean-up')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('ArrowRight')
+  await page.getByRole('button', { name: 'Remove OLD' }).press('Enter')
+  await page.getByRole('button', { name: 'Add variable' }).press('Enter')
+  await page.keyboard.type('NOTE')
+  await page.keyboard.press('Tab')
+  await page.keyboard.type(' x')
+  await expect(bar(page)).toContainText(
+    '5 changes Image from 1.4.0 to 1.4.0-beta, handler nightly-report, new handler clean-up, variable OLD removed, new variable NOTE. Release 4 stays live until the new one is ready.',
+  )
+  await expect(card(page, 'nightly-report')).toContainText(
+    'was Timer, 0 3 * * *, every day at 03:00 UTC',
+  )
+  await save(page).press('Enter')
+
+  await expect(
+    page.getByText('The changes of shop-jobs are saved. Release 5 starts now.'),
+  ).toBeVisible()
+  await expect(bar(page)).toHaveCount(0)
+  await expect(image(page)).toHaveValue(/1\.4\.0-beta$/)
+  await expect(page.locator('.function-card')).toHaveCount(1)
+  const [request, ...more] = api.requestsTo('PUT', put)
+  expect(more).toEqual([])
+  expect(request.headers['if-match']).toBe(`"${id}.4"`)
+  const { spec, ...others } = request.body as { spec: FunctionSpec }
+  expect(others).toEqual({ tags: ['shop'] })
+  const { server, name } = live.spec.image
+  expect(spec).toMatchObject({
+    image: { server, name, tag: '1.4.0-beta' },
+    scaling: live.spec.scaling,
+    resources: live.spec.resources,
+    internetAccess: false,
+  })
+  expect(spec.configuration).toEqual({
+    environmentVariables: { LOG_LEVEL: 'info', NOTE: ' x' },
+    secretReferences: { DB_PASSWORD: { secret: 'orders-db', key: 'password' } },
+  })
+  expect(spec.handlers.map((handler) => handler.name)).toEqual([
+    'create-order',
+    'order-status',
+    'sync-stock',
+    'nightly-report',
+    'clean-up',
+  ])
+  expect(spec.handlers[3].trigger).toMatchObject({ type: 'timer', cron: '0 * * * *' })
+  expect(spec.handlers[4].trigger).toMatchObject({ type: 'timer', concurrencyPolicy: 'Forbid' })
+})
+
+test('a new compute profile is sent with its CPU and memory, and its refusal stands at the field', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  shopJobs(api)
+  api.on('PUT', put, () => ({
+    ...refused(422, 'function-apps.reference-unavailable'),
+    body: {
+      status: 422,
+      title: 'Not available',
+      code: 'function-apps.reference-unavailable',
+      field: 'placement.computeProfile',
+      name: 'medium',
+    },
+  }))
+  await page.goto(settingsPage)
+  const profile = page.getByLabel('Compute profile')
+  await expect(profile.locator('option:checked')).toHaveText('Small: 100 mCPU, 128 MiB')
+  await profile.selectOption({ label: 'Medium: 500 mCPU, 512 MiB' })
+  await expect(bar(page)).toContainText(
+    'Compute profile from Small: 100 mCPU, 128 MiB to Medium: 500 mCPU, 512 MiB',
+  )
+  await save(page).click()
+  await expect(
+    page.getByText('This choice is not available any more. Select another one.'),
+  ).toBeVisible()
+  expect(api.requestsTo('PUT', put)[0].body).toMatchObject({
+    placement: { computeProfile: 'medium' },
+    spec: { resources: { requests: { cpuMillis: 500 }, limits: { memoryMi: 512 } } },
+  })
+})
+
+test('while a release starts the draft stays, the save waits, and nothing is saved by itself', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const { now } = shopJobs(api)
+  const next = (status: Release['status']) =>
+    functionRelease(id, 5, Object.values(shopHandlers), status, {
+      configuration,
+      image: live.spec.image,
+      scaling: { ...live.spec.scaling, maxInstances: 9 },
+    })
+  api.on('PUT', put, ({ headers }) => {
+    if (headers['if-match'] === `"${id}.5"`) return accepted(6)
+    now(next(starting), live)
+    return refused(409, 'function-apps.pending-revision.exists')
+  })
+  await page.goto(settingsPage)
+  await image(page).fill('registry.example.com/shop/jobs:2')
+  await save(page).click()
+  await expect(bar(page)).toContainText(
+    'Release 5 is starting. You can save when it is live or has failed.',
+  )
+  await expect(bar(page)).toContainText('Another release started before this save')
+  await expect(save(page)).toBeDisabled()
+  // The fields show the release that starts, and the draft can still change.
+  await expect(page.getByLabel('Max instances')).toHaveValue('9')
+  await image(page).fill('registry.example.com/shop/jobs:3')
+
+  now(next({ type: 'active', readyAtUtc: '2026-11-02T09:00:00Z' }), {
+    ...live,
+    status: { type: 'retired', readyAtUtc: '2026-11-01T09:00:00Z' },
+  })
+  await expect(save(page)).toBeEnabled()
+  await expect(image(page)).toHaveValue('registry.example.com/shop/jobs:3')
+  expect(api.requestsTo('PUT', put)).toHaveLength(1)
+  await save(page).click()
+  await expect.poll(() => api.requestsTo('PUT', put).length).toBe(2)
+  expect(api.requestsTo('PUT', put)[1].body).toMatchObject({
+    spec: { image: { tag: '3' }, scaling: { maxInstances: 9 } },
+  })
+})
+
+test('after a failed release the page says whose settings it shows, and can go back to the live ones', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  shopJobs(api, [
+    functionRelease(
+      id,
+      5,
+      [httpHandler('new-order'), ...Object.values(shopHandlers).slice(1)],
+      failed,
+      { configuration: { ...configuration, environmentVariables: { LOG_LEVEL: 'debug' } } },
+    ),
+    live,
+  ])
+  api.on('PUT', put, () => accepted(6))
+  await page.goto(settingsPage)
+  await expect(
+    page.getByText('These are the settings of release 5, which did not start. Release 4 is live.'),
+  ).toBeVisible()
+  await expect(image(page)).toHaveValue(/1\.5\.0$/)
+  await page.getByRole('button', { name: 'Use the settings of release 4' }).click()
+  await expect(image(page)).toHaveValue(/1\.4\.0$/)
+  await expect(bar(page)).toContainText(
+    'Image from 1.5.0 to 1.4.0, handler new-order removed, new handler create-order, variable LOG_LEVEL, new variable OLD.',
+  )
+  await save(page).click()
+  await expect.poll(() => api.requestsTo('PUT', put).length).toBe(1)
+  const { headers, body } = api.requestsTo('PUT', put)[0]
+  expect(headers['if-match']).toBe(`"${id}.5"`)
+  const { spec } = body as { spec: FunctionSpec }
+  expect(spec.configuration.environmentVariables).toEqual({ LOG_LEVEL: 'info', OLD: '1' })
+  expect(spec.handlers.map(({ name }) => name).sort()).toEqual(
+    live.spec.handlers.map(({ name }) => name).sort(),
+  )
+})
+
+test('a change by somebody else is taken over, and only the same handler asks', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const { now } = shopJobs(api)
+  const { create, status, stock } = shopHandlers
+  const readyAtUtc = '2026-11-02T09:00:00Z'
+  const releases = (number: number, cron: string) =>
+    now(
+      functionRelease(
+        id,
+        number,
+        [create, status, stock, timerHandler('nightly-report', cron)],
+        { type: 'active', readyAtUtc },
+        { configuration, image: live.spec.image, internetAccess: true },
+      ),
+    )
+  api.on('PUT', put, ({ headers }) => {
+    if (headers['if-match'] === `"${id}.4"`) releases(5, '0 3 * * *')
+    else if (headers['if-match'] === `"${id}.5"`) releases(6, '0 5 * * *')
+    else return accepted(7)
+    return refused(412, 'function-apps.version-changed')
+  })
+  await page.goto(settingsPage)
+  const report = await openCard(page, 'nightly-report')
+  await report.getByLabel('Cron, UTC').fill('0 4 * * *')
+  await save(page).click()
+  await expect(bar(page)).toContainText('Somebody else changed the function, so nothing was saved.')
+  await expect(page.getByLabel('Internet access')).toBeChecked()
+  await expect(page.locator('.setting-conflict')).toHaveCount(0)
+
+  await save(page).click()
+  const question = card(page, 'nightly-report').getByRole('alert')
+  await expect(question).toContainText('Timer, 0 5 * * *, every day at 05:00 UTC')
+  await expect(bar(page)).toContainText('Choose a value at each of them.')
+  await save(page).click()
+  await expect(question.getByRole('button', { name: 'Use the new value' })).toBeFocused()
+  expect(api.requestsTo('PUT', put)).toHaveLength(2)
+  await question.getByRole('button', { name: 'Keep mine' }).click()
+  await save(page).click()
+  await expect.poll(() => api.requestsTo('PUT', put).length).toBe(3)
+  const { spec } = api.requestsTo('PUT', put)[2].body as { spec: FunctionSpec }
+  expect(spec.handlers[3].trigger).toMatchObject({ cron: '0 4 * * *' })
+  expect(spec.internetAccess).toBe(true)
+})
+
+test('a variable whose secret is gone must be removed before a save', async ({ page, api }) => {
+  memberOf(api, alpha)
+  shopJobs(api, [
+    functionRelease(id, 4, [shopHandlers.create], undefined, {
+      configuration: {
+        environmentVariables: {},
+        secretReferences: { TOKEN: { secretId: 'gone', secret: null, key: 'token' } },
+      },
+    }),
+  ])
+  api.on('PUT', put, () => accepted(5))
+  await page.goto(settingsPage)
+  await expect(page.getByText('This secret no longer exists. Remove the variable')).toBeVisible()
+  await page.getByLabel('Max instances').fill('6')
+  await save(page).click()
+  const remove = page.getByRole('button', { name: 'Remove TOKEN' })
+  await expect(remove).toBeFocused()
+  expect(api.requestsTo('PUT', put)).toEqual([])
+  await remove.click()
+  await save(page).click()
+  await expect.poll(() => api.requestsTo('PUT', put).length).toBe(1)
+  expect(api.requestsTo('PUT', put)[0].body).toMatchObject({
+    spec: { configuration: { secretReferences: {} } },
+  })
+})
+
+test('a problem inside a closed part opens it and gets the focus', async ({ page, api }) => {
+  memberOf(api, alpha)
+  shopJobs(api)
+  await page.goto(settingsPage)
+  const advanced = page.getByText('Advanced: concurrency')
+  await advanced.click()
+  // Every HTTP handler of the function may take eight calls.
+  await page.getByLabel('Most calls at the same time').fill('7')
+  await advanced.click()
+  await save(page).click()
+  const first = page.getByRole('group', { name: 'create-order', exact: true })
+  await expect(first.getByLabel('Calls at the same time')).toBeFocused()
+  await expect(first).toContainText(
+    'Use at most 7, the limit of the whole function under Advanced.',
+  )
+  await page.getByRole('button', { name: 'Add handler' }).click()
+  const added = page.getByRole('group', { name: 'New handler' })
+  await added.getByLabel('Route').fill('orders')
+  await expect(added).toContainText('create-order already answers POST on this route.')
+  await expect(added).toContainText('Give the handler a name.')
+  expect(api.requestsTo('PUT', put)).toEqual([])
+})
+
+test('a draft survives another section, and Reload and Back ask first', async ({ page, api }) => {
+  memberOf(api, alpha)
+  shopJobs(api)
+  await page.goto('/functions')
+  await page.getByRole('link', { name: 'shop-jobs' }).click()
+  const sections = page.getByTestId('section-links')
+  await sections.getByRole('link', { name: 'Configuration' }).click()
+  await page.getByLabel('Max instances').fill('6')
+  await expect(sections.getByRole('link', { name: 'Configuration' })).toContainText(
+    'unsaved changes',
+  )
+  await sections.getByRole('link', { name: 'Runs' }).click()
+  await expect(bar(page)).toBeHidden()
+  await page.goBack()
+  await expect(page.getByLabel('Max instances')).toHaveValue('6')
+
+  const asked: string[] = []
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.type())
+    void dialog.accept()
+  })
+  await page.reload()
+  expect(asked).toEqual(['beforeunload'])
+  await expect(page.getByLabel('Max instances')).toHaveValue('5')
+})
+
+test('discarding asks first and names what is lost', async ({ page, api }) => {
+  memberOf(api, alpha)
+  shopJobs(api)
+  await page.goto(settingsPage)
+  await page.getByLabel('Without calls').selectOption('Always ready')
+  await page.getByLabel('Instances always ready').fill('2')
+  await bar(page).getByRole('button', { name: 'Discard' }).click()
+  const question = page.getByRole('dialog', { name: 'Discard the changes?' })
+  await expect(question).toContainText('Instances always ready from 0 to 2')
+  await question.getByRole('button', { name: 'Discard changes' }).click()
+  await expect(page.getByLabel('Without calls')).toHaveValue('zero')
+  await expect(bar(page)).toHaveCount(0)
+})
+
+test('without the permission to change, and for Git, the settings are text', async ({
+  page,
+  api,
+}) => {
+  const settings = page.locator('.settings')
+  const isText = async () => {
+    for (const text of ['1.4.0', 'nightly-report', '3 attempts', 'LOG_LEVEL', 'DB_PASSWORD'])
+      await expect(settings).toContainText(text)
+    await expect(settings.locator('input, select, textarea, button')).toHaveCount(0)
+  }
+  groupMemberOf(api, alpha, { [group.id]: 'Viewer' })
+  shopJobs(api)
+  await page.goto(settingsPage)
+  await expect(page.getByText('Your access does not allow changing these settings.')).toBeVisible()
+  await isText()
+
+  memberOf(api, alpha)
+  shopJobs(api, [live], {
+    gitOps: {
+      sourceId: 'source-1',
+      sourceUrl: 'https://git.example.com/shop',
+      blocker: null,
+      pendingRemoval: false,
+      configurationApplied: true,
+    },
+  })
+  await page.reload()
+  await expect(page.getByText('Git manages this configuration')).toBeVisible()
+  await isText()
+})
+
+test('a function without a release has no settings', async ({ page, api }) => {
+  memberOf(api, alpha)
+  shopJobs(api, [])
+  await page.goto(settingsPage)
+  await expect(page.getByText('This function has no release yet')).toBeVisible()
+})

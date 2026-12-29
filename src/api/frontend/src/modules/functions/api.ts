@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { buildHeaders, fetchJson, sendWithoutResponse } from '../../api/transport'
+import { buildHeaders, fetchJson, sendJson, sendWithoutResponse } from '../../api/transport'
 import type { ResourceDeletionConnections } from '../../data/resourceDeletion'
 import type { PaginatedResponse } from '../../types'
 import type {
@@ -9,6 +9,7 @@ import type {
   FunctionDetails,
   FunctionRelease,
   FunctionRun,
+  FunctionSpec,
   UsageBucket,
 } from './types'
 
@@ -110,6 +111,27 @@ type ReadFunction = Pick<FunctionApp, 'id' | 'name' | 'revision'>
  * otherwise the server answers 412. The value is the `ETag` that a read returns.
  */
 const ifUnchanged = ({ id, revision }: ReadFunction) => ({ 'If-Match': `"${id}.${revision}"` })
+
+/** Replaces everything that the function runs and its tags; the change becomes a new release. */
+export const updateFunction = (
+  base: string,
+  app: ReadFunction,
+  change: {
+    spec: FunctionSpec
+    tags: string[]
+    /** Without it the function keeps its compute profile. */
+    placement?: { computeProfile: string }
+  },
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) =>
+  sendJson<{ revisionNumber: number }>(one(base, app.name), {
+    method: 'PUT',
+    headers: { ...buildHeaders(token, tenantId), ...ifUnchanged(app) },
+    body: JSON.stringify(change),
+    signal,
+  })
 
 /** What the user must confirm before the function is deleted. */
 export const fetchFunctionDeletion = (

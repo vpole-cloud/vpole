@@ -555,13 +555,27 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     functionOf(
       'fn-image-resize',
       [
-        functionRelease('fn-image-resize', 1, [httpHandler('resize')], {
-          type: 'failed',
-          failure: {
-            code: 'start-retries-exhausted',
-            message: 'The container exited before it answered. Exit code 1.',
+        functionRelease(
+          'fn-image-resize',
+          1,
+          [httpHandler('resize')],
+          {
+            type: 'failed',
+            failure: {
+              code: 'start-retries-exhausted',
+              message: 'The container exited before it answered. Exit code 1.',
+            },
           },
-        }),
+          {
+            configuration: {
+              environmentVariables: {},
+              // Somebody deleted this secret.
+              secretReferences: {
+                STORAGE_KEY: { secretId: 'secret-gone', secret: null, key: 'accessKey' },
+              },
+            },
+          },
+        ),
       ],
       { name: 'image-resize' },
     ),

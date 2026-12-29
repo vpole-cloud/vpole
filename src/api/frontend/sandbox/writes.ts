@@ -230,6 +230,21 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
       202,
       () => ({ invocationId: 'run-failed', nextAttemptNumber: 4 }),
     ],
+    [
+      'PUT',
+      '/function-apps/*',
+      202,
+      (r) => {
+        const { app } = at(known.functions, r)
+        const revisionNumber = app.revision + 1
+        return {
+          functionAppId: app.id,
+          revisionId: `${app.id}-release-${revisionNumber}`,
+          revisionNumber,
+          placement: pending(app.id),
+        }
+      },
+    ],
     ['DELETE', '/function-apps/*', 202, (r) => ({ functionAppId: at(known.functions, r).id })],
 
     [

@@ -444,7 +444,7 @@ test('a reader of one group sees the function, but no action and no promise of o
   await expect(main).toContainText('The last attempt failed: TargetUnavailable.')
   await expect(main.getByRole('button', { name: 'Retry deployment' })).toHaveCount(0)
   await expect(main.getByRole('button', { name: 'More actions' })).toHaveCount(0)
-  await expect(main.getByText(/Run now|New function|Configuration/)).toHaveCount(0)
+  await expect(main.getByText(/Run now|New function/)).toHaveCount(0)
 })
 
 test('an unknown function says that it does not exist', async ({ page, api }) => {

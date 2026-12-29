@@ -13,7 +13,13 @@ import { lastPlannedTime } from '../../src/data/cronSchedule'
 import type { GitOpsStatus } from '../../src/data/gitOps'
 import type { ResourceDeletionConnections } from '../../src/data/resourceDeletion'
 import type { FakePoleApi } from './fakePoleApi'
-import { auditPage, placement, type resourceGroup } from './resources'
+import {
+  auditPage,
+  availableComputeProfile,
+  largerComputeProfile,
+  placement,
+  type resourceGroup,
+} from './resources'
 import { page } from './world'
 
 const created = '2026-11-01T09:00:00Z'
@@ -340,6 +346,10 @@ export const functionPages = (
   api.on('GET', `${root}/usage`, () => ({
     body: { aggregatedThroughUtc: null, buckets: state.usage ?? [] },
   }))
+  api.json('GET', '/api/v1/compute-profiles/available', [
+    availableComputeProfile,
+    largerComputeProfile,
+  ])
   api.on('GET', '/api/v1/resource-deployments', () => ({
     body: [placement(state.app.id, group, state.deployment)],
   }))

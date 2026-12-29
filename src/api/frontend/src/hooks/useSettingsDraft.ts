@@ -7,6 +7,7 @@ import {
   conflictsOf,
   draftForNewVersion,
   resolveConflict,
+  savedValue,
   withoutSettled,
   type SavedSettings,
   type SettingsDraft,
@@ -55,7 +56,7 @@ export function useSettingsDraft<Name extends string>({
 
   return {
     /** What a field shows: the text of the reader, or the value of the server. */
-    valueOf: (setting: Name) => draft[setting]?.to ?? saved[setting],
+    valueOf: (setting: Name) => draft[setting]?.to ?? savedValue(saved, setting),
     changed,
     conflicts: conflictsOf(saved, draft),
     dirty,
