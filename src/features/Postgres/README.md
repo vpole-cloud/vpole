@@ -77,7 +77,7 @@ without a command. They are separate from `ResourceCommandBoundaryTests`, which 
 ### Changes and deletion over HTTP
 
 `PUT /postgres/{name}` takes `instances`, `replicationMode`, `placement.computeProfile` and `storage.sizeGb`; what is left
-out stays as it is. A compute profile that is malformed, unknown, disabled or closed to the tenant gets 422
+out stays as it is, and a field that it does not know gets 400. A compute profile that is malformed, unknown, disabled or closed to the tenant gets 422
 `postgres.reference-unavailable` with `field` and `name`. A smaller `storage.sizeGb` gets 422
 `postgres.storage-shrink-unsupported`, because CloudNativePG cannot shrink a volume.
 

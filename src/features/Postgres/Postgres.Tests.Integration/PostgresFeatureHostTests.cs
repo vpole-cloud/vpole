@@ -127,6 +127,27 @@ public sealed class PostgresFeatureHostTests(
         Assert.Equal(HttpStatusCode.BadRequest, invalidUpdate.StatusCode);
         using var byId = await SendAsync(HttpMethod.Put, clusterId, new { instances = 2 });
         Assert.Equal(HttpStatusCode.NotFound, byId.StatusCode);
+        // Each body is the accepted one below with a field that the server does not know.
+        foreach (var unknown in new object[]
+                 {
+                     new { expectedRevision = 1, storage = new { sizeGb = 25 } },
+                     new { storage = new { sizeGb = 25, profile = "other" } },
+                     new { storage = new { sizeGb = 25 }, placement = new { isolationScope = "other" } },
+                 })
+        {
+            using var refusedField = await SendAsync(HttpMethod.Put, name, unknown, first);
+            Assert.Equal(HttpStatusCode.BadRequest, refusedField.StatusCode);
+        }
+
+        using var withoutBody = await SendAsync(HttpMethod.Put, name, null, first);
+        Assert.Equal(HttpStatusCode.BadRequest, withoutBody.StatusCode);
+        using var nullBody = await SendAsync(
+            HttpMethod.Put,
+            name,
+            JsonSerializer.SerializeToElement<object?>(null),
+            first);
+        Assert.Equal(HttpStatusCode.BadRequest, nullBody.StatusCode);
+        await AssertVersionAsync(1);
         using var acceptedUpdate = await SendAsync(HttpMethod.Put, name, new { storage = new { sizeGb = 25 } }, first);
         Assert.True(
             acceptedUpdate.StatusCode == HttpStatusCode.Accepted,

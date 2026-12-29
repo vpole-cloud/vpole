@@ -995,6 +995,37 @@ it('requires explicit reapplication of changed fields after a concurrent scale',
   })
 })
 
+it('offers only other profiles, because the server changes nothing for the current one', async () => {
+  await open()
+  await section('Configuration')
+  const options = [...field('Compute profile').querySelectorAll('option')]
+  expect(options.map((option) => option.textContent)).toEqual(['Keep current · Small', 'Large'])
+})
+
+it('has nothing left to save when somebody else chose the same profile', async () => {
+  await open()
+  await section('Configuration')
+  await fill('Compute profile', 'large')
+  const { compute } = cluster.placement
+  cluster = {
+    ...cluster,
+    revision: 2,
+    placement: {
+      ...cluster.placement,
+      compute: { ...compute, displayName: 'Large', profile: { computeProfileId: 'large' } },
+    },
+  }
+  await reread()
+  await click('Review and reapply draft')
+  await click('Reapply changes')
+  expect(field('Compute profile').value).toBe('')
+  const save = [...container.querySelectorAll('button')].find(
+    (item) => item.textContent === 'Save changes',
+  )!
+  expect(save.disabled).toBe(true)
+  expect(text()).not.toContain('The server configuration changed since revision')
+})
+
 it('discards a conflicting draft in favor of the current server revision', async () => {
   await open()
   await section('Configuration')

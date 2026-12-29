@@ -10363,7 +10363,8 @@
                 "$ref": "#/components/schemas/CreatePostgresClusterRequestBody"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "202": {
@@ -10556,7 +10557,8 @@
                 "$ref": "#/components/schemas/UpdatePostgresClusterRequestBody"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "202": {
@@ -10648,7 +10650,8 @@
                 "$ref": "#/components/schemas/UpdatePostgresClusterPasswordRequestBody"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "202": {
@@ -14512,7 +14515,8 @@
           "computeProfile": {
             "$ref": "#/components/schemas/FSharpOptionOfstring"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "FSharpOptionOfUpdatePostgresClusterStorage": {
         "type": ["null", "object"],
@@ -14520,7 +14524,8 @@
           "sizeGb": {
             "$ref": "#/components/schemas/FSharpOptionOfint"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "FunctionAppDesiredState": {
         "enum": ["Enabled", "Suspended", "Deleting", "Prepared"]
@@ -22595,7 +22600,8 @@
           "storage": {
             "$ref": "#/components/schemas/FSharpOptionOfUpdatePostgresClusterStorage"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "UpdatePostgresClusterResponse": {
         "required": ["id", "placement"],

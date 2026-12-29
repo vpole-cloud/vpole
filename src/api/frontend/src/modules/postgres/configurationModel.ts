@@ -57,13 +57,16 @@ export function reapplyPostgresChanges(
 ): PostgresConfigurationState {
   const changes = postgresChanges(state)
   const next = postgresConfiguration(cluster)
+  // Somebody else may have chosen the same profile meanwhile. Then nothing is left to change.
+  const current = cluster.placement.compute.profile.computeProfileId
   return {
     ...next,
     draft: {
       instances: changes.instances ?? next.draft.instances,
       storage: changes.storage ?? next.draft.storage,
       replicationMode: changes.replicationMode ?? next.draft.replicationMode,
-      computeProfileId: changes.computeProfileId ?? '',
+      computeProfileId:
+        changes.computeProfileId === current ? '' : (changes.computeProfileId ?? ''),
     },
   }
 }

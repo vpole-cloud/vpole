@@ -255,11 +255,14 @@ export function PostgresConfiguration({
                 onChange={(event) => change('computeProfileId', event.target.value)}
               >
                 <option value="">Keep current · {cluster.placement.compute.displayName}</option>
-                {compute.resource?.map((profile) => (
-                  <option key={profile.id} value={profile.id}>
-                    {profile.displayName}
-                  </option>
-                ))}
+                {/* The server changes nothing for the current profile, so a save of it would never end. */}
+                {compute.resource
+                  ?.filter(({ id }) => id !== cluster.placement.compute.profile.computeProfileId)
+                  .map((profile) => (
+                    <option key={profile.id} value={profile.id}>
+                      {profile.displayName}
+                    </option>
+                  ))}
               </select>
               {computeError && <span className="field-error">{computeError}</span>}
             </Field>

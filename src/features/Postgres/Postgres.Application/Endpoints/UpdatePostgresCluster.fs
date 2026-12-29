@@ -4,6 +4,7 @@
 namespace Pole.Features.Postgres.Application.Endpoints
 
 open System.Runtime.CompilerServices
+open System.Text.Json.Serialization
 open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Http
 open Microsoft.AspNetCore.Mvc
@@ -15,15 +16,16 @@ open Pole.Features.Postgres.Domain
 open Pole.Features.ResourceDeployments.Contracts
 open Pole.Mediator
 
-[<CLIMutable>]
+[<CLIMutable; JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)>]
 type UpdatePostgresClusterPlacement = { ComputeProfile: string option }
 
-[<CLIMutable>]
+[<CLIMutable; JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)>]
 type UpdatePostgresClusterStorage = { SizeGb: int option }
 
 /// The body has the shape of a PostgresCluster declaration, without what is fixed after creation. A value that is left
-/// out stays as it is. Without CLIMutable, the API description would call every value required.
-[<CLIMutable>]
+/// out stays as it is, and an unknown field is refused, because an accepted one would look like a change. Without
+/// CLIMutable, the API description would call every value required.
+[<CLIMutable; JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)>]
 type UpdatePostgresClusterRequestBody =
     { Instances: int option
       ReplicationMode: PostgresReplicationMode option
@@ -79,16 +81,20 @@ type UpdatePostgresCluster =
             cancellationToken: System.Threading.CancellationToken
         ) =
         task {
-            let! result = mediator.Send(request.ToCommand(), cancellationToken)
+            // ASP.NET does not see that an F# record is required, and passes null for a missing body.
+            if isNull (box request.Body) then
+                return Results.Problem(statusCode = StatusCodes.Status400BadRequest, title = "The request needs a body.")
+            else
+                let! result = mediator.Send(request.ToCommand(), cancellationToken)
 
-            return
-                result.ToHttpResult(fun outcome ->
-                    match outcome with
-                    | PostgresCommandSaved saved ->
-                        Results.Accepted(
-                            value =
-                                { UpdatePostgresClusterResponse.Id = saved.ClusterId
-                                  Placement = saved.Placement }
-                        )
-                    | PostgresCommandRefused error -> (PostgresHttpMappings.mapCommandError error).ToHttpResult())
+                return
+                    result.ToHttpResult(fun outcome ->
+                        match outcome with
+                        | PostgresCommandSaved saved ->
+                            Results.Accepted(
+                                value =
+                                    { UpdatePostgresClusterResponse.Id = saved.ClusterId
+                                      Placement = saved.Placement }
+                            )
+                        | PostgresCommandRefused error -> (PostgresHttpMappings.mapCommandError error).ToHttpResult())
         }

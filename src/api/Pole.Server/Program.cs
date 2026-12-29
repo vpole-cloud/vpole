@@ -92,7 +92,8 @@ builder.Services
     .AddTelemetryRuntime(configuration)
     .AddServiceMigrations()
     .AddHangfireWithMongo(configuration)
-    .AddOpenApi(options => options.AddSchemaTransformer<FSharpOptionSchemaTransformer>());
+    .AddOpenApi(options => options.AddSchemaTransformer<FSharpOptionSchemaTransformer>()
+        .AddOperationTransformer<FSharpRequiredBodyTransformer>());
 builder.Services.AddCors(options =>
 {
     var frontendOrigin = configuration["Cors:FrontendOrigin"] ?? "http://localhost:5173";
