@@ -244,6 +244,69 @@ test('a destination is created, chosen for a group, replaced for one service and
   await expect(block(page)).toContainText('To main-otlp, the default of Applications')
 })
 
+test('a service from Git can be changed here until Git declares its telemetry too', async ({
+  page,
+  api,
+}) => {
+  workspace(api)
+  const gitOps = {
+    sourceId: 'source-shop',
+    sourceUrl: 'https://github.com/example/shop',
+    blocker: null,
+    pendingRemoval: false,
+    configurationApplied: true,
+  }
+  api.json('GET', `/api/v1/web-services/${checkout.id}`, { ...checkout, gitOps })
+  telemetryServer(api, [telemetryDestination('otlp-main', { name: 'main-otlp' })])
+  await page.goto('/web-services/svc-checkout')
+  await block(page).getByRole('link', { name: 'Choose a destination' }).click()
+  await choose(page, 'Nowhere')
+  await save(page)
+  await expect(block(page)).toContainText('Turned off')
+  await expect(block(page).getByRole('link', { name: 'Change' })).toBeVisible()
+
+  api.json(
+    'GET',
+    `${v1}/bindings`,
+    serviceTelemetry('pole/web-service', checkout.id, {
+      binding: telemetryBinding({ kind: 'OptedOut' }, { gitOps }),
+      effective: { kind: 'OptedOut' },
+    }),
+  )
+  await page.reload()
+  await expect(block(page)).toContainText('change it in Git')
+  await expect(block(page).getByRole('link', { name: 'Change' })).toHaveCount(0)
+})
+
+test('the choice of a database is saved for its ID, although its name is what people see', async ({
+  page,
+  api,
+}) => {
+  workspace(api)
+  api.json('GET', `/api/v1/postgres/${orders.id}`, orders)
+  running(api, 'pole/postgresql', orders, group.id, [orders.placement])
+  telemetryServer(api, [telemetryDestination('otlp-main', { name: 'main-otlp' })])
+  await page.goto('/postgres/pg-orders')
+  await expect(page.getByRole('heading', { name: 'orders', level: 1 })).toBeVisible()
+  await block(page).getByRole('link', { name: 'Choose a destination' }).click()
+  await page
+    .getByLabel('Destination', { exact: true })
+    .selectOption({ label: 'main-otlp, Applications' })
+  await expect(page.getByRole('checkbox', { name: 'Traces' })).toBeDisabled()
+  await save(page)
+  await expect(block(page)).toContainText('To main-otlp')
+  expect(api.requestsTo('PUT', `${v1}/bindings`)[0].body).toEqual({
+    resourceType: 'pole/postgresql',
+    resourceId: 'pg-orders',
+    expectedRevision: 0,
+    delivery: {
+      kind: 'Destination',
+      destinationId: 'otlp-main',
+      signals: { logs: true, metrics: true, traces: false },
+    },
+  })
+})
+
 test('a draft survives other sections, marks Overview and asks before the reader leaves', async ({
   page,
   api,
