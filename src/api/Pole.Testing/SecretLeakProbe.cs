@@ -8,10 +8,10 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Xunit;
 
-namespace Pole.Tests.Integration.GitOps;
+namespace Pole.Testing;
 
 /// <summary>Finds a secret value in the logs, in every stored document and in what callers got back.</summary>
-internal sealed class SecretLeakProbe : ILoggerProvider, ILogger
+public sealed class SecretLeakProbe : ILoggerProvider, ILogger
 {
     /// <summary>The value to store as a secret in the test.</summary>
     public const string Marker = "value-that-must-stay-private";

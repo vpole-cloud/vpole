@@ -139,17 +139,17 @@ public sealed class RedisFeatureHostTests(
             Assert.Contains("redis-services.revision-changed", await refused.Content.ReadAsStringAsync());
         }
 
+        // The values of the creation, so the same body without the extra field is accepted and changes nothing.
+        var update = new
+        {
+            tags = Array.Empty<string>(),
+            placement = new { computeProfile = (string?)null },
+            storage = new { sizeGb = 5, profile = RedisTestData.DefaultStorageProfileName },
+        };
         foreach (var (section, field) in new[] { (null, "name"), ("placement", "isolationScope"), ("storage", "size") })
-            await AssertUnknownFieldRefusedAsync(
-                new
-                {
-                    tags = new[] { "refused" },
-                    placement = new { computeProfile = (string?)null },
-                    storage = new { sizeGb = 5, profile = RedisTestData.DefaultStorageProfileName },
-                },
-                section,
-                field,
-                body => UpdateAsync(currentTag, body));
+            await AssertUnknownFieldRefusedAsync(update, section, field, body => UpdateAsync(currentTag, body));
+        using var known = await UpdateAsync(currentTag, update);
+        Assert.True(known.StatusCode == HttpStatusCode.Accepted, await known.Content.ReadAsStringAsync());
 
         using var unchanged = await client.GetAsync(route + creation.GetProperty("redisId").GetString());
         var unchangedMetadata = await unchanged.Content.ReadFromJsonAsync<JsonElement>();

@@ -11733,7 +11733,8 @@
           "secretAccessKeyKey": {
             "type": "string"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "BeginGitHubInstallationResponse": {
         "required": ["installUrl", "expiresAtUtc"],

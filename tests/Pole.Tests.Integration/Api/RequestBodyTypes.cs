@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Microsoft.FSharp.Core;
 
 namespace Pole.Tests.Integration.Api;
 
@@ -37,6 +38,8 @@ internal static class RequestBodyTypes
         string path,
         HashSet<Type> visited)
     {
+        // The serializer describes a wrapper around an object as an object without the fields of the wrapped one.
+        type = Wrapped(type);
         if (!visited.Add(type))
             return [];
         var info = options.GetTypeInfo(type);
@@ -48,9 +51,16 @@ internal static class RequestBodyTypes
         ];
         if (info.ElementType is { } element)
             parts.Add(($"{path}[]", element));
-        // Nullable values and F# options hide their value behind a converter.
+        // Other converters can hide what they read.
         if (info.Kind == JsonTypeInfoKind.None && type.IsGenericType)
             parts.AddRange(type.GetGenericArguments().Select(argument => (path, argument)));
         return [(path, info), .. parts.SelectMany(part => Find(options, part.Type, part.Path, visited))];
     }
+
+    /// <summary>The type inside a nullable value or an F# option.</summary>
+    private static Type Wrapped(Type type) =>
+        type.IsGenericType && type.GetGenericTypeDefinition() is var wrapper && (wrapper == typeof(Nullable<>) ||
+            wrapper == typeof(FSharpOption<>) || wrapper == typeof(FSharpValueOption<>))
+            ? Wrapped(type.GetGenericArguments()[0])
+            : type;
 }

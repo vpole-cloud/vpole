@@ -4,6 +4,7 @@
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Pole.ASP.Helpers;
+using Pole.Features.Postgres.Application.Endpoints;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
@@ -27,11 +28,15 @@ public sealed class CommandRequestBodyTests(
                 item.Type.Kind == JsonTypeInfoKind.Object)
             .ToArray();
 
-        // The search reaches a body, a record in it, and an optional record.
+        // The search reaches a body, a record in it, and an optional record of C# and of F#.
         var paths = objects.Select(item => item.Path).ToArray();
         Assert.Contains("PUT /api/v1/seaweedfs/{Name} body", paths);
         Assert.Contains("POST /api/v1/resource-connections/ body.source", paths);
         Assert.Contains("POST /api/v1/redis-services/ body.placement", paths);
+        Assert.Contains(
+            objects,
+            item => item.Path == "PUT /api/v1/postgres/{Name} body.storage" &&
+                item.Type.Type == typeof(UpdatePostgresClusterStorage));
         var open = objects
             .Where(item => (item.Type.UnmappedMemberHandling ?? defaults) != JsonUnmappedMemberHandling.Disallow)
             .Select(item => $"{item.Path}: {item.Type.Type.FullName}")

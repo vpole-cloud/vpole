@@ -287,6 +287,46 @@ public sealed class BackupWriteApiTests(
         Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
     }
 
+    /// <summary>The body names the keys of a Secret. A key itself, sent by mistake, must not look accepted or remain.</summary>
+    [Fact]
+    public async Task An_access_key_among_the_credentials_is_refused_and_written_nowhere()
+    {
+        var leaks = new SecretLeakProbe();
+        await using var host = await _setup.StartAsync(leaks: leaks);
+        using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
+        var creation = (await BackupTestSetup.StorageAsync(client)).Creation();
+        const string destinations = $"{Route}/destinations";
+        var answers = new List<string>();
+
+        await AssertRefusedAsync(HttpMethod.Post, destinations, creation);
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement[]>(destinations))!);
+        using var created = await client.PostAsJsonAsync(destinations, creation);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+
+        var change = new { creation.Endpoint, creation.Bucket, creation.Prefix, creation.Credentials };
+        await AssertRefusedAsync(HttpMethod.Put, $"{destinations}/{creation.Name}", change);
+        Assert.Equal(1, Assert.Single((await client.GetFromJsonAsync<BackupDestinationDto[]>(destinations))!).Revision);
+        using var changed = await client.PutAsJsonAsync($"{destinations}/{creation.Name}", change);
+        Assert.True(changed.IsSuccessStatusCode, await changed.Content.ReadAsStringAsync());
+
+        Assert.Contains(leaks.Lines, line => line.Contains("JSON", StringComparison.Ordinal));
+        await leaks.AssertNoneAsync(mongo.Database, answers, "String", "log", "BackupDestinations");
+
+        async Task AssertRefusedAsync(
+            HttpMethod method,
+            string route,
+            object valid)
+        {
+            var body = JsonSerializer.SerializeToNode(valid, JsonSerializerOptions.Web)!.AsObject();
+            body["credentials"]!.AsObject().Add("secretAccessKey", SecretLeakProbe.Marker);
+            using var request = new HttpRequestMessage(method, route);
+            request.Content = JsonContent.Create(body);
+            using var refused = await client.SendAsync(request);
+            Assert.Equal((method, HttpStatusCode.BadRequest), (method, refused.StatusCode));
+            answers.Add($"{refused.Headers} {await refused.Content.ReadAsStringAsync()}");
+        }
+    }
+
     [Fact]
     public async Task What_Git_manages_is_changed_only_there()
     {
