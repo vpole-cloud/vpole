@@ -1,8 +1,6 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using System.Net;
-using System.Net.Sockets;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -16,6 +14,7 @@ using Pole.Features.Functions.Runtime.Coordination;
 using Pole.Features.Functions.Runtime.Gateway;
 using Pole.Platform.Hosting;
 using Pole.Server.Extensions;
+using Pole.Testing.Kubernetes;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 using RepositoryPaths = Pole.Testing.RepositoryPaths;
@@ -26,10 +25,12 @@ namespace Pole.Tests.Integration.FunctionApps;
 [Collection(IntegrationTestCollection.Global2)]
 public sealed class FunctionOrleansDatabaseTests(
     MongoReplicaSetFixture fixture
-) : MongoIntegrationTestBase(fixture)
+) : MongoIntegrationTestBase(fixture), IDisposable
 {
     private const string FallbackDatabase = "pole-database";
     private const string FormerDatabase = "pole-orleans";
+
+    private readonly ReservedSiloPorts ports = new();
 
     private static readonly string[] OrleansCollections =
     [
@@ -37,6 +38,8 @@ public sealed class FunctionOrleansDatabaseTests(
         "Functions_OrleansMembershipV3_TableVersion",
         "Functions_function-revision-coordination",
     ];
+
+    public void Dispose() => ports.Dispose();
 
     [Fact]
     public async Task Installations_with_different_databases_on_one_server_form_separate_clusters()
@@ -129,12 +132,13 @@ public sealed class FunctionOrleansDatabaseTests(
                     DatabaseName = databaseName,
                 }.ToString(),
                 [$"{FunctionOrleansOptions.SectionName}:UseKubernetesHosting"] = "false",
-                [$"{FunctionOrleansOptions.SectionName}:SiloPort"] = GetFreePort().ToString(),
+                [$"{FunctionOrleansOptions.SectionName}:SiloPort"] = ports.Next().ToString(),
             });
         if (explicitName is not null)
             builder.Configuration[$"{FunctionOrleansOptions.SectionName}:DatabaseName"] = explicitName;
         builder.AddMongoDBClient("pole-database");
         builder.AddFunctionOrleansHosting();
+        ports.UseIn(builder.Services);
         builder.Services.AddDatabase();
         builder.Services.AddSingleton(new FunctionGatewayOptions());
         builder.Services.AddSingleton(new FunctionCoordinationOptions());
@@ -157,11 +161,4 @@ public sealed class FunctionOrleansDatabaseTests(
         (await (await Fixture.Client.GetDatabase(databaseName).ListCollectionNamesAsync()).ToListAsync())
         .Order(StringComparer.Ordinal)
         .ToArray();
-
-    private static int GetFreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
 }

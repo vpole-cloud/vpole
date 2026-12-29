@@ -7,6 +7,9 @@ using Pole.Features.GitOps.Contracts;
 
 namespace Pole.Features.Functions.Application.Common;
 
+/// <param name="Revision">
+///     The version of the app: the number of its newest accepted revision, or 0 before the first one.
+/// </param>
 public sealed record FunctionAppDto(
     string Id,
     string TenantId,
@@ -17,6 +20,7 @@ public sealed record FunctionAppDto(
     string? ActiveRevisionId,
     string? PendingRevisionId,
     int NextRevisionNumber,
+    int Revision,
     FunctionAppDesiredState DesiredState,
     FunctionAppStatus Status,
     FunctionQuotaAllocation AdmittedQuota,
@@ -89,6 +93,7 @@ public static class FunctionAppDtoExtensions
         app.ActiveRevisionId,
         app.PendingRevisionId,
         app.NextRevisionNumber,
+        app.Revision,
         app.DesiredState,
         app.Status,
         app.AdmittedQuota,

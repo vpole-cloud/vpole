@@ -29,7 +29,16 @@ public sealed record FunctionApp(
     long PlanningFence,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc
-) : IResourceGroupOwned;
+) : IResourceGroupOwned
+{
+    /// <summary>
+    ///     The number of the newest accepted revision, or 0 before the first one. It is the version of the app: every
+    ///     accepted configuration of a user or Git adds a revision, while the progress of a revision, scaling, Git plans and
+    ///     a deletion do not move it.
+    /// </summary>
+    [BsonIgnore]
+    public int Revision => NextRevisionNumber - 1;
+}
 
 public sealed record FunctionPlacementIdentity(
     string ResourceDeploymentId,

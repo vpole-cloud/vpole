@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using MongoDB.Driver;
+using Pole.Features.Functions.Application.Common;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.Secrets.Contracts;
 using Pole.Workloads;
@@ -87,7 +88,7 @@ internal sealed class DeclarativeFunctionProvider(
         CancellationToken ct) => lifecycle.RemoveAsync(request, session, ct);
 
     public string Kind => ResourceKind;
-    public int MaximumNameLength => 63;
+    public int MaximumNameLength => FunctionAppName.MaximumLength;
 
     public string DescribeFailure(IDeclarationFailure failure) => FunctionDeclarations.DescribeFailure(failure);
     public JsonElement NormalizeAndValidate(JsonElement spec) => FunctionDeclarations.NormalizeAndValidate(spec);

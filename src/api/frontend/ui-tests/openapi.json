@@ -6900,6 +6900,7 @@
       },
       "get": {
         "tags": ["FunctionApps"],
+        "description": "Gets a Function App by its ID. The ETag is its version.",
         "operationId": "GetFunctionAppById",
         "parameters": [
           {
@@ -14614,6 +14615,7 @@
           "activeRevisionId",
           "pendingRevisionId",
           "nextRevisionNumber",
+          "revision",
           "desiredState",
           "status",
           "admittedQuota",
@@ -14650,6 +14652,11 @@
             "type": ["null", "string"]
           },
           "nextRevisionNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "revision": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": ["integer", "string"],
             "format": "int32"

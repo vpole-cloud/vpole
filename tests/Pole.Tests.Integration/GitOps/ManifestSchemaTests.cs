@@ -111,6 +111,7 @@ public sealed class ManifestSchemaTests(
     [InlineData("backups", "destination.yaml", 30)]
     [InlineData("backups", "policy.yaml", 30)]
     [InlineData("full", "postgres-cluster.yaml", 30)]
+    [InlineData("full", "function-app.yaml", 30)]
     public void Name_longer_than_its_kind_allows_is_refused_with_the_limit(
         string directory,
         string example,

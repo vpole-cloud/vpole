@@ -3,7 +3,6 @@
 
 using System.Globalization;
 using System.Net;
-using System.Net.Sockets;
 using k8s;
 using k8s.Models;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,6 +19,7 @@ using Pole.Features.Functions.Runtime.Endpoints;
 using Pole.Features.Functions.Runtime.Gateway;
 using Pole.Features.Functions.Runtime.Kubernetes;
 using Pole.Features.Functions.Runtime.Scaling;
+using Pole.Testing.Kubernetes;
 using Xunit;
 
 namespace Pole.Features.Functions.Tests;
@@ -601,6 +601,7 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests(
     {
         // Without the grace period a coordinator may stop a revision right after it was loaded.
         private readonly FunctionCoordinationOptions options = new() { RecoveryGraceSeconds = 0 };
+        private readonly ReservedSiloPorts ports = new();
         private IHost? host;
 
         public FunctionCoordinationClient Client => new(Grains, options, TimeProvider.System);
@@ -612,8 +613,9 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests(
             var builder = Host.CreateApplicationBuilder();
             builder.Logging.ClearProviders();
             builder.UseOrleans(silo => silo
-                .UseLocalhostClustering(FreePort(), FreePort())
+                .UseLocalhostClustering(ports.Next(), ports.Next())
                 .AddMemoryGrainStorage(FunctionCoordinationStorage.ProviderName));
+            ports.UseIn(builder.Services);
             builder.Services.AddSingleton(new FunctionGatewayOptions());
             builder.Services.AddSingleton(options);
             host = builder.Build();
@@ -622,20 +624,16 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests(
 
         public async Task DisposeAsync()
         {
-            if (host is null)
-                return;
-            await host.StopAsync();
-            host.Dispose();
+            if (host is not null)
+            {
+                await host.StopAsync();
+                host.Dispose();
+            }
+
+            ports.Dispose();
         }
 
         public IFunctionRevisionCoordinatorGrain Grain(FunctionRevisionCoordinationKey key) =>
             Grains.GetGrain<IFunctionRevisionCoordinatorGrain>(key.ToGrainKey());
-
-        private static int FreePort()
-        {
-            using var listener = new TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
-            return ((IPEndPoint)listener.LocalEndpoint).Port;
-        }
     }
 }
