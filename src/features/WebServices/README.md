@@ -246,7 +246,8 @@ every pod belongs to its current ReplicaSet: the oldest one with the same pod te
 ## Metrics and OpenTelemetry
 
 `spec.metrics` tells where the pods serve Prometheus metrics: `port`, and `path` with the default `/metrics`. Without it
-the service declares no metrics. The console has no field for it yet, but keeps the saved value.
+the service declares no metrics. The console has both fields in the **Configuration** section of the service, and warns when
+the port is public.
 
 The setting adds a container port with the name `metrics` (`WebServiceInKubernetes.MetricsPortName`) and opens it to the
 [telemetry collector](../../../docs/deployment-targets.md#telemetry-collector) alone. The path stands on the Service as the

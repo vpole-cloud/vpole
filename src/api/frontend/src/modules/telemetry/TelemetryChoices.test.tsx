@@ -14,6 +14,7 @@ import { accessFor } from '../../test/permissionCatalog'
 import { TestAppShell } from '../../test/tenantAccess'
 import { overrideTenantAccess, withTenantAccess } from '../../test/tenantAccessFetch'
 import type { TenantRole } from '../../types'
+import { guideModule } from '../guide/GuideModule'
 import { GroupTelemetry } from './GroupTelemetry'
 import { GroupTelemetryForm } from './GroupTelemetryForm'
 import { telemetrySection } from './pages'
@@ -94,6 +95,7 @@ const place = (
   resourceTypes: [{ id: resourceType, label: id, viewId: id }],
 })
 const registry = createAppRegistry([
+  guideModule,
   telemetryModule,
   place('web-services', web, servicePage(web)),
   place('postgres', database, servicePage(database)),
@@ -424,6 +426,8 @@ it('says that data came without the header, only for signals that are sent', asy
   expect(text()).toMatch(
     /vPole drops data of this application\. About 1,240 spans and 1 log record since .* came without the header x-vpole-deployment\./,
   )
+  const more = [...container.querySelectorAll('a')].find((link) => link.textContent === 'Read more')
+  expect(more?.getAttribute('href')).toBe('/guide/telemetry#the-header-of-vpole')
   telemetry = { ...telemetry, ...own(main, { ...all, traces: false }) }
   await reread()
   expect(text()).toContain('About 1 log record since')

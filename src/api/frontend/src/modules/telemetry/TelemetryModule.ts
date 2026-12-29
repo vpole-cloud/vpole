@@ -5,6 +5,7 @@ import { lazy } from 'react'
 import type { AppModule } from '../../shell/contracts'
 import { inAnyGroup } from '../../shell/permissions'
 import { TelemetryIcon } from '../../ui/icons'
+import { telemetryArticle } from './article'
 import { destinationSections, telemetryList, telemetryType } from './pages'
 import { telemetryPermissions } from './permissions'
 const DestinationListPage = lazy(() =>
@@ -19,6 +20,7 @@ const DestinationPage = lazy(() =>
 
 export const telemetryModule: AppModule = {
   id: 'telemetry',
+  articles: [telemetryArticle],
   views: [
     {
       id: 'telemetry',

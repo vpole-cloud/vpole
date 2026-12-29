@@ -95,6 +95,7 @@ const examples: Record<string, string> = {
   'pole/seaweedfs': resources.seaweedFS[0].id,
   'pole/secret': resources.secrets[0].id,
   'pole/gitops-source': resources.sources[0].id,
+  'pole/telemetry-destination': resources.telemetry.destinations[0].id,
   'pole/backup-destination': resources.backups.destinations[0].id,
   'pole/backup-policy': resources.backups.policies[0].id,
 }
