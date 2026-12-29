@@ -1344,7 +1344,7 @@ it('does not keep an old observation alive with a series of hints', async () => 
     await hint(++version)
     await act(async () => resolve(new Response(overtaken)))
     if (Date.now() - opened < 40000) expect(readiness()).toBe('Ready')
-    await tick(500)
+    await tick(1000)
   }
   expect(reads('observation') - before).toBeGreaterThan(20)
   expect(readiness()).toBe('Stale observation')

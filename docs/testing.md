@@ -169,6 +169,12 @@ Prove console behavior at the cheapest level that can show it:
 | UI tests   | The built console in a real browser: navigation, UI states, tenant scoping, layout on a phone | `src/api/frontend/ui-tests`, `npm run test:ui` |
 | Aspire E2E | Journeys that need the real backend, Keycloak and clusters                                    | `tests/Pole.Tests.E2E`                         |
 
+Vitest does not stop a test that passes its time limit, and while its `act` call runs, the next tests render
+nothing. `src/test/setup.ts` therefore waits for that call before the file cleans up, so await every `act` call
+and do asynchronous work of a component test inside one. To move a fake clock by minutes, prefer
+`vi.advanceTimersByTime` inside `act` when nothing between the timers waits for an answer: the asynchronous
+version takes a turn of the event loop for each timer.
+
 UI tests run the `ui-test` build of the console (`vite build --mode ui-test`) in the pinned Playwright
 browser container (`mcr.microsoft.com/playwright:v<version>-noble`, started with podman or docker; set
 `POLE_UI_CONTAINER_CLI` to choose). That build signs in through `src/test/uiTestKeycloak.ts` instead

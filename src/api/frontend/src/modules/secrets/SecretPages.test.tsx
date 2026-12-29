@@ -390,8 +390,8 @@ async function returnToWindow() {
     window.dispatchEvent(new Event('focus'))
   })
 }
-/** Time passes and the timers of the page run. */
-const wait = (time: number) => act(async () => vi.advanceTimersByTimeAsync(time))
+/** Time passes and the timers of the page run, all at once: the asynchronous clock takes seconds. */
+const wait = (time: number) => act(async () => void vi.advanceTimersByTime(time))
 /** Time passes without any timer, as in a sleeping computer. */
 const sleep = (time: number) => vi.setSystemTime(Date.now() + time)
 const awayNotice = 'The values were cleared because you were away from this window for 5 minutes.'
