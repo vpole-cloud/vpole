@@ -49,7 +49,7 @@ public sealed partial class DatabaseBrowserE2ETests
                 },
                 ct);
             var id = source.GetProperty("id").GetString()!;
-            resources.Defer("delete test source cluster", token => DeleteDatabaseAsync("postgres", id, token));
+            resources.Defer("delete test source cluster", token => DeleteDatabaseAsync("postgres", id, "before-recovery", token));
             await fixture.WaitForNamespaceCreationAsync(group, ct);
             await WaitForAppliedAsync("postgres", id, ct);
             await fixture.BackupSqlAsync(group, id, password, "postgres", "CREATE DATABASE user_data;", ct);
@@ -111,7 +111,7 @@ public sealed partial class DatabaseBrowserE2ETests
             // Release the source before retiring its archive. The earlier registration covers partial setup.
             resources.Defer(
                 "release source before retiring test archive",
-                token => DeleteDatabaseAsync("postgres", id, token));
+                token => DeleteDatabaseAsync("postgres", id, "before-recovery", token));
             var runPath = $"/api/v1/backups/policies/{policyId}/runs";
             var catalogPath = $"/api/v1/backups/archives/{archiveId}/backups";
             var firstKey = new { idempotencyKey = Guid.NewGuid().ToString("N") };
@@ -158,7 +158,7 @@ public sealed partial class DatabaseBrowserE2ETests
                     ct),
                 ct);
             Assert.NotEqual(firstId, second.GetProperty("backupId").GetString());
-            await DeleteDatabaseAsync("postgres", id, ct);
+            await DeleteDatabaseAsync("postgres", id, "before-recovery", ct);
             var catalog = await BackupApiAsync(HttpMethod.Get, catalogPath, null, ct);
             Assert.Contains(catalog.EnumerateArray(), item => item.GetProperty("backupId").GetString() == firstId);
             Assert.Contains(
@@ -182,7 +182,7 @@ public sealed partial class DatabaseBrowserE2ETests
             var incomplete = impossible.GetProperty("newResourceId").GetString()!;
             resources.Defer(
                 "delete failed recovery cluster",
-                token => DeleteDatabaseAsync("postgres", incomplete, token));
+                token => DeleteDatabaseAsync("postgres", incomplete, "unreachable", token));
             using var rejectionWait = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var rejection = WaitForUnreachableRecoveryAsync(group, incomplete, impossible, rejectionWait.Token);
             try
@@ -190,13 +190,14 @@ public sealed partial class DatabaseBrowserE2ETests
                 using var restoresTiming = _timings.Measure("e2e.backup.restores");
                 foreach (var useTime in new[] { false, true })
                 {
+                    var cloneName = useTime ? "at-selected-time" : "at-first-backup";
                     var operation = await BackupApiAsync(
                         HttpMethod.Post,
                         $"/api/v1/backups/archives/{archiveId}/restores",
                         new
                         {
                             idempotencyKey = Guid.NewGuid().ToString("N"),
-                            name = useTime ? "at-selected-time" : "at-first-backup",
+                            name = cloneName,
                             backupId = useTime ? null : firstId, targetTime = useTime ? targetTime : null,
                             confirmed = true,
                             storageGiB = useTime ? 2 : (int?)null,
@@ -206,7 +207,7 @@ public sealed partial class DatabaseBrowserE2ETests
                     Assert.NotEqual(id, clone);
                     resources.Defer(
                         "delete restored PostgreSQL cluster",
-                        token => DeleteDatabaseAsync("postgres", clone, token));
+                        token => DeleteDatabaseAsync("postgres", clone, cloneName, token));
                     await WaitForBackupOperationAsync(operation, ct);
                     var restored = await BackupApiAsync(HttpMethod.Get, $"/api/v1/postgres/{clone}", null, ct);
                     Assert.Equal(useTime ? 2 : 1, restored.GetProperty("spec").GetProperty("storage").GetInt32());
@@ -229,7 +230,7 @@ public sealed partial class DatabaseBrowserE2ETests
                         "SELECT string_agg(id::text, ',' ORDER BY id) FROM markers;",
                         ct);
                     Assert.Equal(useTime ? "1,2" : "1", rows);
-                    await DeleteDatabaseAsync("postgres", clone, ct);
+                    await DeleteDatabaseAsync("postgres", clone, cloneName, ct);
                 }
             }
             catch

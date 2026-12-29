@@ -95,7 +95,7 @@ const actions: Record<
       api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
       api.json(
         'PUT',
-        `/api/v1/postgres/${postgres.id}`,
+        `/api/v1/postgres/${postgres.name}`,
         { id: postgres.id, placement: postgres.placement },
         202,
       )
@@ -107,7 +107,7 @@ const actions: Record<
       await page.getByLabel('Storage per instance (GiB)').fill('20')
     },
     button: (page) => page.getByRole('button', { name: 'Save changes' }),
-    sends: ['PUT', `/api/v1/postgres/${postgres.id}`],
+    sends: ['PUT', `/api/v1/postgres/${postgres.name}`],
   },
   'saving a Redis configuration': {
     url: workspace('redis', redis.id, 'configuration'),

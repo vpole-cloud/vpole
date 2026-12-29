@@ -15,12 +15,15 @@ open Pole.Features.Postgres.Domain
 open Pole.Features.ResourceDeployments.Contracts
 open Pole.Mediator
 
+[<CLIMutable>]
 type UpdatePostgresClusterPlacement = { ComputeProfile: string option }
 
+[<CLIMutable>]
 type UpdatePostgresClusterStorage = { SizeGb: int option }
 
 /// The body has the shape of a PostgresCluster declaration, without what is fixed after creation. A value that is left
-/// out stays as it is.
+/// out stays as it is. Without CLIMutable, the API description would call every value required.
+[<CLIMutable>]
 type UpdatePostgresClusterRequestBody =
     { Instances: int option
       ReplicationMode: PostgresReplicationMode option
