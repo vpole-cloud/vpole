@@ -1395,109 +1395,24 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         return (Outcome(result, "postgres"), Outcome(result, "redis"));
     }
 
-    public async Task<string> GetWebServiceDeploymentDiagnosticsAsync(CancellationToken cancellationToken)
-    {
-        if (_application is null)
-            return "";
+    /// <summary>Lines for <see cref="ApiErrors.AppendTo"/>. The API is shared, so an error can be older than the scenario.</summary>
+    public Task<string> DescribeServerErrorsAsync(CancellationToken cancellationToken) => _application is null
+        ? Task.FromResult("")
+        : DescribeServerErrorsAsync(_application, cancellationToken);
 
-        var resourceLogger = _application.Services.GetRequiredService<ResourceLoggerService>();
-        var diagnostics = new StringBuilder();
-        using var diagnosticTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        diagnosticTimeout.CancelAfter(TimeSpan.FromSeconds(5));
-        try
-        {
-            await foreach (var batch in resourceLogger.GetAllAsync("pole-server")
-                               .WithCancellation(diagnosticTimeout.Token))
-            foreach (var line in batch)
-            {
-                if (!line.Content.Contains("[web-service-deployment-failed]", StringComparison.Ordinal))
-                    continue;
-
-                diagnostics.AppendLine(SanitizeDiagnosticLine(line.Content));
-                if (diagnostics.Length >= 4_000)
-                    return diagnostics.ToString();
-            }
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            // Resource logs are a live stream. Diagnostics must not hide the original test failure.
-        }
-
-        return diagnostics.ToString();
-    }
-
-    public async Task<string> GetServerErrorDiagnosticsAsync(CancellationToken cancellationToken)
-    {
-        if (_application is null)
-            return "";
-
-        var resourceLogger = _application.Services.GetRequiredService<ResourceLoggerService>();
-        var diagnostics = new StringBuilder();
-        using var diagnosticTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        diagnosticTimeout.CancelAfter(TimeSpan.FromSeconds(5));
-        try
-        {
-            await foreach (var batch in resourceLogger.GetAllAsync("pole-server")
-                               .WithCancellation(diagnosticTimeout.Token))
-            foreach (var line in batch)
-            {
-                if (!line.IsErrorMessage && !line.Content.Contains("exception", StringComparison.OrdinalIgnoreCase) &&
-                    !line.Content.Contains("fail", StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                diagnostics.AppendLine(SanitizeDiagnosticLine(line.Content));
-                if (diagnostics.Length >= 4_000)
-                    return diagnostics.ToString();
-            }
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            // Resource logs are a live stream. Diagnostics must not hide the original test failure.
-        }
-
-        return diagnostics.ToString();
-    }
-
-    public async Task<string> GetDatabaseFailureKindsAsync(CancellationToken cancellationToken)
-    {
-        // Report exception types/frames and known code messages only. Never expose log arguments,
-        // Kubernetes Secret request bodies, connection strings or arbitrary exception messages.
-        var resourceLogger = _application!.Services.GetRequiredService<ResourceLoggerService>();
-        var kinds = new HashSet<string>(StringComparer.Ordinal);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(3));
-        try
-        {
-            await foreach (var batch in resourceLogger.GetAllAsync("pole-server").WithCancellation(timeout.Token))
-            foreach (var line in batch)
-            {
-                foreach (Match match in Regex.Matches(line.Content, @"\b[A-Z][A-Za-z0-9.]*Exception\b"))
-                    kinds.Add(match.Value);
-                var frame = line.Content.TrimStart();
-                if (frame.StartsWith("at Pole.Features.Postgres.", StringComparison.Ordinal) ||
-                    frame.StartsWith("at Pole.Features.RedisServices.", StringComparison.Ordinal) || frame.StartsWith(
-                        "at Pole.Features.ResourceDeployments.",
-                        StringComparison.Ordinal))
-                    kinds.Add(frame.Split(" in ")[0]);
-                foreach (var message in new[]
-                         {
-                             "No ingress policy contribution", "Ingress policy revision or TCP port is invalid",
-                             "Ingress policy ports do not match the provider path",
-                             "Ingress pod source must have an exact DNS namespace and labels", "No service for type",
-                             "Unable to resolve service for type",
-                         })
-                    if (line.Content.Contains(message, StringComparison.Ordinal))
-                        kinds.Add(message);
-                if (kinds.Count >= 30)
-                    return string.Join(Environment.NewLine, kinds.Order());
-            }
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-        }
-
-        return string.Join(Environment.NewLine, kinds.Order());
-    }
+    internal static Task<string>
+        DescribeServerErrorsAsync(DistributedApplication application, CancellationToken cancellationToken) =>
+        ApiErrors.DescribeAsync(
+            () => LifecycleEvidence.ResourceLines(
+                application.Services.GetRequiredService<ResourceLoggerService>(),
+                application.Services
+                    .GetRequiredService<DistributedApplicationModel>()
+                    .Resources
+                    .Single(resource => resource.Name == "pole-server"),
+                live: false),
+            TimeSpan.FromSeconds(5),
+            TimeSpan.FromSeconds(1),
+            cancellationToken);
 
     public async Task<string> GetGitHubStubRequestDiagnosticsAsync(CancellationToken cancellationToken)
     {
@@ -1837,14 +1752,6 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
 
         return arguments.ToArray();
     }
-
-    private static string SanitizeDiagnosticLine(string line) => Regex.Replace(
-        Regex.Replace(
-            Regex.Replace(line, "(?i)(authorization)\\s*[:=]\\s*(?:Basic|Bearer)\\s+\\S+", "$1=[redacted]"),
-            "(?i)Bearer\\s+\\S+",
-            "Bearer [redacted]"),
-        "(?i)(password|token|secret)(?:[\\\"']\\s*)?[:=]\\s*(?:[\\\"'])?[^\\s,}\\]\\\"']+",
-        "$1=[redacted]");
 
     private static string PathWithoutQuery(string? path) => path?.Split('?', 2)[0] ?? "";
 

@@ -620,8 +620,12 @@ remain `unknown`; absolute paths, method arguments and arbitrary exception text 
 Known Kubernetes failure status names are mapped to fixed integer HTTP codes; resource-scope
 failures also record the typed HTTP status directly, without reading exception messages or bodies.
 A container that does not start is `container.port-in-use`, `container.exited`, or `container.api` with
-the HTTP status of the container runtime. A MongoDB that does not start in the E2E fixture is `mongo.startup`
+the HTTP status of the container runtime and the cause `image-pull` for a known pull error. A MongoDB that does not start in the E2E fixture is `mongo.startup`
 with up to eight errors: the event, the code and one of the causes listed in the export script.
+A failed source build or release adds `api`: the failure code and up to eight errors of the API's log, each with the
+logger, the exception types and a source location. The script exports such a name only when tracked API source
+declares the type, uses the exception or contains the code as a literal; it shows any other name as `unlisted`.
+A failure that contains the snapshot of the second API process adds `replica`: its state and exit code.
 Raw TRX stdout, stack traces, messages, theory arguments and arbitrary payloads are excluded from
 the published failure artifact. Headroom snapshots record free disk/memory and
 sanitized node conditions before infrastructure stages and on failure; image-GC warnings remain a

@@ -48,6 +48,22 @@ MONGO_START = re.compile(
     rf"(?:Resource states unavailable\.|{RESOURCE_STATE}(?:; {RESOURCE_STATE}){{0,31}}) "
     rf"(?P<errors>{MONGO_ERROR}(?:; {MONGO_ERROR}){{0,7}})"
     r"(?:\r?\n---- .*)?", re.DOTALL)
+# The pull errors that PlaywrightBrowserContainer.IsTransientImagePullFailure retries.
+IMAGE_PULL = re.compile("TLS handshake timeout|i/o timeout|connection reset|unexpected EOF", re.IGNORECASE)
+# The last lines of a failure that ApiErrors.AppendTo wrote. xUnit repeats inner failures after a line of dashes.
+API_ERROR = (r"API error: level=(fail|crit), logger=([A-Za-z0-9_]{1,128}), "
+             r"exceptions=([A-Za-z0-9_+]{1,400}), at=(none|[^\s:]{1,300}:[0-9]{1,7})")
+API_FAILURE = re.compile(
+    rf"\r?\nAPI failure: code=([A-Za-z0-9_]{{1,128}})((?:\r?\n{API_ERROR}){{0,8}})(?=\s*\Z|\r?\n-{{4,}} )")
+# PoleE2EFixture.GetRealtimeReplicaLifecycleSnapshot
+REPLICA = re.compile(
+    r"pole-server-replica: instance=[A-Za-z0-9_-]{1,200}, sameLogicalResource=(?:True|False), "
+    r"state=([A-Za-z]{1,20}), health=[A-Za-z]{1,20}, startUtc=[A-Za-z0-9:.+-]{1,40}, stopUtc=[A-Za-z0-9:.+-]{1,40}, "
+    r"exit=(none|-?[0-9]{1,10}), ")
+REPLICA_STATES = {"Starting", "Running", "FailedToStart", "RuntimeUnhealthy", "Waiting", "NotStarted", "Building",
+                  "Stopping", "Exited", "Finished", "Terminated", "Unknown", "Other"}
+# Shown for a value that was present but that the source does not prove.
+UNLISTED = "unlisted"
 
 
 def digest(value):
@@ -93,6 +109,59 @@ def error_codes():
         return frozenset()
 
 
+def api_source(pattern, *paths):
+    """Whole matches of a pattern in tracked API source, without test projects."""
+    try:
+        return subprocess.check_output(
+            ["git", "grep", "-hoE", pattern, "--", *(paths or ("src/*.cs", "src/*.fs")), ":(exclude)*Test*"],
+            cwd=REPOSITORY_ROOT, stderr=subprocess.DEVNULL, timeout=30).decode().splitlines()
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        return []
+
+
+@lru_cache(maxsize=1)
+def api_types():
+    """Only names that a declaration in tracked API source introduces."""
+    modifiers = "((public|internal|private|protected|file|sealed|abstract|static|partial|readonly) )*"
+    return frozenset(line.split()[-1] for line in (
+        *api_source(rf"^ *{modifiers}(class|record|record class|struct|record struct) [A-Z][A-Za-z0-9_]*", "src/*.cs"),
+        *api_source(rf"^ *(type|and) {modifiers}[A-Z][A-Za-z0-9_]*", "src/*.fs")))
+
+
+@lru_cache(maxsize=1)
+def api_exceptions():
+    """Only exception types that tracked API source declares or uses."""
+    return frozenset(api_source(r"\b[A-Z][A-Za-z0-9]*Exception\b"))
+
+
+@lru_cache(maxsize=1)
+def api_failure_codes():
+    """Only codes written as PascalCase literals of at least two words in tracked API source."""
+    return frozenset(literal.strip('"') for literal in api_source(r'"[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*"'))
+
+
+def listed(value, names):
+    return value if value in names else UNLISTED
+
+
+def api_failure(code, errors):
+    """Every value is proven again, because the message can contain text of the API."""
+    result = {} if code == "none" else {"code": listed(code, api_failure_codes())}
+    result["errors"] = []
+    for level, logger, exceptions, location in re.findall(API_ERROR, errors):
+        error = {"level": level, "logger": listed(logger, api_types()),
+                 "exceptions": [] if exceptions == "none" else
+                 [listed(name, api_exceptions()) for name in exceptions.split("+")[:3]]}
+        if location != "none":
+            name, line = location.rsplit(":", 1)
+            if 1 <= int(line) <= source_locations().get(name, 0):
+                error.update(file=name, line=int(line))
+            else:
+                error["file"] = UNLISTED
+        result["errors"].append(error)
+    return result
+
+
 def safe_failure(message, stack):
     category = "unknown"
     # Map known prefixes to fixed labels. Never include exception text or arbitrary type names.
@@ -128,6 +197,16 @@ def safe_failure(message, stack):
     if category == "container.api" and PORT_TAKEN.search(message):
         category = "container.port-in-use"
     failure = {"category": category, "locations": locations}
+    if category == "container.api" and IMAGE_PULL.search(message):
+        failure["cause"] = "image-pull"
+    api = list(API_FAILURE.finditer(message or ""))
+    if api:
+        failure["api"] = api_failure(api[-1][1], api[-1][2])
+    replica = REPLICA.findall(message or "")
+    if replica:
+        state, code = replica[-1]
+        failure["replica"] = {**({} if state == "none" else {"state": listed(state, REPLICA_STATES)}),
+                              **({} if code == "none" else {"exit": int(code)})}
     mongo = MONGO_START.fullmatch(message or "")
     if mongo:
         failure["category"] = "mongo.startup"

@@ -197,13 +197,14 @@ public sealed class LifecycleEvidenceTests
     {
         var directory = Path.Combine(Path.GetTempPath(), "pole-lifecycle-" + Guid.NewGuid().ToString("N"));
         var observed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var server = new ContainerResource("pole-server");
         using var logger = new ResourceLoggerService();
         try
         {
             await using var collector = new LifecycleEvidence(directory);
             collector.Start(Read(live: false), Read(live: true));
             // Keep the typed null so InspectCode counts every argument in this params logging call.
-            logger.GetLogger("pole-server")
+            logger.GetLogger(server)
                 .LogInformation(
                     "RuntimeCell deletion work started: TenantId={TenantId}, RuntimeCellId={RuntimeCellId}, Generation={Generation}, CheckSequence={CheckSequence}, NotBeforeUtc={NotBeforeUtc:O}, StartedAtUtc={StartedAtUtc:O}",
                     Tenant,
@@ -233,12 +234,10 @@ public sealed class LifecycleEvidenceTests
             bool live,
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            var batches = live ? logger.WatchAsync("pole-server") : logger.GetAllAsync("pole-server");
-            await foreach (var batch in batches.WithCancellation(cancellationToken))
-            foreach (var line in batch)
+            await foreach (var line in LifecycleEvidence.ResourceLines(logger, server, live, cancellationToken))
             {
-                yield return line.Content;
-                if (LifecycleEvidence.TryParse(line.Content, RecordedAt, out _))
+                yield return line;
+                if (LifecycleEvidence.TryParse(line, RecordedAt, out _))
                     observed.TrySetResult();
             }
         }
