@@ -117,3 +117,73 @@ export interface TelemetryDestinationUsers {
   visible: PaginatedResponse<TelemetryDestinationUser>
   hiddenUsers: boolean
 }
+
+/** A destination as somebody sees it who may not see its group: then neither the ID nor the name. */
+export type TelemetryReference =
+  { visible: true; id: string; name: string } | { visible: false; id: null; name: null }
+
+/** What a service chose for itself. */
+export interface TelemetryBinding {
+  delivery:
+    | { kind: 'Destination'; destination: TelemetryReference; signals: TelemetrySignals }
+    | { kind: 'OptedOut' }
+  revision: number
+  createdAtUtc: string
+  updatedAtUtc: string
+  gitOps: GitOpsStatus | null
+}
+
+/** Data that did not arrive, because it came without the header of vPole. */
+export interface TelemetryDrop {
+  count: number
+  sinceUtc: string
+  lastAtUtc: string
+}
+
+export interface ResourceTelemetry {
+  resourceType: string
+  resourceId: string
+  /** What a service of this type can send, whatever was chosen. */
+  canSend: TelemetrySignals
+  /** Null while the service follows its group. */
+  binding: TelemetryBinding | null
+  effective:
+    | {
+        kind: 'Delivered'
+        destination: TelemetryReference
+        signals: TelemetrySignals
+        source: 'Resource' | 'ResourceGroup'
+        delivery: TelemetryDeliveryState
+      }
+    | { kind: 'OptedOut' }
+    | { kind: 'NotConfigured' }
+  droppedWithoutHeader: Record<TelemetrySignal, TelemetryDrop | null> | null
+}
+
+export interface TelemetryGroupDefault {
+  resourceGroupId: string
+  destination: TelemetryReference
+  signals: TelemetrySignals
+  /** The state of the destination for these signals, also when no service of the group sends one of them. */
+  delivery: TelemetryDeliveryState
+  revision: number
+  createdAtUtc: string
+  updatedAtUtc: string
+}
+
+export interface TelemetryGroupServicesPart {
+  count: number
+  /** The first ten by name. */
+  first: { resourceType: string; resourceId: string; name: string }[]
+}
+/** The services of a group, by what a change of its default means to them. */
+export interface TelemetryGroupServices {
+  followDefault: TelemetryGroupServicesPart
+  ownDestination: TelemetryGroupServicesPart
+  optedOut: TelemetryGroupServicesPart
+}
+
+export interface TelemetryDestinationChoice {
+  destinationId: string
+  signals: TelemetrySignals
+}
