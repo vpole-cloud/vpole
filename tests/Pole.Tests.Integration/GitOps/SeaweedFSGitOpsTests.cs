@@ -203,17 +203,6 @@ public sealed class SeaweedFSGitOpsTests(
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
         var instance = await LoadSeaweedFSAsync();
         var waiting = await ConfirmRemovalAsync([AdoptionManifest("ResourceGroup", files)], "remove-seaweedfs");
-        // The host of the tests keeps data for one second only.
-        var deleting = await SeaweedFSInstances.Find(item => item.Id == instance.Id).SingleAsync();
-        await SeaweedFSInstances.ReplaceOneAsync(
-            item => item.Id == instance.Id,
-            deleting with
-            {
-                Lifecycle = Assert.IsType<DeletingSeaweedFSLifecycle>(deleting.Lifecycle) with
-                {
-                    DeletionDeadlineUtc = DateTime.UtcNow.AddDays(7),
-                },
-            });
         await MakeCheckDueAsync(waiting);
         await Apply(files, commit: "returned");
 
