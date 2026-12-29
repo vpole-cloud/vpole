@@ -63,18 +63,18 @@ public sealed class TelemetryBindingGroupAccessTests(
     public async Task Sending_to_another_group_needs_use_there_and_write_on_the_resource()
     {
         Grant(TenantRole.Member, TenantRole.Viewer);
-        await AssertForbiddenAsync(() => BindAsync(0), TelemetryPermissions.DestinationsUse);
-        await AssertForbiddenAsync(() => SetDefaultAsync(0), TelemetryPermissions.DestinationsUse);
+        await AssertForbiddenAsync(() => BindAsync(), TelemetryPermissions.DestinationsUse);
+        await AssertForbiddenAsync(() => SetDefaultAsync(), TelemetryPermissions.DestinationsUse);
         Grant(TenantRole.Viewer, TenantRole.Member);
-        await AssertForbiddenAsync(() => BindAsync(0), TelemetryPermissions.BindingsWrite);
-        await AssertForbiddenAsync(() => SetDefaultAsync(0), TelemetryPermissions.BindingsWrite);
+        await AssertForbiddenAsync(() => BindAsync(), TelemetryPermissions.BindingsWrite);
+        await AssertForbiddenAsync(() => SetDefaultAsync(), TelemetryPermissions.BindingsWrite);
         Assert.Equal(0, await CountAsync("TelemetryBindings"));
         Assert.Equal(0, await CountAsync("TelemetryGroupDefaults"));
 
         Grant(TenantRole.Member, TenantRole.Member);
-        using var bound = await BindAsync(0);
+        using var bound = await BindAsync();
         Assert.Equal(HttpStatusCode.OK, bound.StatusCode);
-        using var defaulted = await SetDefaultAsync(0);
+        using var defaulted = await SetDefaultAsync();
         Assert.Equal(HttpStatusCode.OK, defaulted.StatusCode);
     }
 
@@ -82,8 +82,8 @@ public sealed class TelemetryBindingGroupAccessTests(
     public async Task A_reader_who_cannot_see_the_destination_group_learns_only_that_it_is_elsewhere()
     {
         Grant(TenantRole.Member, TenantRole.Member);
-        (await BindAsync(0)).Dispose();
-        (await SetDefaultAsync(0)).Dispose();
+        (await BindAsync()).Dispose();
+        (await SetDefaultAsync()).Dispose();
         await Fixture.Database
             .GetCollection<TelemetryDestinationDelivery>("TelemetryDestinationDeliveries")
             .InsertOneAsync(
@@ -105,7 +105,7 @@ public sealed class TelemetryBindingGroupAccessTests(
             Assert.DoesNotContain(destination.Name, json);
         }
 
-        using var bind = await BindAsync(1);
+        using var bind = await BindAsync();
         Assert.Equal(HttpStatusCode.NotFound, bind.StatusCode);
         Assert.Contains("telemetry.destination-not-found", await bind.Content.ReadAsStringAsync());
         var activity = await Client.GetStringAsync(
@@ -121,11 +121,10 @@ public sealed class TelemetryBindingGroupAccessTests(
             {
                 resourceType = WebServiceType,
                 resourceId = service,
-                expectedRevision = 1,
                 delivery = new { kind = "OptedOut" },
             });
         Assert.Equal(HttpStatusCode.OK, optOut.StatusCode);
-        using var removed = await Client.DeleteAsync($"{Query()}&expectedRevision=2");
+        using var removed = await Client.DeleteAsync(Query());
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
     }
 
@@ -138,15 +137,15 @@ public sealed class TelemetryBindingGroupAccessTests(
         await AssertHiddenAsync(false);
 
         Grant(TenantRole.Member, TenantRole.Member);
-        (await BindAsync(0)).Dispose();
+        (await BindAsync()).Dispose();
         Assert.Contains("\"name\":\"web-api\"", await Client.GetStringAsync(users));
         await AssertHiddenAsync(true);
 
         Grant(TenantRole.Member, TenantRole.Member);
-        (await Client.DeleteAsync($"{Query()}&expectedRevision=1")).Dispose();
+        (await Client.DeleteAsync(Query())).Dispose();
         await AssertHiddenAsync(false);
         Grant(TenantRole.Member, TenantRole.Member);
-        (await SetDefaultAsync(0)).Dispose();
+        (await SetDefaultAsync()).Dispose();
         Assert.Contains(serviceGroup, await Client.GetStringAsync(users));
         Assert.Contains(
             $"\"groupDefaults\":1,\"firstGroupIds\":[\"{serviceGroup}\"]",
@@ -177,19 +176,27 @@ public sealed class TelemetryBindingGroupAccessTests(
         using var read = await Client.GetAsync(Query());
         Assert.Equal(HttpStatusCode.NotFound, read.StatusCode);
         Assert.Contains("web-services.not-found", await read.Content.ReadAsStringAsync());
-        using var bind = await BindAsync(0);
+        using var bind = await BindAsync();
         Assert.Equal(HttpStatusCode.NotFound, bind.StatusCode);
         using var readDefault = await Client.GetAsync($"{Defaults}/{serviceGroup}");
         Assert.Equal(HttpStatusCode.NotFound, readDefault.StatusCode);
         Assert.Contains("telemetry.resource-group-not-found", await readDefault.Content.ReadAsStringAsync());
-        using var setDefault = await SetDefaultAsync(0);
+        Assert.Null(readDefault.Headers.ETag);
+
+        // Who may read the choices of the group learns the version of "no default yet".
+        access.Select(Data.TenantId, serviceGroup);
+        using var visible = await Client.GetAsync($"{Defaults}/{serviceGroup}");
+        Assert.Equal(HttpStatusCode.NotFound, visible.StatusCode);
+        Assert.Equal($"\"{serviceGroup}.0\"", visible.Headers.ETag?.Tag);
+        access.Select(Data.TenantId, destinationGroup);
+        using var setDefault = await SetDefaultAsync();
         Assert.Equal(HttpStatusCode.NotFound, setDefault.StatusCode);
     }
 
     [Fact]
     public async Task The_default_of_a_deleting_group_can_be_read_and_removed_but_not_set()
     {
-        (await SetDefaultAsync(0)).Dispose();
+        (await SetDefaultAsync()).Dispose();
         var group = await Fixture.DbContext.ResourceGroups.Find(item => item.Id == serviceGroup).SingleAsync();
         await Fixture.DbContext.ResourceGroups.ReplaceOneAsync(
             item => item.Id == serviceGroup,
@@ -199,14 +206,14 @@ public sealed class TelemetryBindingGroupAccessTests(
 
         using var read = await Client.GetAsync($"{Defaults}/{serviceGroup}");
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
-        using var set = await SetDefaultAsync(1);
+        using var set = await SetDefaultAsync();
         Assert.Equal(HttpStatusCode.Conflict, set.StatusCode);
         Assert.Contains("telemetry.group-unavailable", await set.Content.ReadAsStringAsync());
         using var used = await Client.DeleteAsync(destinationRoute);
         Assert.Equal(HttpStatusCode.Conflict, used.StatusCode);
         Assert.Contains("telemetry.destination-in-use", await used.Content.ReadAsStringAsync());
 
-        using var removed = await Client.DeleteAsync($"{Defaults}/{serviceGroup}?expectedRevision=1");
+        using var removed = await Client.DeleteAsync($"{Defaults}/{serviceGroup}");
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
         var activity = await Client.GetFromJsonAsync<JsonElement>(
             $"/api/v1/audit-records/resource?resourceType=pole%2Fresource-group&resourceId={serviceGroup}");
@@ -225,13 +232,12 @@ public sealed class TelemetryBindingGroupAccessTests(
 
     private string Query() => $"{Bindings}?resourceType={Uri.EscapeDataString(WebServiceType)}&resourceId={service}";
 
-    private Task<HttpResponseMessage> BindAsync(long expectedRevision) => Client.PutAsJsonAsync(
+    private Task<HttpResponseMessage> BindAsync() => Client.PutAsJsonAsync(
         Bindings,
         new
         {
             resourceType = WebServiceType,
             resourceId = service,
-            expectedRevision,
             delivery = new
             {
                 kind = "Destination",
@@ -240,11 +246,10 @@ public sealed class TelemetryBindingGroupAccessTests(
             },
         });
 
-    private Task<HttpResponseMessage> SetDefaultAsync(long expectedRevision) => Client.PutAsJsonAsync(
+    private Task<HttpResponseMessage> SetDefaultAsync() => Client.PutAsJsonAsync(
         $"{Defaults}/{serviceGroup}",
         new
         {
-            expectedRevision,
             delivery = new
             {
                 destinationId = destination.Id,

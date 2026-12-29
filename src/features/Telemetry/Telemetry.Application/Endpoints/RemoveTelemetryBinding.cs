@@ -25,7 +25,8 @@ public sealed record RemoveTelemetryBindingRequest(
     [FromTenantHeader] string TenantId,
     [FromQuery] string ResourceType,
     [FromQuery] string ResourceId,
-    [FromQuery] long ExpectedRevision
+    [FromHeader(Name = ResourceETag.IfMatch)]
+    string? IfMatch = null
 ) : IMediatorRequest<RemoveTelemetryBindingOutcome>, ITenantNamedResourceOperation
 {
     string ITenantNamedResourceOperation.ResourceTypeField => nameof(ResourceType);
@@ -34,7 +35,7 @@ public sealed record RemoveTelemetryBindingRequest(
 public union RemoveTelemetryBindingOutcome(
     TelemetryBindingRemoved,
     TelemetryBindingMissing,
-    TelemetryBindingRevisionConflict,
+    TelemetryBindingRevisionChanged,
     TelemetryBindingGitOwned,
     ActorDeclined);
 
@@ -46,7 +47,6 @@ public sealed class RemoveTelemetryBindingValidator : AbstractValidator<RemoveTe
             .Must(value => ResourceTypeId.TryCreate(value, out _))
             .WithMessage("Use a valid resource type.");
         RuleFor(request => request.ResourceId).MongoObjectId("Resource ID");
-        RuleFor(request => request.ExpectedRevision).GreaterThan(0);
     }
 }
 
@@ -61,12 +61,12 @@ public sealed class RemoveTelemetryBindingHandler(
                 request.TenantId,
                 request.ResourceType,
                 request.ResourceId,
-                request.ExpectedRevision),
+                ResourceETag.ParseIfMatch(request.IfMatch)),
             ct) switch
         {
             TelemetryBindingRemoved removed => removed,
             TelemetryBindingMissing error => error,
-            TelemetryBindingRevisionConflict error => error,
+            TelemetryBindingRevisionChanged error => error,
             TelemetryBindingGitOwned error => error,
             ActorDeclined declined => declined,
         };
@@ -84,11 +84,14 @@ public static class RemoveTelemetryBindingEndpoint
                 {
                     TelemetryBindingRemoved => Results.NoContent(),
                     TelemetryBindingMissing error => MapBindingMissing(error),
-                    TelemetryBindingRevisionConflict error => MapBindingRevisionConflict(error),
+                    TelemetryBindingRevisionChanged error => MapBindingRevisionChanged(error),
                     TelemetryBindingGitOwned error => MapBindingGitOwned(error),
                     ActorDeclined declined => MapActorDeclined(declined),
                 }))
             .WithName("Telemetry.RemoveBinding")
+            .WithDescription(
+                "If-Match is optional. With it, only the version that the read returned as its ETag is removed; " +
+                "otherwise the answer is 412.")
             .WithAuditActions(TelemetryBindingAudit.BindingRemoved)
             .Produces(StatusCodes.Status204NoContent);
         return endpoints;

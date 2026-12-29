@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Text.Json.Serialization;
 using FluentValidation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -23,11 +24,11 @@ using static Pole.Features.Telemetry.Application.Common.TelemetryDestinationHttp
 
 namespace Pole.Features.Telemetry.Application.Endpoints;
 
-/// <summary><see cref="ExpectedRevision" /> is 0 for a resource that has no binding yet.</summary>
+/// <summary>An unknown field is refused, because an ignored condition of a client would look accepted.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SetTelemetryBindingBody(
     string ResourceType,
     string ResourceId,
-    long ExpectedRevision,
     TelemetryDeliveryInput Delivery
 );
 
@@ -38,7 +39,9 @@ public sealed record SetTelemetryBindingBody(
 [RequiresTenantPermission(TelemetryPermissions.BindingsWrite)]
 public sealed record SetTelemetryBindingRequest(
     [FromTenantHeader] string TenantId,
-    [FromBody] SetTelemetryBindingBody Body
+    [FromBody] SetTelemetryBindingBody Body,
+    [FromHeader(Name = ResourceETag.IfMatch)]
+    string? IfMatch = null
 ) : IMediatorRequest<SetTelemetryBindingOutcome>, ITenantNamedResourceOperation, ITenantMultiResourceOperation
 {
     string ITenantNamedResourceOperation.ResourceType => Body.ResourceType;
@@ -60,7 +63,7 @@ public union SetTelemetryBindingOutcome(
     ResourceTelemetryDto,
     TelemetryResourceUnsupported,
     TelemetryResourceUnavailable,
-    TelemetryBindingRevisionConflict,
+    TelemetryBindingRevisionChanged,
     TelemetryBindingGitOwned,
     TelemetryDestinationMissing,
     ActorDeclined);
@@ -78,7 +81,6 @@ public sealed class SetTelemetryBindingValidator : AbstractValidator<SetTelemetr
                     .Must(value => ResourceTypeId.TryCreate(value, out _))
                     .WithMessage("Use a valid resource type.");
                 RuleFor(request => request.Body.ResourceId).MongoObjectId("Resource ID");
-                RuleFor(request => request.Body.ExpectedRevision).GreaterThanOrEqualTo(0);
                 RuleFor(request => request.Body.Delivery).NotNull();
                 RuleFor(request => request.Body.Delivery as DestinationDeliveryInput)
                     .SetValidator(new DestinationDeliveryInputValidator()!)
@@ -100,7 +102,7 @@ public sealed class SetTelemetryBindingHandler(
                 request.TenantId,
                 request.Body.ResourceType,
                 request.Body.ResourceId,
-                request.Body.ExpectedRevision,
+                ResourceETag.ParseIfMatch(request.IfMatch),
                 request.Body.Delivery.ToDomain()),
             ct) switch
         {
@@ -113,7 +115,7 @@ public sealed class SetTelemetryBindingHandler(
                 : new TelemetryResourceUnavailable(),
             TelemetryResourceUnsupported error => error,
             TelemetryResourceUnavailable error => error,
-            TelemetryBindingRevisionConflict error => error,
+            TelemetryBindingRevisionChanged error => error,
             TelemetryBindingGitOwned error => error,
             TelemetryDestinationMissing error => error,
             ActorDeclined declined => declined,
@@ -130,15 +132,18 @@ public static class SetTelemetryBindingEndpoint
                     IMediator mediator, [AsParameters] SetTelemetryBindingRequest request,
                     CancellationToken ct) => (await mediator.Send(request, ct)).ToHttpResult(outcome => outcome switch
                 {
-                    ResourceTelemetryDto value => Results.Ok(value),
+                    ResourceTelemetryDto value => Results.Ok(value).WithETag(value.Version()),
                     TelemetryResourceUnsupported error => MapResourceUnsupported(error),
                     TelemetryResourceUnavailable error => MapResourceUnavailable(error),
-                    TelemetryBindingRevisionConflict error => MapBindingRevisionConflict(error),
+                    TelemetryBindingRevisionChanged error => MapBindingRevisionChanged(error),
                     TelemetryBindingGitOwned error => MapBindingGitOwned(error),
                     TelemetryDestinationMissing error => MapDestinationMissing(error),
                     ActorDeclined declined => MapActorDeclined(declined),
                 }))
             .WithName("Telemetry.SetBinding")
+            .WithDescription(
+                "If-Match is optional. With it, only the version that the read returned as its ETag is changed, also when " +
+                "nothing is chosen yet; otherwise the answer is 412.")
             .WithAuditActions(TelemetryBindingAudit.BindingSet)
             .Produces<ResourceTelemetryDto>();
         return endpoints;

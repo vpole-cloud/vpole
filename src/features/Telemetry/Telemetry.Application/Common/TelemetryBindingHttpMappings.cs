@@ -23,10 +23,10 @@ public static class TelemetryBindingHttpMappings
         "telemetry.binding-not-found",
         "The resource has no telemetry binding");
 
-    public static HttpProblem MapBindingRevisionConflict(TelemetryBindingRevisionConflict _) => Problem(
-        409,
-        "telemetry.binding-revision-conflict",
-        "Telemetry binding changed");
+    public static HttpProblem MapBindingRevisionChanged(TelemetryBindingRevisionChanged _) => Problem(
+        412,
+        "telemetry.binding-revision-changed",
+        "Telemetry binding changed after you read it");
 
     public static HttpProblem MapBindingGitOwned(TelemetryBindingGitOwned _) => Problem(
         409,
@@ -43,10 +43,10 @@ public static class TelemetryBindingHttpMappings
         "telemetry.group-default-not-found",
         "The resource group has no telemetry default");
 
-    public static HttpProblem MapGroupDefaultRevisionConflict(TelemetryGroupDefaultRevisionConflict _) => Problem(
-        409,
-        "telemetry.group-default-revision-conflict",
-        "Telemetry default changed");
+    public static HttpProblem MapGroupDefaultRevisionChanged(TelemetryGroupDefaultRevisionChanged _) => Problem(
+        412,
+        "telemetry.group-default-revision-changed",
+        "Telemetry default changed after you read it");
 
     private static HttpProblem Problem(
         int status,

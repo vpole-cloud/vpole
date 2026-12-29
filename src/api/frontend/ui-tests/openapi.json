@@ -8850,12 +8850,20 @@
       },
       "put": {
         "tags": ["Pole.Server"],
+        "description": "If-Match is optional. With it, only the version that the read returned as its ETag is changed, also when nothing is chosen yet; otherwise the answer is 412.",
         "operationId": "Telemetry.SetBinding",
         "parameters": [
           {
             "name": "X-Pole-Tenant-ID",
             "in": "header",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
             "schema": {
               "type": "string"
             }
@@ -8886,6 +8894,7 @@
       },
       "delete": {
         "tags": ["Pole.Server"],
+        "description": "If-Match is optional. With it, only the version that the read returned as its ETag is removed; otherwise the answer is 412.",
         "operationId": "Telemetry.RemoveBinding",
         "parameters": [
           {
@@ -8913,13 +8922,10 @@
             }
           },
           {
-            "name": "ExpectedRevision",
-            "in": "query",
-            "required": true,
+            "name": "If-Match",
+            "in": "header",
             "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": ["integer", "string"],
-              "format": "int64"
+              "type": "string"
             }
           }
         ],
@@ -8967,6 +8973,7 @@
       },
       "put": {
         "tags": ["Pole.Server"],
+        "description": "If-Match is optional. With it, only the version that the read returned as its ETag is changed, also when the group has no default yet; otherwise the answer is 412.",
         "operationId": "Telemetry.SetGroupDefault",
         "parameters": [
           {
@@ -8981,6 +8988,13 @@
             "name": "ResourceGroupId",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
             "schema": {
               "type": "string"
             }
@@ -9011,6 +9025,7 @@
       },
       "delete": {
         "tags": ["Pole.Server"],
+        "description": "If-Match is optional. With it, only the version that the read returned as its ETag is removed; otherwise the answer is 412.",
         "operationId": "Telemetry.RemoveGroupDefault",
         "parameters": [
           {
@@ -9030,13 +9045,10 @@
             }
           },
           {
-            "name": "ExpectedRevision",
-            "in": "query",
-            "required": true,
+            "name": "If-Match",
+            "in": "header",
             "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": ["integer", "string"],
-              "format": "int64"
+              "type": "string"
             }
           }
         ],
@@ -20648,7 +20660,7 @@
         }
       },
       "SetTelemetryBindingBody": {
-        "required": ["resourceType", "resourceId", "expectedRevision", "delivery"],
+        "required": ["resourceType", "resourceId", "delivery"],
         "type": "object",
         "properties": {
           "resourceType": {
@@ -20657,29 +20669,21 @@
           "resourceId": {
             "type": "string"
           },
-          "expectedRevision": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["integer", "string"],
-            "format": "int64"
-          },
           "delivery": {
             "$ref": "#/components/schemas/TelemetryDeliveryInput"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "SetTelemetryGroupDefaultBody": {
-        "required": ["expectedRevision", "delivery"],
+        "required": ["delivery"],
         "type": "object",
         "properties": {
-          "expectedRevision": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["integer", "string"],
-            "format": "int64"
-          },
           "delivery": {
             "$ref": "#/components/schemas/DestinationDeliveryInput"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "SourceBuildConfigurationDto": {
         "required": [
@@ -21358,9 +21362,12 @@
         "additionalProperties": false
       },
       "TelemetryBindingDto": {
-        "required": ["delivery", "revision", "createdAtUtc", "updatedAtUtc", "gitOps"],
+        "required": ["id", "delivery", "revision", "createdAtUtc", "updatedAtUtc", "gitOps"],
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string"
+          },
           "delivery": {
             "$ref": "#/components/schemas/TelemetryDeliveryDto"
           },
@@ -21992,6 +21999,7 @@
       },
       "TelemetryGroupDefaultDto": {
         "required": [
+          "id",
           "resourceGroupId",
           "destination",
           "signals",
@@ -22002,6 +22010,9 @@
         ],
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string"
+          },
           "resourceGroupId": {
             "type": "string"
           },

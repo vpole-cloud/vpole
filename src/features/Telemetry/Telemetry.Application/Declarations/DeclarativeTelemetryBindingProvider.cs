@@ -4,6 +4,7 @@
 using System.Text.Json;
 using MongoDB.Driver;
 using Pole.Actors;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.ResourceGroups.Contracts;
@@ -159,13 +160,17 @@ internal sealed class DeclarativeTelemetryBindingProvider(
                     change.TenantId,
                     service.ResourceType,
                     service.ResourceId,
-                    change.ExpectedRevision,
+                    [
+                        change.ExpectedRevision == 0
+                            ? TelemetryChoiceVersions.NothingChosen(service.ResourceId)
+                            : new ResourceVersion(change.Operation.ResourceId, change.ExpectedRevision),
+                    ],
                     Delivery(change.Desired),
                     new TelemetryBindingDeclarationIdentity(change.Operation.ResourceId, change.Name)),
                 ct) switch
             {
                 TelemetryBinding => change.Changed(),
-                TelemetryBindingRevisionConflict or TelemetryBindingGitOwned => change.Failed(
+                TelemetryBindingRevisionChanged or TelemetryBindingGitOwned => change.Failed(
                     new DeclarationPreconditionsChanged()),
                 TelemetryResourceUnsupported or TelemetryResourceUnavailable => change.Failed(
                     new TelemetryDeclarationServiceUnavailable()),
@@ -181,12 +186,12 @@ internal sealed class DeclarativeTelemetryBindingProvider(
                 current.TenantId,
                 current.ResourceType,
                 current.ResourceId,
-                current.Revision),
+                [TelemetryChoiceVersions.Of(current, current.ResourceId)]),
             ct) switch
         {
             TelemetryBindingRemoved => new GitLifecycleResourceRemoved(),
             // Missing means that the service was just deleted; its cleanup removes the binding.
-            TelemetryBindingMissing or TelemetryBindingRevisionConflict or TelemetryBindingGitOwned =>
+            TelemetryBindingMissing or TelemetryBindingRevisionChanged or TelemetryBindingGitOwned =>
                 new DeclarationPreconditionsChanged(),
             ActorDeclined declined => RemovalDeclined(declined),
         };

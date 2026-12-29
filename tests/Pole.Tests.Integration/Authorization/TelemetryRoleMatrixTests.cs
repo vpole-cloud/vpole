@@ -89,7 +89,7 @@ public sealed class TelemetryRoleMatrixTests(
             new GuardedAction(
                 "remove binding",
                 "DELETE",
-                $"{BindingRoute}&expectedRevision=999",
+                BindingRoute,
                 TelemetryPermissions.BindingsWrite,
                 TenantRole.Member),
             new GuardedAction(
@@ -107,7 +107,7 @@ public sealed class TelemetryRoleMatrixTests(
             new GuardedAction(
                 "remove group default",
                 "DELETE",
-                $"{DefaultRoute}?expectedRevision=999",
+                DefaultRoute,
                 TelemetryPermissions.BindingsWrite,
                 TenantRole.Member),
         };

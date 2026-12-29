@@ -1,10 +1,12 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Actors;
 using Pole.Database;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Outbox.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Telemetry.Application.Auditing;
@@ -14,25 +16,28 @@ using Pole.Features.Telemetry.Domain;
 
 namespace Pole.Features.Telemetry.Application.Bindings;
 
-/// <summary><see cref="ExpectedRevision" /> is 0 for a group that has no default yet.</summary>
+/// <summary>
+///     <see cref="ExpectedVersions" /> also accepts <see cref="TelemetryChoiceVersions.NothingChosen" />; null sets no
+///     condition.
+/// </summary>
 public sealed record SetTelemetryGroupDefaultCommand(
     string TenantId,
     string ResourceGroupId,
-    long ExpectedRevision,
+    ImmutableHashSet<ResourceVersion>? ExpectedVersions,
     DestinationDelivery Delivery
 );
 
 public sealed record RemoveTelemetryGroupDefaultCommand(
     string TenantId,
     string ResourceGroupId,
-    long ExpectedRevision
+    ImmutableHashSet<ResourceVersion>? ExpectedVersions
 );
 
 public sealed record TelemetryGroupDefaultRemoved;
 
 public sealed record TelemetryGroupDefaultMissing;
 
-public sealed record TelemetryGroupDefaultRevisionConflict;
+public sealed record TelemetryGroupDefaultRevisionChanged;
 
 /// <summary>The group is being deleted or no longer exists.</summary>
 public sealed record TelemetryGroupUnavailable;
@@ -40,14 +45,14 @@ public sealed record TelemetryGroupUnavailable;
 public union SetTelemetryGroupDefaultWriteOutcome(
     TelemetryGroupDefault,
     TelemetryGroupUnavailable,
-    TelemetryGroupDefaultRevisionConflict,
+    TelemetryGroupDefaultRevisionChanged,
     TelemetryDestinationMissing,
     ActorDeclined);
 
 public union RemoveTelemetryGroupDefaultWriteOutcome(
     TelemetryGroupDefaultRemoved,
     TelemetryGroupDefaultMissing,
-    TelemetryGroupDefaultRevisionConflict,
+    TelemetryGroupDefaultRevisionChanged,
     ActorDeclined);
 
 /// <summary>Changes of a group's default. The default, its event and its audit record commit together.</summary>
@@ -82,8 +87,9 @@ public sealed class TelemetryGroupDefaultWrites(
                     return transaction.Abort(new TelemetryGroupUnavailable());
 
                 var current = await LoadAsync(command.TenantId, command.ResourceGroupId, session, token);
-                if ((current?.Revision ?? 0) != command.ExpectedRevision)
-                    return transaction.Abort(new TelemetryGroupDefaultRevisionConflict());
+                if (command.ExpectedVersions?.Contains(TelemetryChoiceVersions.Of(current, command.ResourceGroupId)) ==
+                    false)
+                    return transaction.Abort(new TelemetryGroupDefaultRevisionChanged());
                 if (await references.FenceAsync(command.TenantId, command.Delivery.DestinationId, session, token) is not
                     { } destination)
                     return transaction.Abort(new TelemetryDestinationMissing());
@@ -105,7 +111,7 @@ public sealed class TelemetryGroupDefaultWrites(
                                  TelemetryGroupDefaultFilters.AtRevision(current),
                                  changed,
                                  cancellationToken: token)).MatchedCount != 1)
-                        return transaction.Abort(new TelemetryGroupDefaultRevisionConflict());
+                        return transaction.Abort(new TelemetryGroupDefaultRevisionChanged());
                     await outbox(session, [EffectiveTelemetryNotifications.Changed(changed)], token);
                 }
 
@@ -133,11 +139,12 @@ public sealed class TelemetryGroupDefaultWrites(
 
                 if (await LoadAsync(command.TenantId, command.ResourceGroupId, session, token) is not { } current)
                     return transaction.Abort(new TelemetryGroupDefaultMissing());
-                if (current.Revision != command.ExpectedRevision || (await groupDefaults.DeleteOneAsync(
+                if (command.ExpectedVersions?.Contains(TelemetryChoiceVersions.Of(current, command.ResourceGroupId)) ==
+                    false || (await groupDefaults.DeleteOneAsync(
                         session,
                         TelemetryGroupDefaultFilters.AtRevision(current),
                         cancellationToken: token)).DeletedCount != 1)
-                    return transaction.Abort(new TelemetryGroupDefaultRevisionConflict());
+                    return transaction.Abort(new TelemetryGroupDefaultRevisionChanged());
 
                 await outbox(session, [EffectiveTelemetryNotifications.Changed(current)], token);
                 return await actor.CompleteAsync(

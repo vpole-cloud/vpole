@@ -72,7 +72,7 @@ public static class GetTelemetryBindingEndpoint
                     IMediator mediator, [AsParameters] GetTelemetryBindingRequest request,
                     CancellationToken ct) => (await mediator.Send(request, ct)).ToHttpResult(outcome => outcome switch
                 {
-                    ResourceTelemetryDto value => Results.Ok(value),
+                    ResourceTelemetryDto value => Results.Ok(value).WithETag(value.Version()),
                     TelemetryResourceUnsupported error => MapResourceUnsupported(error),
                     TelemetryResourceUnavailable error => MapResourceUnavailable(error),
                 }))

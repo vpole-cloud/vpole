@@ -23,7 +23,8 @@ namespace Pole.Features.Telemetry.Application.Endpoints;
 public sealed record RemoveTelemetryGroupDefaultRequest(
     [FromTenantHeader] string TenantId,
     [FromRoute] string ResourceGroupId,
-    [FromQuery] long ExpectedRevision
+    [FromHeader(Name = ResourceETag.IfMatch)]
+    string? IfMatch = null
 ) : IMediatorRequest<RemoveTelemetryGroupDefaultOutcome>, ITenantResourceOperation<TelemetryGroupDefault>
 {
     string ITenantResourceOperation<TelemetryGroupDefault>.ResourceId => ResourceGroupId;
@@ -32,7 +33,7 @@ public sealed record RemoveTelemetryGroupDefaultRequest(
 public union RemoveTelemetryGroupDefaultOutcome(
     TelemetryGroupDefaultRemoved,
     TelemetryGroupDefaultMissing,
-    TelemetryGroupDefaultRevisionConflict,
+    TelemetryGroupDefaultRevisionChanged,
     ActorDeclined);
 
 public sealed class RemoveTelemetryGroupDefaultValidator : AbstractValidator<RemoveTelemetryGroupDefaultRequest>
@@ -40,7 +41,6 @@ public sealed class RemoveTelemetryGroupDefaultValidator : AbstractValidator<Rem
     public RemoveTelemetryGroupDefaultValidator()
     {
         RuleFor(request => request.ResourceGroupId).MongoObjectId("Resource group ID");
-        RuleFor(request => request.ExpectedRevision).GreaterThan(0);
     }
 }
 
@@ -51,12 +51,15 @@ public sealed class RemoveTelemetryGroupDefaultHandler(
     public async Task<RemoveTelemetryGroupDefaultOutcome> HandleAsync(
         RemoveTelemetryGroupDefaultRequest request,
         CancellationToken ct = default) => await writes.RemoveAsync(
-            new RemoveTelemetryGroupDefaultCommand(request.TenantId, request.ResourceGroupId, request.ExpectedRevision),
+            new RemoveTelemetryGroupDefaultCommand(
+                request.TenantId,
+                request.ResourceGroupId,
+                ResourceETag.ParseIfMatch(request.IfMatch)),
             ct) switch
         {
             TelemetryGroupDefaultRemoved removed => removed,
             TelemetryGroupDefaultMissing error => error,
-            TelemetryGroupDefaultRevisionConflict error => error,
+            TelemetryGroupDefaultRevisionChanged error => error,
             ActorDeclined declined => declined,
         };
 }
@@ -73,10 +76,13 @@ public static class RemoveTelemetryGroupDefaultEndpoint
                 {
                     TelemetryGroupDefaultRemoved => Results.NoContent(),
                     TelemetryGroupDefaultMissing error => MapGroupDefaultMissing(error),
-                    TelemetryGroupDefaultRevisionConflict error => MapGroupDefaultRevisionConflict(error),
+                    TelemetryGroupDefaultRevisionChanged error => MapGroupDefaultRevisionChanged(error),
                     ActorDeclined declined => MapActorDeclined(declined),
                 }))
             .WithName("Telemetry.RemoveGroupDefault")
+            .WithDescription(
+                "If-Match is optional. With it, only the version that the read returned as its ETag is removed; " +
+                "otherwise the answer is 412.")
             .WithAuditActions(TelemetryBindingAudit.DefaultRemovedAction)
             .Produces(StatusCodes.Status204NoContent);
         return endpoints;

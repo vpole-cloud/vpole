@@ -55,7 +55,7 @@ public sealed class TelemetryDeliveryStateTests(
         var service = await RegisterServiceAsync(host, placement.GroupId);
         Assert.Equal("NotUsed", State(await DestinationStateAsync(client, used)));
 
-        await BindAsync(client, service, used, new { logs = true, metrics = true, traces = false }, 0);
+        await BindAsync(client, service, used, new { logs = true, metrics = true, traces = false });
         var before = await DestinationStateAsync(client, used);
         Assert.Equal(("NoData", null), (State(before), before.GetProperty("checkedAtUtc").GetString()));
         Assert.Equal(JsonValueKind.Null, before.GetProperty("traces").ValueKind);
@@ -86,7 +86,7 @@ public sealed class TelemetryDeliveryStateTests(
 
         // The service sends only what works. The destination still fails for others.
         var other = await RegisterServiceAsync(host, placement.GroupId);
-        await BindAsync(client, other, used, new { logs = false, metrics = true, traces = false }, 0);
+        await BindAsync(client, other, used, new { logs = false, metrics = true, traces = false });
         Assert.Equal(
             "Delivering",
             State((await BindingAsync(client, other)).GetProperty("effective").GetProperty("delivery")));
@@ -110,7 +110,6 @@ public sealed class TelemetryDeliveryStateTests(
             $"/api/v1/telemetry/group-defaults/{placement.GroupId}",
             new
             {
-                expectedRevision = 0,
                 delivery = new
                     { destinationId = destination, signals = new { logs = true, metrics = true, traces = true } },
             });
@@ -132,7 +131,7 @@ public sealed class TelemetryDeliveryStateTests(
         var placement = await PlacementAsync(client);
         var destination = await DestinationAsync(client, placement, "traces");
         var service = await RegisterServiceAsync(host, placement.GroupId);
-        await BindAsync(client, service, destination, new { logs = true, metrics = false, traces = false }, 0);
+        await BindAsync(client, service, destination, new { logs = true, metrics = false, traces = false });
         var position = new DateTime(2026, 12, 28, 10, 0, 0, DateTimeKind.Utc);
         await CheckAsync(
             host,
@@ -166,7 +165,7 @@ public sealed class TelemetryDeliveryStateTests(
         var destination = await DestinationAsync(client, placement, "traces");
         var unused = await DestinationAsync(client, placement, "unused");
         var service = await RegisterServiceAsync(host, placement.GroupId);
-        await BindAsync(client, service, destination, new { logs = true, metrics = true, traces = false }, 0);
+        await BindAsync(client, service, destination, new { logs = true, metrics = true, traces = false });
         await CheckAsync(host, Observation((destination, new(1, Delivered, Nothing, null))));
         var accepted = (await DestinationStateAsync(client, destination)).GetProperty("logs")
             .GetProperty("lastAcceptedAtUtc")
@@ -346,8 +345,7 @@ public sealed class TelemetryDeliveryStateTests(
         HttpClient client,
         string service,
         string destinationId,
-        object signals,
-        long revision)
+        object signals)
     {
         using var response = await client.PutAsJsonAsync(
             "/api/v1/telemetry/bindings",
@@ -355,7 +353,6 @@ public sealed class TelemetryDeliveryStateTests(
             {
                 resourceType = TestTelemetryService.Bindable,
                 resourceId = service,
-                expectedRevision = revision,
                 delivery = new { kind = "Destination", destinationId, signals },
             });
         response.EnsureSuccessStatusCode();

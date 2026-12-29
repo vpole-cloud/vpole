@@ -1,10 +1,12 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Actors;
 using Pole.Database;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.Outbox.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
@@ -24,14 +26,14 @@ public sealed record TelemetryBindingDeclarationIdentity(
 );
 
 /// <summary>
-///     <see cref="ExpectedRevision" /> is 0 for a resource that has no binding yet. <see cref="Declared" /> names a new
-///     binding of a GitOps source.
+///     <see cref="ExpectedVersions" /> also accepts <see cref="TelemetryChoiceVersions.NothingChosen" />; null sets no
+///     condition. <see cref="Declared" /> names a new binding of a GitOps source.
 /// </summary>
 public sealed record SetTelemetryBindingCommand(
     string TenantId,
     string ResourceType,
     string ResourceId,
-    long ExpectedRevision,
+    ImmutableHashSet<ResourceVersion>? ExpectedVersions,
     TelemetryDelivery Delivery,
     TelemetryBindingDeclarationIdentity? Declared = null
 );
@@ -40,14 +42,14 @@ public sealed record RemoveTelemetryBindingCommand(
     string TenantId,
     string ResourceType,
     string ResourceId,
-    long ExpectedRevision
+    ImmutableHashSet<ResourceVersion>? ExpectedVersions
 );
 
 public sealed record TelemetryBindingRemoved;
 
 public sealed record TelemetryBindingMissing;
 
-public sealed record TelemetryBindingRevisionConflict;
+public sealed record TelemetryBindingRevisionChanged;
 
 /// <summary>A GitOps source manages the binding, so it changes only through Git.</summary>
 public sealed record TelemetryBindingGitOwned;
@@ -62,7 +64,7 @@ public union SetTelemetryBindingWriteOutcome(
     TelemetryBinding,
     TelemetryResourceUnsupported,
     TelemetryResourceUnavailable,
-    TelemetryBindingRevisionConflict,
+    TelemetryBindingRevisionChanged,
     TelemetryBindingGitOwned,
     TelemetryDestinationMissing,
     ActorDeclined);
@@ -70,7 +72,7 @@ public union SetTelemetryBindingWriteOutcome(
 public union RemoveTelemetryBindingWriteOutcome(
     TelemetryBindingRemoved,
     TelemetryBindingMissing,
-    TelemetryBindingRevisionConflict,
+    TelemetryBindingRevisionChanged,
     TelemetryBindingGitOwned,
     ActorDeclined);
 
@@ -117,8 +119,9 @@ public sealed class TelemetryBindingWrites(
                     token);
                 if (current is not null && !await AllowsChangeAsync(current, session, token))
                     return transaction.Abort(new TelemetryBindingGitOwned());
-                if ((current?.Revision ?? 0) != command.ExpectedRevision)
-                    return transaction.Abort(new TelemetryBindingRevisionConflict());
+                if (command.ExpectedVersions?.Contains(TelemetryChoiceVersions.Of(current, command.ResourceId)) ==
+                    false)
+                    return transaction.Abort(new TelemetryBindingRevisionChanged());
 
                 TelemetryDestination? destination = null;
                 if (command.Delivery is DestinationDelivery delivery)
@@ -150,7 +153,7 @@ public sealed class TelemetryBindingWrites(
                                  TelemetryBindingFilters.AtRevision(current),
                                  changed,
                                  cancellationToken: token)).MatchedCount != 1)
-                        return transaction.Abort(new TelemetryBindingRevisionConflict());
+                        return transaction.Abort(new TelemetryBindingRevisionChanged());
                     await outbox(session, [EffectiveTelemetryNotifications.Changed(changed)], token);
                 }
 
@@ -184,11 +187,12 @@ public sealed class TelemetryBindingWrites(
                 return transaction.Abort(new TelemetryBindingMissing());
             if (!await AllowsChangeAsync(current, session, token))
                 return transaction.Abort(new TelemetryBindingGitOwned());
-            if (current.Revision != command.ExpectedRevision || (await bindings.DeleteOneAsync(
+            if (command.ExpectedVersions?.Contains(TelemetryChoiceVersions.Of(current, command.ResourceId)) == false ||
+                (await bindings.DeleteOneAsync(
                     session,
                     TelemetryBindingFilters.AtRevision(current),
                     cancellationToken: token)).DeletedCount != 1)
-                return transaction.Abort(new TelemetryBindingRevisionConflict());
+                return transaction.Abort(new TelemetryBindingRevisionChanged());
 
             await outbox(session, [EffectiveTelemetryNotifications.Changed(current)], token);
             return await actor.CompleteAsync(TelemetryBindingAudit.Removed(resource), session, token) is ActorDeclined

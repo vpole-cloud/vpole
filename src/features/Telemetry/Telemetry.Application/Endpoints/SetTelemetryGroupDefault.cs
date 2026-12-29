@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Text.Json.Serialization;
 using FluentValidation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -22,9 +23,9 @@ using static Pole.Features.Telemetry.Application.Common.TelemetryDestinationHttp
 
 namespace Pole.Features.Telemetry.Application.Endpoints;
 
-/// <summary><see cref="ExpectedRevision" /> is 0 for a group that has no default yet.</summary>
+/// <summary>An unknown field is refused, because an ignored condition of a client would look accepted.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SetTelemetryGroupDefaultBody(
-    long ExpectedRevision,
     DestinationDeliveryInput Delivery
 );
 
@@ -33,7 +34,9 @@ public sealed record SetTelemetryGroupDefaultBody(
 public sealed record SetTelemetryGroupDefaultRequest(
     [FromTenantHeader] string TenantId,
     [FromRoute] string ResourceGroupId,
-    [FromBody] SetTelemetryGroupDefaultBody Body
+    [FromBody] SetTelemetryGroupDefaultBody Body,
+    [FromHeader(Name = ResourceETag.IfMatch)]
+    string? IfMatch = null
 ) : IMediatorRequest<SetTelemetryGroupDefaultOutcome>, ITenantResourceOperation<TelemetryGroupDefault>,
     ITenantMultiResourceOperation
 {
@@ -45,7 +48,7 @@ public sealed record SetTelemetryGroupDefaultRequest(
 public union SetTelemetryGroupDefaultOutcome(
     TelemetryGroupDefaultDto,
     TelemetryGroupUnavailable,
-    TelemetryGroupDefaultRevisionConflict,
+    TelemetryGroupDefaultRevisionChanged,
     TelemetryDestinationMissing,
     ActorDeclined);
 
@@ -59,7 +62,6 @@ public sealed class SetTelemetryGroupDefaultValidator : AbstractValidator<SetTel
             request => request.Body is not null,
             () =>
             {
-                RuleFor(request => request.Body.ExpectedRevision).GreaterThanOrEqualTo(0);
                 RuleFor(request => request.Body.Delivery)
                     .NotNull()
                     .SetValidator(new DestinationDeliveryInputValidator());
@@ -78,13 +80,13 @@ public sealed class SetTelemetryGroupDefaultHandler(
             new SetTelemetryGroupDefaultCommand(
                 request.TenantId,
                 request.ResourceGroupId,
-                request.Body.ExpectedRevision,
+                ResourceETag.ParseIfMatch(request.IfMatch),
                 request.Body.Delivery.ToDomain()),
             ct) switch
         {
             TelemetryGroupDefault groupDefault => await views.FromAsync(groupDefault, ct),
             TelemetryGroupUnavailable error => error,
-            TelemetryGroupDefaultRevisionConflict error => error,
+            TelemetryGroupDefaultRevisionChanged error => error,
             TelemetryDestinationMissing error => error,
             ActorDeclined declined => declined,
         };
@@ -100,13 +102,16 @@ public static class SetTelemetryGroupDefaultEndpoint
                     IMediator mediator, [AsParameters] SetTelemetryGroupDefaultRequest request,
                     CancellationToken ct) => (await mediator.Send(request, ct)).ToHttpResult(outcome => outcome switch
                 {
-                    TelemetryGroupDefaultDto value => Results.Ok(value),
+                    TelemetryGroupDefaultDto value => Results.Ok(value).WithETag(value.Version()),
                     TelemetryGroupUnavailable error => MapGroupUnavailable(error),
-                    TelemetryGroupDefaultRevisionConflict error => MapGroupDefaultRevisionConflict(error),
+                    TelemetryGroupDefaultRevisionChanged error => MapGroupDefaultRevisionChanged(error),
                     TelemetryDestinationMissing error => MapDestinationMissing(error),
                     ActorDeclined declined => MapActorDeclined(declined),
                 }))
             .WithName("Telemetry.SetGroupDefault")
+            .WithDescription(
+                "If-Match is optional. With it, only the version that the read returned as its ETag is changed, also when " +
+                "the group has no default yet; otherwise the answer is 412.")
             .WithAuditActions(TelemetryBindingAudit.DefaultSetAction)
             .Produces<TelemetryGroupDefaultDto>();
         return endpoints;

@@ -215,6 +215,9 @@ passes `ResourceETag.ParseIfMatch` to the command as `ExpectedVersions`:
 - Null means that there is no condition. An empty set accepts no version: a header that cannot be read, a weak tag or a
   foreign tag must refuse the change, never drop the condition.
 - The handler compares the version when it loads the resource and again inside the transaction. Both answers are 412.
+- When something can be set that does not exist yet, "nothing there" has a version too: the ID of its owner with revision 0.
+  Its read returns this tag, also with a 404 that the reader may see, so only one of two first writes wins.
+  [Telemetry choices](../src/features/Telemetry/README.md#api) are the example.
 - The tag covers the desired state only. Placement status can change under the same tag, so do not use it for caching.
 
 [`ConfigureRedis`](../src/features/RedisServices/RedisServices.Application/Commands/ConfigureRedis.cs) is the reference.
