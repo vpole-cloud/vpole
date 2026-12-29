@@ -107,16 +107,20 @@ internal sealed class DeleteWebServiceCommandHandler(
         if (command.ExpectedVersions?.Contains(new ResourceVersion(service.Id, service.ConfigurationRevision)) == false)
             return new WebServiceCommandError(new WebServiceVersionChanged(service.Id));
         if (service.Lifecycle is DeletingWebServiceLifecycle)
+        {
+            var deleting = new PlacedWebService(
+                service,
+                await loadSummary(
+                    new LoadResourceDeploymentRequest(
+                        service.TenantId,
+                        WebServiceResourceDeployment.ResourceType,
+                        service.Id),
+                    cancellationToken: cancellationToken));
             return await transaction.RunUnchangedAsync(
-                new PlacedWebService(
-                    service,
-                    await loadSummary(
-                        new LoadResourceDeploymentRequest(
-                            service.TenantId,
-                            WebServiceResourceDeployment.ResourceType,
-                            service.Id),
-                        cancellationToken: cancellationToken)),
+                service.TenantId,
+                (_, _) => Task.FromResult<WebServiceStepOutcome>(deleting),
                 cancellationToken);
+        }
 
         if (await loadPlacement(
                 new ResourceDeploymentPlanningRequest(

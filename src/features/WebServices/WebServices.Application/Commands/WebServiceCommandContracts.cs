@@ -70,6 +70,16 @@ public sealed record WebServiceConnectionNameRequired(
     string EnvironmentVariable
 );
 
+/// <summary>
+///     The command left out its connections, which keeps those of the service, and they do not fit its new environment.
+/// </summary>
+/// <param name="EnvironmentVariable">
+///     The new variable whose name a kept connection already uses. Null when there are too many references together.
+/// </param>
+public sealed record WebServiceKeptConnectionConflict(
+    string? EnvironmentVariable
+);
+
 /// <summary>The deletion removes other connections than the caller confirmed.</summary>
 public sealed record WebServiceConnectionsNotConfirmed(
     string WebServiceId
@@ -86,6 +96,7 @@ public union WebServiceCommandError(
     WebServiceChangedMeanwhile,
     WebServiceImageMismatched,
     WebServiceConnectionNameRequired,
+    WebServiceKeptConnectionConflict,
     WebServiceConnectionsNotConfirmed,
     WebServiceConnectionConflict,
     WebServiceDependencyUnavailable,

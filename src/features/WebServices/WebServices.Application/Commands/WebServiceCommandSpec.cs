@@ -77,7 +77,7 @@ public sealed record WebServiceCommandSpec(
 /// <summary>The rules that hold for every caller. A manifest has some stricter ones, which its own reader checks.</summary>
 public sealed partial class WebServiceCommandSpecValidator : AbstractValidator<WebServiceCommandSpec>
 {
-    private const int MaximumReferences = 64;
+    public const int MaximumReferences = 64;
     private const int MaximumNameLength = 128;
 
     public WebServiceCommandSpecValidator()

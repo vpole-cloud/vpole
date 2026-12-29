@@ -163,7 +163,7 @@ internal sealed class WebServiceDeclarationLifecycle(
         // Only a creation or a change has these answers.
         WebServiceNameAlreadyExists or WebServiceReferenceUnavailable or WebServiceIsDeleting
             or WebServiceUpdateUnavailable or WebServiceImageMismatched or WebServiceConnectionNameRequired
-            or WebServiceConnectionConflict or WebServiceDependencyUnavailable
+            or WebServiceKeptConnectionConflict or WebServiceConnectionConflict or WebServiceDependencyUnavailable
             or DeploymentTargetNewWorkloadAdmissionError or DeploymentTargetPublicIngressAdmissionError
             or ComputeProfileResolutionError or GeneratedDomainZoneError or GeneratedHostnameBindingError
             or ResourceRegistrationMutationError or CreateResourceDeploymentError

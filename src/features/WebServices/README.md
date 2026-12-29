@@ -150,7 +150,9 @@ that create, change and delete a service still have their own handlers.
 - A connection without a name keeps the stored reference, so that a user who cannot see the connection can still save the
   form. It is kept only for the same variable, value and configuration key. Any other use needs the name, and the refusal
   does not say whether a connection exists.
-- Equal values store nothing and start no release. New tags alone make a release and leave the pods running.
+- A command without any connections keeps all stored ones. It is refused when a new variable or Secret uses the name of a
+  kept connection. A manifest that no longer wants its connections says `connectionEnvironment: {}`.
+- Equal values store nothing and start no release, and a service from a repository refuses them to a user like any change. New tags alone make a release and leave the pods running.
 - A service with its own image needs one in every command, and keeps its registry access only for the same repository. A
   service with a build keeps the delivered image, and a command that names one is refused. A service that still waits for its
   first build can be changed; its release comes with the first image.

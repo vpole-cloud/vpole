@@ -115,6 +115,7 @@ internal static class WebServiceDeclarations
             WebServiceDeclarationError.PlacementChanged => "PlacementChanged",
             WebServiceDeclarationError.SecretUnavailable => "SecretUnavailable",
             WebServiceDeclarationError.PublicIngressUnavailable => "PublicIngressUnavailable",
+            WebServiceDeclarationError.KeptConnectionConflict => "KeptConnectionConflict",
             WebServiceDeclarationError.UnexpectedOperation => "UnexpectedOperation",
             _ => throw new ArgumentOutOfRangeException(nameof(failure)),
         },

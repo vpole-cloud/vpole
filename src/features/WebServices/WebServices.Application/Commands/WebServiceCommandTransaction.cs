@@ -61,9 +61,14 @@ internal sealed class WebServiceCommandTransaction(
 
     /// <summary>Checks and records the actor of a command that has nothing to change.</summary>
     public Task<WebServiceCommandOutcome> RunUnchangedAsync(
-        PlacedWebService placed,
+        string tenantId,
+        Func<IClientSessionHandle, CancellationToken, Task<WebServiceStepOutcome>> keep,
         CancellationToken cancellationToken) => transaction.RunAsync<WebServiceCommandOutcome>(
-        (_, _) => Task.FromResult(Saved(placed, new ActorMutation(placed.Service.TenantId, []))),
+        async (session, token) => await keep(session, token) switch
+        {
+            PlacedWebService placed => Saved(placed, new ActorMutation(tenantId, [])),
+            WebServiceCommandError error => Refused(error),
+        },
         declined => new WebServiceCommandError(declined),
         cancellationToken);
 

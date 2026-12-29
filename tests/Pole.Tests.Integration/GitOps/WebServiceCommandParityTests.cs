@@ -107,6 +107,85 @@ public sealed class WebServiceCommandParityTests(
             (await StateAsync(Requested))["ResourceDeployments"]);
     }
 
+    [Fact]
+    public async Task A_change_of_only_the_tags_ends_in_the_same_state_and_leaves_the_pods_running()
+    {
+        await PrepareAsync();
+        await ApplyFilesAsync(Declaration(), "created");
+        await CreateAsync();
+        var (declared, requested) = (await PlacementAsync(Declared), await PlacementAsync(Requested));
+        var tagged = Declaration()
+            .Select(file => file with { Content = file.Content.Replace("tags: [web]", "tags: [web, shop]") })
+            .ToArray();
+
+        await ApplyFilesAsync(tagged, "tagged");
+        Saved(await SendAsync(Change() with { Tags = ["web", "shop"] }));
+
+        await AssertSameStateAsync();
+        Assert.Equal(["shop", "web"], (await ServiceAsync(Declared)).Tags.Order());
+        Assert.Equal(declared.DesiredGeneration, (await PlacementAsync(Declared)).DesiredGeneration);
+        Assert.Equal(requested.DesiredGeneration, (await PlacementAsync(Requested)).DesiredGeneration);
+    }
+
+    /// <summary>
+    ///     A manifest without the field keeps the connections, so the plan is accepted and only the command sees that their
+    ///     names are taken now.
+    /// </summary>
+    [Fact]
+    public async Task A_manifest_cannot_reuse_the_name_of_a_connection_that_it_keeps()
+    {
+        await PrepareAsync();
+        await ApplyFilesAsync(Declaration(), "created");
+        var connection = new ManifestFile(
+            "connection.yaml",
+            $$"""
+              apiVersion: gitops.vpole.cloud/v1alpha1
+              kind: ResourceConnection
+              metadata: { name: cache }
+              spec:
+                source: { kind: WebService, name: {{Declared}} }
+                destination: { kind: RedisService, name: {{Cache}} }
+                endpoint: redis
+              """);
+        await ApplyFilesAsync(
+            [.. WithField("connectionEnvironment: { CACHE: { connection: cache, valueKind: Host } }"), connection],
+            "connected");
+        Assert.Contains("CACHE", (await ServiceAsync(Declared)).Spec.Config.ConnectionEnvironmentReferences.Keys);
+        var before = await CountsAsync();
+
+        await AssertBlockedAsync(await Apply([.. Reused(), connection], commit: "reused"), "KeptConnectionConflict");
+        Assert.Equal(before, await CountsAsync());
+
+        await ApplyFilesAsync(
+            [
+                .. Reused()
+                    .Select(file => file with
+                    {
+                        Content = file.Content.Replace("tags: [web]", "connectionEnvironment: {}\n  tags: [web]"),
+                    }),
+                connection,
+            ],
+            "removed");
+        var config = (await ServiceAsync(Declared)).Spec.Config;
+        Assert.Empty(config.ConnectionEnvironmentReferences);
+        Assert.Equal("own", config.EnvironmentVariables["CACHE"]);
+
+        static ManifestFile[] WithField(string field) =>
+        [
+            .. Declaration()
+                .Select(file => file with { Content = file.Content.Replace("tags: [web]", $"{field}\n  tags: [web]") }),
+        ];
+
+        static ManifestFile[] Reused() =>
+        [
+            .. Declaration()
+                .Select(file => file with
+                {
+                    Content = file.Content.Replace("APP_MODE: production", "APP_MODE: production, CACHE: own"),
+                }),
+        ];
+    }
+
     /// <summary>
     ///     New settings of the cluster are for services that become public later. Before, Git stopped with a conflict at
     ///     every change of a service that was public already.

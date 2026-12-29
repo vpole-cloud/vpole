@@ -188,6 +188,7 @@ internal sealed class WebServiceDeclarationExecution(
             operation,
             WebServiceDeclarationError.PlacementChanged),
         QuotaExecutionError => Rejected(operation, WebServiceDeclarationError.QuotaUnavailable),
+        WebServiceKeptConnectionConflict => Rejected(operation, WebServiceDeclarationError.KeptConnectionConflict),
         // A change between an own and a built image replaces the service, and every connection of a manifest has a name.
         WebServiceImageMismatched or WebServiceConnectionNameRequired => Rejected(
             operation,

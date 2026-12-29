@@ -12,6 +12,7 @@ using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Configuration;
+using Pole.Features.WebServices.Application.Declarations;
 using Pole.Features.WebServices.Application.Releases;
 using Pole.Features.WebServices.Domain;
 using Pole.Features.WebServices.Events;
@@ -73,6 +74,7 @@ internal sealed class WebServiceProvisioning(
     RequestResourceDeploymentSetApply applyPlacements,
     AdvanceResourceDeploymentRevision advancePlacement,
     WebServicePublicAccess publicAccess,
+    IGitOwnership git,
     PersistCreatedWebService persistCreated,
     PersistUpdatedWebServiceOutcome persistUpdated,
     PersistCurrentWebServiceRelease persistRelease,
@@ -202,6 +204,22 @@ internal sealed class WebServiceProvisioning(
                 ? null
                 : WebServiceAudit.Entry(next, WebServiceAudit.Updated, changes));
     }
+
+    /// <summary>
+    ///     Nothing changes. The owner is checked still, so that a service of a repository gives a user one answer for every
+    ///     change.
+    /// </summary>
+    public async Task<WebServiceStepOutcome> KeepAsync(
+        WebService current,
+        PlacementSummaryDto? placement,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken) => await git.AllowsApplyAsync(
+        new GitOwnedResourceRequest(current.TenantId, WebServiceDeclarations.Kind, current.Id),
+        session,
+        cancellationToken)
+        ? new PlacedWebService(current, placement)
+        : new WebServiceCommandError(
+            new WebServiceUpdateConflict(current.Id, WebServiceUpdateConflictReason.GitOwnedConfiguration));
 
     private async Task<PlaceWebServiceOutcome> PlaceAsync(
         WebServiceConfigurationChange change,

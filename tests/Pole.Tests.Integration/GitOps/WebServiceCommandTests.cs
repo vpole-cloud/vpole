@@ -354,8 +354,47 @@ public sealed class WebServiceCommandTests(
         // A request without the field keeps all of them, and an empty one removes them.
         Saved(await SendAsync(Change("four")));
         Assert.Equal(stored, (await ServiceAsync()).Spec.Config.ConnectionEnvironmentReferences["CACHE"]);
+        // The kept name cannot be a variable or a Secret at the same time, or no pod could start.
+        foreach (var colliding in new Func<WebServiceConfiguration, WebServiceConfiguration>[]
+                 {
+                     config => config with { EnvironmentVariables = config.EnvironmentVariables.Add("CACHE", "own") },
+                     config => config with
+                     {
+                         SecretEnvironmentReferences = config.SecretEnvironmentReferences.Add(
+                             "CACHE",
+                             new WebServiceSecretKey(Token, "token")),
+                     },
+                 })
+        {
+            Assert.Equal(
+                new WebServiceKeptConnectionConflict("CACHE"),
+                Refused(await SendAsync(Configured(colliding))));
+            Saved(
+                await SendAsync(Configured(config => colliding(config) with { ConnectionEnvironmentReferences = [] })));
+            Saved(await SendAsync(With(Change("four"), ("CACHE", named))));
+        }
+
+        // Together with the kept connection there would be one reference too many.
+        Assert.Equal(
+            new WebServiceKeptConnectionConflict(null),
+            Refused(
+                await SendAsync(
+                    Configured(config => config with
+                    {
+                        SecretEnvironmentReferences = Enumerable.Range(0, 64)
+                            .ToImmutableDictionary(
+                                index => $"TOKEN_{index}",
+                                _ => new WebServiceSecretKey(Token, "token")),
+                    }))));
+
         Saved(await SendAsync(With(Change("four"))));
         Assert.Empty((await ServiceAsync()).Spec.Config.ConnectionEnvironmentReferences);
+
+        ConfigureWebService Configured(Func<WebServiceConfiguration, WebServiceConfiguration> configure)
+        {
+            var change = Change("four");
+            return change with { Spec = change.Spec with { Config = configure(change.Spec.Config) } };
+        }
     }
 
     [Fact]
@@ -487,7 +526,7 @@ public sealed class WebServiceCommandTests(
 
         foreach (var command in new IMediatorRequest<WebServiceCommandOutcome>[]
                  {
-                     Change("two", name: Declared), Deletion(name: Declared),
+                     Change("two", name: Declared), Change(name: Declared), Deletion(name: Declared),
                  })
             Assert.Equal(
                 WebServiceUpdateConflictReason.GitOwnedConfiguration,

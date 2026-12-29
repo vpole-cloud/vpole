@@ -178,16 +178,18 @@ internal sealed class ConfigureWebServiceHandler(
         }
 
         if (Next(service) is not { } next)
+        {
+            var summary = await loadSummary(
+                new LoadResourceDeploymentRequest(
+                    service.TenantId,
+                    WebServiceResourceDeployment.ResourceType,
+                    service.Id),
+                cancellationToken: cancellationToken);
             return await transaction.RunUnchangedAsync(
-                new PlacedWebService(
-                    service,
-                    await loadSummary(
-                        new LoadResourceDeploymentRequest(
-                            service.TenantId,
-                            WebServiceResourceDeployment.ResourceType,
-                            service.Id),
-                        cancellationToken: cancellationToken)),
+                service.TenantId,
+                (session, token) => provisioning.KeepAsync(service, summary, session, token),
                 cancellationToken);
+        }
 
         return await transaction.RunAsync(
             new WebServiceUsageChange(
@@ -240,6 +242,7 @@ internal sealed class ConfigureWebServiceHandler(
     {
         if (authorizedNames.IdOf(command, actor) is { } webServiceId)
             return new ResolvedIds(
+                ByUser: true,
                 webServiceId,
                 null,
                 command.SecretNames.ToImmutableDictionary(
@@ -255,6 +258,7 @@ internal sealed class ConfigureWebServiceHandler(
         var accepted = command.Accepted ?? throw new InvalidOperationException(
             "An automation actor configures only a service that it accepted.");
         return new ResolvedIds(
+            ByUser: false,
             accepted.WebServiceId,
             accepted.ComputeProfileId,
             accepted.SecretIds,
@@ -276,6 +280,8 @@ internal sealed class ConfigureWebServiceHandler(
                         : WebServiceImageMismatch.ImageComesFromBuild));
 
         var used = service.Spec.Config.ConnectionEnvironmentReferences;
+        if (spec.Config.ConnectionEnvironmentReferences is null && ConflictOfKept(spec.Config, used) is { } conflict)
+            return new WebServiceCommandError(conflict);
         var connections = ImmutableDictionary.CreateBuilder<string, ConnectionEnvironmentReference>();
         foreach (var (variable, value) in spec.Config.ConnectionEnvironmentReferences ?? [])
         {
@@ -301,6 +307,23 @@ internal sealed class ConfigureWebServiceHandler(
             spec.Config.ConnectionEnvironmentReferences is null ? used : connections.ToImmutable());
     }
 
+    /// <summary>The validator sees only the names of the command, so the kept ones are compared with them here.</summary>
+    private static WebServiceKeptConnectionConflict? ConflictOfKept(
+        WebServiceConfiguration requested,
+        ImmutableDictionary<string, ConnectionEnvironmentReference> kept)
+    {
+        var name = requested.EnvironmentVariables
+            .Keys
+            .Concat(requested.SecretEnvironmentReferences.Keys)
+            .Where(kept.ContainsKey)
+            .Order(StringComparer.Ordinal)
+            .FirstOrDefault();
+        return name is not null || kept.Count + requested.SecretEnvironmentReferences.Count >
+            WebServiceCommandSpecValidator.MaximumReferences
+                ? new WebServiceKeptConnectionConflict(name)
+                : null;
+    }
+
     /// <summary>Null when the service cannot take the image, or the lack of one.</summary>
     private static WebServiceImage? ImageFor(WebServiceImageReference? requested, WebService service) =>
         service.Spec.Image switch
@@ -319,13 +342,11 @@ internal sealed class ConfigureWebServiceHandler(
 
     /// <param name="DeclaredProfile">The profile as the manifest names it. Null for a user.</param>
     private sealed record ResolvedIds(
+        bool ByUser,
         string WebServiceId,
         string? ComputeProfileId,
         ImmutableDictionary<string, string> SecretIds,
         ImmutableDictionary<string, string> ConnectionIds,
         string? DeclaredProfile
-    )
-    {
-        public bool ByUser => DeclaredProfile is null;
-    }
+    );
 }
