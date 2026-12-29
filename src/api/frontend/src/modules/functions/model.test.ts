@@ -112,8 +112,15 @@ it.each([
   )
 })
 
+it.each([
+  new TypeError('Failed to fetch'),
+  new ApiError('<html>Bad gateway</html>', 502),
+  new ApiError('<html>Timeout</html>', 504),
+])('says that the result of a deletion is unknown without an answer: %s', (error) => {
+  expect(deletionRefusal(error)).toMatch(/may have started already/)
+})
+
 it('shows another failure of a deletion as it came', () => {
   expect(deletionRefusal(new ApiError('No permission.', 403))).toBe('No permission.')
-  expect(deletionRefusal(new TypeError('Failed to fetch'))).toBe('Failed to fetch')
   expect(deletionRefusal(null)).toBeUndefined()
 })

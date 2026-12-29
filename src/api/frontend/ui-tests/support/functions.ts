@@ -13,7 +13,13 @@ import { lastPlannedTime } from '../../src/data/cronSchedule'
 import type { GitOpsStatus } from '../../src/data/gitOps'
 import type { ResourceDeletionConnections } from '../../src/data/resourceDeletion'
 import type { FakePoleApi } from './fakePoleApi'
-import { auditPage, placement, type resourceGroup } from './resources'
+import {
+  auditPage,
+  availableComputeProfile,
+  largerComputeProfile,
+  placement,
+  type resourceGroup,
+} from './resources'
 import { page } from './world'
 
 const created = '2026-11-01T09:00:00Z'
@@ -53,6 +59,11 @@ export const timerHandler = (
   },
 })
 
+const releaseImage = <T extends Omit<FunctionRelease['spec']['image'], 'reference'>>(image: T) => {
+  const { server, name, tag, digest } = image
+  return { ...image, reference: `${server}/${name}${digest ? `@${digest}` : `:${tag}`}` }
+}
+
 /** One release of a function, as the server sends it. */
 export const functionRelease = (
   functionAppId: string,
@@ -61,8 +72,12 @@ export const functionRelease = (
   status: ReleaseStatus = { type: 'active', readyAtUtc: created },
   {
     createdAtUtc = created,
+    image,
     ...spec
-  }: Partial<FunctionRelease['spec']> & { createdAtUtc?: string } = {},
+  }: Partial<Omit<FunctionRelease['spec'], 'image'>> & {
+    createdAtUtc?: string
+    image?: Partial<FunctionRelease['spec']['image']>
+  } = {},
 ) => ({
   id: `${functionAppId}-release-${revisionNumber}`,
   functionAppId,
@@ -70,13 +85,14 @@ export const functionRelease = (
   createdAtUtc,
   status,
   spec: {
-    image: {
+    image: releaseImage({
       server: 'registry.example.com',
       name: `shop/${functionAppId}`,
       tag: `1.${revisionNumber}.0`,
       digest: null,
       pullSecretName: null,
-    },
+      ...image,
+    }),
     runtimeProtocolVersion: '1.0',
     configuration: { environmentVariables: {}, secretReferences: {} },
     resources: {
@@ -340,6 +356,10 @@ export const functionPages = (
   api.on('GET', `${root}/usage`, () => ({
     body: { aggregatedThroughUtc: null, buckets: state.usage ?? [] },
   }))
+  api.json('GET', '/api/v1/compute-profiles/available', [
+    availableComputeProfile,
+    largerComputeProfile,
+  ])
   api.on('GET', '/api/v1/resource-deployments', () => ({
     body: [placement(state.app.id, group, state.deployment)],
   }))

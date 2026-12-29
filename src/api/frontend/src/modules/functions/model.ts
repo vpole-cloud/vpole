@@ -137,6 +137,9 @@ const deletionRefusals: Record<string, string> = {
 /** Why the server did not delete a function. */
 export function deletionRefusal(error: unknown) {
   if (!(error instanceof Error)) return undefined
-  const code = error instanceof ApiError ? error.code.replace('function-apps.', '') : ''
+  // A gateway in front of vPole can also lose the answer after the request arrived.
+  if (!(error instanceof ApiError) || [502, 504].includes(error.status))
+    return 'vPole did not answer, so the deletion may have started already. You can try again.'
+  const code = error.code.replace('function-apps.', '')
   return Object.hasOwn(deletionRefusals, code) ? deletionRefusals[code] : error.message
 }

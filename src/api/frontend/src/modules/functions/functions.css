@@ -230,3 +230,205 @@
   padding: 0;
   list-style: none;
 }
+
+/* The handlers of the configuration, each in a card that opens. */
+.function-cards {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+.function-card {
+  min-width: 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--corner);
+}
+.function-card.is-changed {
+  border-color: var(--color-link);
+  box-shadow: inset 3px 0 var(--color-link);
+}
+.function-card summary {
+  cursor: pointer;
+  list-style: none;
+}
+.function-card > details > summary,
+.function-card--text {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+.function-card > details > summary > svg {
+  grid-area: 1 / 3;
+}
+.function-card > details[open] > summary > svg {
+  transform: rotate(180deg);
+}
+.function-card__title {
+  display: grid;
+}
+.function-card__title > span,
+.function-card__was {
+  color: var(--color-text-soft);
+}
+.function-card__was,
+.function-card--text > p {
+  grid-column: 2;
+  margin: 0;
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+.function-card__fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+.function-card > details > .function-card__fields {
+  padding: var(--space-4);
+  border-top: 1px solid var(--color-line);
+}
+.function-card__fields > :is(.function-choices, .row-actions, .button, .function-card__rules) {
+  grid-column: 1 / -1;
+}
+.function-card__fields > .button {
+  justify-self: start;
+}
+.function-card__rules > summary {
+  color: var(--color-link);
+  font-weight: 600;
+  list-style: revert;
+}
+.function-card__rules > .function-card__fields {
+  margin-top: var(--space-3);
+}
+.function-card__removed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+.function-card s,
+.function-variable s {
+  color: var(--color-text-soft);
+}
+.function-card > .setting-conflict {
+  margin: 0 var(--space-4) var(--space-4);
+}
+.function-card .field__note {
+  color: var(--color-text-soft);
+  font-size: var(--text-small);
+}
+.function-restore {
+  margin-top: var(--space-2);
+}
+.function-cron {
+  font-family: var(--font-code);
+}
+.function-choices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.function-choices legend {
+  margin-bottom: var(--space-1);
+  padding: 0;
+  font-weight: 500;
+}
+.function-choices > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.function-choices label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 38px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: var(--corner);
+}
+.function-choices label.is-selected {
+  border-color: var(--color-link);
+  box-shadow: inset 0 0 0 1px var(--color-link);
+}
+.function-choices > p {
+  margin: var(--space-1) 0 0;
+}
+.row-actions > .button[aria-pressed='true'] {
+  border-color: var(--color-link);
+  box-shadow: inset 0 0 0 1px var(--color-link);
+}
+
+.function-variables,
+.function-secrets > ul {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+.function-variable {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: start;
+}
+.function-variable :is(input, textarea, s) {
+  font-family: var(--font-code);
+}
+.function-variable :is(input, textarea)::placeholder {
+  color: var(--color-text-soft);
+  opacity: 1;
+}
+.function-variable textarea {
+  min-height: 0;
+  resize: vertical;
+}
+.function-variable--removed,
+.function-secret {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.function-secrets {
+  margin-top: var(--space-4);
+}
+.function-secrets h3 {
+  margin: 0 0 var(--space-2);
+}
+.function-values {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+.function-values > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: var(--space-3);
+}
+.function-values :is(dt, dd) {
+  margin: 0;
+  font-family: var(--font-code);
+  overflow-wrap: anywhere;
+}
+.function-values dd {
+  white-space: pre-wrap;
+}
+@media (max-width: 640px) {
+  .function-card__fields,
+  .function-variable:not(.function-variable--removed),
+  .function-values > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .function-variable > .button {
+    justify-self: start;
+  }
+}

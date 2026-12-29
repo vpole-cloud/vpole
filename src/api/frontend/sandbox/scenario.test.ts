@@ -4,6 +4,7 @@
 // @vitest-environment node
 
 import { expect, it, test } from 'vitest'
+import { savedSettings, specOf } from '../src/modules/functions/configurationModel'
 import { recordRequest } from '../ui-tests/support/fakePoleApi'
 import { OpenApiContract } from '../ui-tests/support/openApiContract'
 import { sandboxResources } from './resources'
@@ -162,6 +163,23 @@ it('answers every write as the server could', () => {
     const request = recordRequest(method, new URL(concrete, 'http://sandbox.invalid'), {}, null)
     expect(contract.checkResponse(method, concrete, status, body?.(request)), name).toEqual([])
   }
+})
+
+it('starts a release for equal settings of a function only after a failed one', () => {
+  const resources = sandboxResources(defaults)
+  const [, , , answer] = sandboxWrites(resources).find(
+    ([method, path]) => method === 'PUT' && path === '/function-apps/*',
+  )!
+  const started = (name: string, changed = {}) => {
+    const { app, releases } = resources.functions.find((item) => item.name === name)!
+    const spec = specOf(releases[0].spec, savedSettings(releases[0].spec), changed)
+    const url = new URL(`/api/v1/function-apps/${name}`, 'http://sandbox.invalid')
+    const request = { ...recordRequest('PUT', url, {}, null), body: { spec, tags: [] } }
+    return (answer!(request) as { revisionNumber: number }).revisionNumber - app.revision
+  }
+  expect(started('shop-jobs')).toBe(0)
+  expect(started('shop-jobs', { maxInstances: { from: '5', to: '9' } })).toBe(1)
+  expect(started('webhooks')).toBe(1)
 })
 
 test('the second tenant is empty and does not know the resources of the first', async () => {

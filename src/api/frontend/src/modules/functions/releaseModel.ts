@@ -65,7 +65,7 @@ const without = (value: object, ...names: string[]) =>
 /** What a release has beside the parts that `releaseChanges` compares by name. */
 const otherSettings = ({ image, ...spec }: Spec) => ({
   ...without(spec, 'configuration', 'resources', 'scaling', 'handlers', 'internetAccess'),
-  image: without(image, 'server', 'name', 'tag', 'digest'),
+  image: without(image, 'server', 'name', 'tag', 'digest', 'reference'),
 })
 const scalingRules = ({ scaling }: Spec) => without(scaling, 'minInstances', 'maxInstances')
 

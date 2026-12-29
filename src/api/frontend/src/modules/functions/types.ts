@@ -25,6 +25,7 @@ export interface FunctionApp {
   activeRevisionId: string | null
   pendingRevisionId: string | null
   status: FunctionAppStatus
+  tags: string[]
   createdAtUtc: string
   updatedAtUtc: string
   gitOps: GitOpsStatus | null
@@ -83,18 +84,49 @@ export interface FunctionRelease {
   status: ReleaseStatus
   createdAtUtc: string
   spec: {
-    image: { server: string; name: string; tag: string; digest: string | null }
+    image: {
+      server: string
+      name: string
+      tag: string
+      digest: string | null
+      /** The server joins it from the other parts. */
+      reference: string
+    }
     configuration: {
       environmentVariables: Record<string, string>
       /** A write takes the name of the secret. It is null when the secret no longer exists. */
       secretReferences: Record<string, { secretId: string; secret: string | null; key: string }>
     }
     resources: { requests: ComputeValues; limits: ComputeValues }
-    /** Also the rules of concurrency and scaling, which no page shows by number. */
-    scaling: { minInstances: number; maxInstances: number }
+    scaling: {
+      minInstances: number
+      maxInstances: number
+      /** vPole adds an instance when each one has more calls than this. */
+      targetConcurrencyPerInstance: number
+      maxConcurrencyPerInstance: number
+      scaleDownDelaySeconds: number
+      activationTimeoutSeconds: number
+    }
     handlers: FunctionHandler[]
     internetAccess: boolean
   }
+}
+
+type Written<T> = Omit<T, 'triggerId' | 'timeZone' | 'scheduleVersion'>
+export interface WrittenHandler extends Omit<FunctionHandler, 'trigger'> {
+  trigger: Written<HttpTrigger> | Written<TimerTrigger>
+}
+/** What a write takes. The server refuses the fields that only its reads have. */
+export interface FunctionSpec extends Pick<
+  FunctionRelease['spec'],
+  'resources' | 'scaling' | 'internetAccess'
+> {
+  image: { server: string; name: string; tag: string }
+  configuration: {
+    environmentVariables: Record<string, string>
+    secretReferences: Record<string, { secret: string; key: string }>
+  }
+  handlers: WrittenHandler[]
 }
 
 export interface FunctionDetails {
