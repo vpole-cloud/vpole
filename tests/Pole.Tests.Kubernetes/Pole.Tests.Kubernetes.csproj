@@ -21,6 +21,8 @@
         <ProjectReference Include="../../src/features/SourceBuilds/SourceBuilds.Application/SourceBuilds.Application.csproj"/>
         <ProjectReference Include="../Pole.Testing.Kubernetes/Pole.Testing.Kubernetes.csproj"/>
         <ProjectReference Include="../../src/features/Functions/Functions.Runtime/Functions.Runtime.csproj"/>
+        <ProjectReference Include="../../src/features/Postgres/Postgres.Application/Postgres.Application.fsproj"/>
+        <ProjectReference Include="../../src/features/Postgres/Postgres.Domain/Postgres.Domain.fsproj"/>
         <ProjectReference Include="../../src/features/PrivateAccess/PrivateAccess.Runtime/PrivateAccess.Runtime.csproj"/>
         <ProjectReference Include="../../src/features/ResourceGroups/ResourceGroups.Application/ResourceGroups.Application.csproj"/>
         <ProjectReference Include="../../src/features/ResourceConnections/ResourceConnections.Application/ResourceConnections.Application.csproj"/>
