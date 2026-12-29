@@ -40,6 +40,9 @@ internal sealed class BackupTestSetup(
     MongoReplicaSetFixture mongo
 )
 {
+    internal const string Group = "backup-tests";
+    internal const string Secret = "storage";
+
     /// <summary>The user of direct write calls, which bypass the API.</summary>
     internal static AuditActor Actor { get; } = new AuditUserActor("user-backup", "backup@example.com");
 
@@ -100,7 +103,10 @@ internal sealed class BackupTestSetup(
             .InvokeOutcomeAsync<bool>(async (tx, ct) =>
             {
                 var registration = await services.GetRequiredService<IResourceRegistrar>()
-                    .RegisterAsync(new(tenant, input.ResourceGroupId, new(type, id, "source-" + id)), tx.Session, ct);
+                    .RegisterAsync(
+                        new(tenant, input.ResourceGroupId, new(type, id, TestBackupSource.NameOf(id))),
+                        tx.Session,
+                        ct);
                 Assert.IsType<RegisteredResource>(registration.Value);
                 var placement = await services.GetRequiredService<CreateResourceDeployment>()(
                     new(
@@ -169,7 +175,11 @@ internal sealed class BackupTestSetup(
                 // has no feature, so the resource registry places it.
                 services.AddResourceGroupLocator<TestBackupSource, TestBackupSourceLocator>(
                     TestBackupSource.NotFound,
-                    new NamedResourceType(TestBackupSource.Type, BackupsPermissions.Read, BackupsPermissions.Write));
+                    new NamedResourceType(
+                        TestBackupSource.Type,
+                        BackupsPermissions.Read,
+                        BackupsPermissions.Write,
+                        TestBackupSource.Kind));
                 services.AddSingleton<IBackupProvider>(sp => sp.GetRequiredService<TestBackupProvider>());
                 // Creating a placement compares its capability with the registered one. No test reconciles the source.
                 services.AddSingleton(
@@ -222,7 +232,7 @@ internal sealed class BackupTestSetup(
     {
         using var groupResponse = await client.PostAsJsonAsync(
             "/api/v1/resource-groups/",
-            new { name = "backup-tests", description = "", tags = Array.Empty<string>() });
+            new { name = Group, description = "", tags = Array.Empty<string>() });
         groupResponse.EnsureSuccessStatusCode();
         var group = await groupResponse.Content.ReadFromJsonAsync<JsonElement>();
         var groupId = group.GetProperty("id").GetString()!;
@@ -231,7 +241,7 @@ internal sealed class BackupTestSetup(
             "/api/v1/secrets/",
             new
             {
-                resourceGroup = "backup-tests", name = "storage", purpose = "Backup credentials",
+                resourceGroup = Group, name = Secret, purpose = "Backup credentials",
                 values = new { id = "catalog-id", key = "catalog-private-value" }
             });
         secretResponse.EnsureSuccessStatusCode();

@@ -40,28 +40,21 @@ public sealed class BackupPolicyWriteTests(
         await using var host = await setup.StartAsync();
         using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
         var storage = await BackupTestSetup.StorageAsync(client);
-        using var destinationResponse = await client.PostAsJsonAsync(Route + "/destinations", storage);
-        destinationResponse.EnsureSuccessStatusCode();
-        var destination = (await destinationResponse.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
+        var destination = await client.ConnectAsync(storage);
         await using var scope = host.Services.CreateAsyncScope();
         var type = ResourceTypeId.Create(host.Services.GetRequiredService<TestBackupProvider>().ResourceType);
         var sourceId = Id();
         await setup.SeedSourceAsync(scope.ServiceProvider, storage, type, sourceId, Id());
-        var input = new BackupPolicyInput("daily", type.Value, sourceId, destination.Id, "0 2 * * *", false, 30);
-        using var first = await client.PostAsJsonAsync(Route + "/policies", input);
-        first.EnsureSuccessStatusCode();
+        var input = BackupRequests.Policy(sourceId, destination.Name);
+        await client.BackUpAsync(sourceId, destination);
         var otherSource = sameSource ? sourceId : Id();
         if (!sameSource)
             await setup.SeedSourceAsync(scope.ServiceProvider, storage, type, otherSource, Id());
         var outbox = mongo.Database.GetCollection<OutboxMessage>("OutboxMessages");
         var baseline = await outbox.CountDocumentsAsync(_ => true);
 
-        using var duplicate = await client.PostAsJsonAsync(
-            Route + "/policies",
-            input with
-            {
-                Name = sameSource ? "weekly" : input.Name, ResourceId = otherSource
-            });
+        using var duplicate = await client.PostPolicyAsync(
+            sameSource ? input with { Name = "weekly" } : BackupRequests.Policy(otherSource, destination.Name));
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
         using var problem = JsonDocument.Parse(await duplicate.Content.ReadAsStringAsync());
         Assert.Equal(
@@ -82,18 +75,12 @@ public sealed class BackupPolicyWriteTests(
         await using var host = await setup.StartAsync();
         using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
         var storage = await BackupTestSetup.StorageAsync(client);
-        using var destinationResponse = await client.PostAsJsonAsync(Route + "/destinations", storage);
-        destinationResponse.EnsureSuccessStatusCode();
-        var destination = (await destinationResponse.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
+        var destination = await client.ConnectAsync(storage);
         await using var scope = host.Services.CreateAsyncScope();
         var type = ResourceTypeId.Create(host.Services.GetRequiredService<TestBackupProvider>().ResourceType);
         var sourceId = Id();
         await setup.SeedSourceAsync(scope.ServiceProvider, storage, type, sourceId, Id());
-        using var created = await client.PostAsJsonAsync(
-            Route + "/policies",
-            new BackupPolicyInput("daily", type.Value, sourceId, destination.Id, "0 2 * * *", false, 30));
-        created.EnsureSuccessStatusCode();
-        var policy = (await created.Content.ReadFromJsonAsync<BackupPolicyDto>())!;
+        var policy = await client.BackUpAsync(sourceId, destination);
         var outbox = mongo.Database.GetCollection<OutboxMessage>("OutboxMessages");
         var baseline = await outbox.CountDocumentsAsync(_ => true);
 
@@ -127,23 +114,14 @@ public sealed class BackupPolicyWriteTests(
         await using var host = await setup.StartAsync();
         using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
         var storage = await BackupTestSetup.StorageAsync(client);
-        using var firstDestination = await client.PostAsJsonAsync(Route + "/destinations", storage);
-        firstDestination.EnsureSuccessStatusCode();
-        var first = (await firstDestination.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
-        using var secondDestination = await client.PostAsJsonAsync(
-            Route + "/destinations",
+        var first = await client.ConnectAsync(storage);
+        var second = await client.ConnectAsync(
             storage with { Name = "secondary", Bucket = "second-backups", Prefix = "second" });
-        secondDestination.EnsureSuccessStatusCode();
-        var second = (await secondDestination.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
         await using var scope = host.Services.CreateAsyncScope();
         var type = ResourceTypeId.Create(host.Services.GetRequiredService<TestBackupProvider>().ResourceType);
         var sourceId = Id();
         await setup.SeedSourceAsync(scope.ServiceProvider, storage, type, sourceId, Id());
-        using var response = await client.PostAsJsonAsync(
-            Route + "/policies",
-            new BackupPolicyInput("daily", type.Value, sourceId, first.Id, "0 2 * * *", false, 30));
-        response.EnsureSuccessStatusCode();
-        var policy = (await response.Content.ReadFromJsonAsync<BackupPolicyDto>())!;
+        var policy = await client.BackUpAsync(sourceId, first);
         var archives = mongo.Database.GetCollection<BackupArchive>("BackupArchives");
         var original = await archives.Find(value => value.Id == policy.ArchiveId).SingleAsync();
 
@@ -170,9 +148,7 @@ public sealed class BackupPolicyWriteTests(
         await using var host = await setup.StartAsync(failPolicy: true);
         using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
         var storage = await BackupTestSetup.StorageAsync(client);
-        using var destinationResponse = await client.PostAsJsonAsync(Route + "/destinations", storage);
-        destinationResponse.EnsureSuccessStatusCode();
-        var destination = (await destinationResponse.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
+        var destination = await client.ConnectAsync(storage);
         await using var scope = host.Services.CreateAsyncScope();
         var provider = host.Services.GetRequiredService<TestBackupProvider>();
         var sourceId = Id();
@@ -184,14 +160,10 @@ public sealed class BackupPolicyWriteTests(
             Id());
         var outbox = mongo.Database.GetCollection<OutboxMessage>("OutboxMessages");
         var baseline = await outbox.CountDocumentsAsync(_ => true);
-        var writes = scope.ServiceProvider.GetRequiredService<BackupPolicyWrites>();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => writes.CreateAsync(
-            new(
-                TestPlatformDefaults.TenantId,
-                Id(),
-                new BackupPolicyInput("daily", provider.ResourceType, sourceId, destination.Id, "0 2 * * *", false, 30),
-                BackupTestSetup.Actor),
-            default));
+
+        using var response = await client.PostPolicyAsync(BackupRequests.Policy(sourceId, destination.Name));
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Equal(
             0,
             await mongo.Database.GetCollection<BackupPolicy>("BackupPolicies").CountDocumentsAsync(_ => true));

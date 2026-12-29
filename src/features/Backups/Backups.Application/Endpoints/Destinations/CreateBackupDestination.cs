@@ -1,118 +1,18 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using FluentValidation;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
-using MongoDB.Bson;
 using Pole.ASP.Helpers;
-using Pole.Features.Backups.Application.Configuration;
-using Pole.Features.Backups.Application.Destinations;
-using Pole.Features.Backups.Domain;
-using Pole.Features.Core.Multitenancy;
-using Pole.Features.Secrets.Contracts;
+using Pole.Features.Backups.Application.Commands;
+using Pole.Features.Backups.Application.Common;
 using Pole.Mediator;
-using Pole.Validation;
-using static Pole.Features.Backups.Application.Common.BackupDestinationHttpMappings;
+using static Pole.Features.Backups.Application.Common.BackupCommandHttpMappings;
 
 namespace Pole.Features.Backups.Application.Endpoints.Destinations;
-
-public sealed record CreateBackupDestinationBody(
-    string Name,
-    string ResourceGroupId,
-    string IsolationScopeId,
-    string Endpoint,
-    string Bucket,
-    string Prefix,
-    string CredentialSecretId,
-    string AccessKeyIdKey,
-    string SecretAccessKeyKey
-)
-{
-    public BackupDestinationInput ToInput() => new(
-        Name,
-        ResourceGroupId,
-        IsolationScopeId,
-        Endpoint,
-        Bucket,
-        Prefix,
-        CredentialSecretId,
-        AccessKeyIdKey,
-        SecretAccessKeyKey);
-}
-
-[RequiresTenantPermission(BackupsPermissions.Write)]
-public sealed record CreateBackupDestinationRequest(
-    [FromTenantHeader] string TenantId,
-    [FromBody] CreateBackupDestinationBody Body,
-    CurrentUser User
-) : IMediatorRequest<CreateBackupDestinationOutcome>, ITenantResourceGroupTarget, ITenantMultiResourceOperation
-{
-    string ITenantResourceGroupTarget.ResourceGroupId => Body.ResourceGroupId;
-
-    /// <summary>The destination is granted the credential Secret's keys, which writes that Secret.</summary>
-    IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets =>
-    [
-        ResourceTarget.KnownNamed(SecretResourceType.Id.Value, Body.CredentialSecretId, ResourceAccess.Write),
-    ];
-}
-
-public union CreateBackupDestinationOutcome(
-    BackupDestinationDto,
-    BackupDestinationNameAlreadyExists,
-    BackupDestinationScopeUnavailable,
-    BackupDestinationRegistrationConflict,
-    BackupDestinationCredentialGrantDenied);
-
-public sealed class CreateBackupDestinationValidator : AbstractValidator<CreateBackupDestinationRequest>
-{
-    public CreateBackupDestinationValidator()
-    {
-        RuleFor(r => r.Body).NotNull();
-        When(
-            r => r.Body is not null,
-            () =>
-            {
-                RuleFor(r => r.Body.Name).NewBackupName();
-                RuleFor(r => r.Body.ResourceGroupId).MongoObjectId("Resource group ID");
-                RuleFor(r => r.Body.IsolationScopeId).MongoObjectId("Isolation scope ID");
-                RuleFor(r => r.Body.Endpoint).StorageEndpoint();
-                RuleFor(r => r.Body.Bucket).StorageBucket();
-                RuleFor(r => r.Body.Prefix).StoragePrefix();
-                RuleFor(r => r.Body.CredentialSecretId).MongoObjectId("Credential Secret ID");
-                RuleFor(r => r.Body.AccessKeyIdKey).CredentialKey();
-                RuleFor(r => r.Body.SecretAccessKeyKey).CredentialKey();
-                RuleFor(r => r.Body.SecretAccessKeyKey)
-                    .NotEqual(r => r.Body.AccessKeyIdKey)
-                    .WithMessage("Select two distinct credential keys.");
-            });
-    }
-}
-
-public sealed class CreateBackupDestinationHandler(
-    BackupDestinationWrites writes
-) : IMediatorOutcomeHandler<CreateBackupDestinationRequest, CreateBackupDestinationOutcome>
-{
-    public async Task<CreateBackupDestinationOutcome> HandleAsync(
-        CreateBackupDestinationRequest request,
-        CancellationToken ct = default)
-    {
-        var input = request.Body.ToInput();
-        var answer = await writes.CreateAsync(
-            new(request.TenantId, ObjectId.GenerateNewId().ToString(), input, BackupAudit.User(request.User)),
-            ct);
-        return answer switch
-        {
-            BackupDestination destination => BackupDestinationDto.From(destination),
-            BackupDestinationNameAlreadyExists error => error,
-            BackupDestinationScopeUnavailable error => error,
-            BackupDestinationRegistrationConflict error => error,
-            BackupDestinationCredentialGrantDenied error => error,
-        };
-    }
-}
 
 public static class CreateBackupDestinationEndpoint
 {
@@ -122,17 +22,49 @@ public static class CreateBackupDestinationEndpoint
                 "/destinations",
                 async (
                     IMediator mediator, [AsParameters] CreateBackupDestinationRequest request,
-                    CancellationToken ct) => (await mediator.Send(request, ct)).ToHttpResult(outcome => outcome switch
-                {
-                    BackupDestinationDto value => Results.Created($"/api/v1/backups/destinations/{value.Id}", value),
-                    BackupDestinationNameAlreadyExists error => MapDestinationNameExists(error),
-                    BackupDestinationScopeUnavailable error => MapDestinationScopeUnavailable(error),
-                    BackupDestinationRegistrationConflict error => MapDestinationRegistrationConflict(error),
-                    BackupDestinationCredentialGrantDenied error => MapDestinationCredentialGrantDenied(error),
-                }))
+                    CancellationToken ct) => (await mediator.Send(request.ToCommand(), ct)).ToHttpResult(outcome =>
+                    outcome switch
+                    {
+                        BackupSaved saved => Results.Created(
+                            $"/api/v1/backups/destinations/{saved.Id}",
+                            SavedBackupResponse.From(saved)),
+                        BackupCommandError error => MapCommandError(error),
+                    }))
             .WithName("Backups.CreateBackupDestination")
+            .WithDescription(
+                "Connects an existing S3 bucket in the resource group with the given name. Without an isolation scope the " +
+                "destination belongs to the default scope of the group. It gets access to the two named keys of the " +
+                "Secret, which needs the permission to change that Secret.")
+            .Sends<CreateBackupDestination>()
             .WithAuditActions(BackupAudit.DestinationCreated)
-            .Produces<BackupDestinationDto>(StatusCodes.Status201Created);
+            .Produces<SavedBackupResponse>(StatusCodes.Status201Created);
         return endpoints;
     }
 }
+
+public sealed record CreateBackupDestinationRequest(
+    [FromBody] CreateBackupDestinationBody Body,
+    [FromTenantHeader] string TenantId
+)
+{
+    public CreateBackupDestination ToCommand() => new(
+        TenantId,
+        Body.Name,
+        Body.ResourceGroup,
+        Body.Endpoint,
+        Body.Bucket,
+        Body.Prefix,
+        Body.Credentials,
+        Body.IsolationScope);
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record CreateBackupDestinationBody(
+    string Name,
+    string ResourceGroup,
+    string Endpoint,
+    string Bucket,
+    string Prefix,
+    BackupStorageCredentials Credentials,
+    string? IsolationScope = null
+);

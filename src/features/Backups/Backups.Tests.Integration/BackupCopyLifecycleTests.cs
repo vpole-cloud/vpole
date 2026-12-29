@@ -90,9 +90,7 @@ public sealed class BackupCopyLifecycleTests(
         await using var host = await setup.StartAsync();
         using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
         var input = await BackupTestSetup.StorageAsync(client);
-        using var first = await client.PostAsJsonAsync(Route + "/destinations", input);
-        first.EnsureSuccessStatusCode();
-        var destination = (await first.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
+        var destination = await client.ConnectAsync(input);
         await using var scope = host.Services.CreateAsyncScope();
         var provider = host.Services.GetRequiredService<TestBackupProvider>();
         provider.ObservedRuns = [];
@@ -104,11 +102,7 @@ public sealed class BackupCopyLifecycleTests(
             ResourceTypeId.Create(provider.ResourceType),
             source,
             Id());
-        using var created = await client.PostAsJsonAsync(
-            Route + "/policies",
-            new BackupPolicyInput("daily", provider.ResourceType, source, destination.Id, "0 2 * * *", false, 30));
-        created.EnsureSuccessStatusCode();
-        var policy = (await created.Content.ReadFromJsonAsync<BackupPolicyDto>())!;
+        var policy = await client.BackUpAsync(source, destination);
         using var requested = await client.PostAsJsonAsync(
             Route + "/policies/" + policy.Id + "/runs",
             new { idempotencyKey = "copy" });
@@ -117,11 +111,7 @@ public sealed class BackupCopyLifecycleTests(
         var executor = scope.ServiceProvider.GetRequiredService<ExecuteBackupOperation>();
         Assert.True(await executor.ExecuteAsync(TestPlatformDefaults.TenantId, operation.Id, default));
 
-        using var second = await client.PostAsJsonAsync(
-            Route + "/destinations",
-            input with { Name = "secondary", Prefix = "second" });
-        second.EnsureSuccessStatusCode();
-        var replacement = (await second.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
+        var replacement = await client.ConnectAsync(input with { Name = "secondary", Prefix = "second" });
         using var changed = await client.PutPolicyAsync(policy, policy.Update(replacement.Name));
         changed.EnsureSuccessStatusCode();
         Assert.True(

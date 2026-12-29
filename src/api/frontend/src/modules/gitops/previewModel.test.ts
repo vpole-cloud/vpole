@@ -15,7 +15,7 @@ import { gitOpsSourceFixture } from './testFixtures'
 import type { GitOpsPreview } from './types'
 afterEach(() => vi.unstubAllGlobals())
 it('explains what a change of the backups means for the copies', () => {
-  expect(warningDescription('BackupsStop')).toContain('no more copies of this database')
+  expect(warningDescription('BackupsStop')).toContain('This policy makes no more copies')
   expect(warningDescription('BackupCopiesStayAfterMove')).toContain('no longer removes them')
   expect(warningDescription('BackupWaitsForSchedule')).toContain('next scheduled time')
 })

@@ -34,7 +34,7 @@ public class BackupDeclarationTests
         null!,
         null!,
         null!,
-        [new SampleProvider()],
+        new FindBackupSourceKind([new SampleProvider()]),
         null!,
         null!,
         null!,

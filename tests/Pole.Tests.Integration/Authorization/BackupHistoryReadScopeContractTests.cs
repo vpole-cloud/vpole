@@ -207,25 +207,25 @@ public sealed class BackupHistoryReadScopeContractTests(
         var hiddenSource = await AssertNotFoundAsync(
             HttpMethod.Post,
             $"{Route}/policies",
-            PolicyBody("pole/redis", redis.Id, visibleDestination.Id));
+            PolicyBody("RedisService", redis.Name, visibleDestination.Name));
         Assert.Contains("redis-services.not-found", hiddenSource);
         Assert.DoesNotContain(hidden.Id, hiddenSource);
 
         var hiddenTarget = await AssertNotFoundAsync(
             HttpMethod.Post,
             $"{Route}/policies",
-            PolicyBody("pole/redis", visibleRedis.Id, hiddenDestination.Id));
+            PolicyBody("RedisService", visibleRedis.Name, hiddenDestination.Name));
         Assert.Contains(NotFound, hiddenTarget);
         Assert.DoesNotContain(hidden.Id, hiddenTarget);
 
         using (var unknown = await SendAsync(
                    HttpMethod.Post,
                    $"{Route}/policies",
-                   PolicyBody("pole/unknown", visibleRedis.Id, visibleDestination.Id)))
+                   PolicyBody("Unknown", visibleRedis.Name, visibleDestination.Name)))
         {
             var body = await unknown.Content.ReadAsStringAsync();
             Assert.True(unknown.StatusCode == HttpStatusCode.BadRequest, body);
-            Assert.Contains("Body.ResourceType", body);
+            Assert.Contains("service.kind", body);
         }
 
         groupAccess.Grant(Data.TenantId, new Dictionary<string, TenantRole> { [visibleA.Id] = TenantRole.Viewer });
@@ -236,7 +236,7 @@ public sealed class BackupHistoryReadScopeContractTests(
                 $"{Route}/policies",
                 BackupsPermissions.Write,
                 TenantRole.Member,
-                PolicyBody("pole/redis", visibleRedis.Id, visibleDestination.Id)));
+                PolicyBody("RedisService", visibleRedis.Name, visibleDestination.Name)));
 
         Assert.Equal(
             before,
@@ -299,14 +299,13 @@ public sealed class BackupHistoryReadScopeContractTests(
     ];
 
     private static object PolicyBody(
-        string resourceType,
-        string resourceId,
-        string destinationId) => new
+        string kind,
+        string service,
+        string destination) => new
     {
         name = "scoped-" + ObjectId.GenerateNewId().ToString()[^8..],
-        resourceType,
-        resourceId,
-        destinationId,
+        service = new { kind, name = service },
+        destination,
         schedule = "0 2 * * *",
         suspended = false,
         retentionDays = 7,

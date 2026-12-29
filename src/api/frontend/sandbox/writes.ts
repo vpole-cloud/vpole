@@ -25,6 +25,8 @@ export type SandboxWrite = readonly [
 
 const sent = (request: RecordedRequest) => (request.body ?? {}) as Record<string, unknown>
 
+/** What the creation of a backup destination or policy answers. */
+const savedBackup = ({ id, revision }: { id: string; revision: number }) => ({ id, revision })
 /** The fields named in `fields` as the request sent them, for an answer that echoes the new values. */
 const echo = (request: RecordedRequest, ...fields: string[]) =>
   Object.fromEntries(
@@ -411,17 +413,17 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
     ['POST', '/gitops/sources/*/previews', 201, planOf],
     ['POST', '/gitops/sources/*/previews/*/confirm', 202, () => ({ runId: plans.runs[0].id })],
 
-    ['POST', '/backups/destinations', 201, (r) => ({ ...destination, ...echo(r, 'name') })],
+    ['POST', '/backups/destinations', 201, () => savedBackup(destination)],
     ['DELETE', '/backups/destinations/*', 204],
-    ['POST', '/backups/policies', 201, (r) => ({ ...policy, ...echo(r, 'name') })],
+    ['POST', '/backups/policies', 201, () => savedBackup(policy)],
     [
       'PUT',
       '/backups/policies/*',
       200,
-      (r) => ({
-        id: at(known.backups.policies, r).id,
-        revision: at(known.backups.policies, r).revision + 1,
-      }),
+      (r) => {
+        const { id, revision } = at(known.backups.policies, r)
+        return { id, revision: revision + 1 }
+      },
     ],
     ['DELETE', '/backups/policies/*', 204],
     ['POST', '/backups/policies/*/runs', 202, () => backup],

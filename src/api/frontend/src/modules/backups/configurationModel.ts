@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { BackupPolicy, BackupPolicyInput, SavedBackup } from './types'
+import type { BackupPolicy, BackupPolicyDraft, SavedBackup } from './types'
 
 /** A policy or a storage as the reader saw it. Its name is the address of a change. */
 export interface BackupConfigurationVersion {
@@ -11,12 +11,12 @@ export interface BackupConfigurationVersion {
 }
 
 export interface BackupPolicyConfiguration {
-  baseline: BackupPolicyInput
+  baseline: BackupPolicyDraft
   version: BackupConfigurationVersion | undefined
-  draft: BackupPolicyInput
+  draft: BackupPolicyDraft
 }
 
-function policyInput(current?: BackupPolicy): BackupPolicyInput {
+function policyInput(current?: BackupPolicy): BackupPolicyDraft {
   return {
     name: current?.name ?? '',
     resourceType: current?.resourceType ?? 'pole/postgresql',
@@ -45,10 +45,10 @@ export function savedBackupPolicyConfiguration(
   return { baseline: draft, version: { id, name: draft.name, revision }, draft: { ...draft } }
 }
 
-function policyChanges({ baseline, draft }: BackupPolicyConfiguration): Partial<BackupPolicyInput> {
+function policyChanges({ baseline, draft }: BackupPolicyConfiguration): Partial<BackupPolicyDraft> {
   return Object.fromEntries(
     Object.entries(draft).filter(
-      ([key, value]) => value !== baseline[key as keyof BackupPolicyInput],
+      ([key, value]) => value !== baseline[key as keyof BackupPolicyDraft],
     ),
   )
 }

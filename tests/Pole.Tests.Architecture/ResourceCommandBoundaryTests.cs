@@ -17,11 +17,18 @@ namespace Pole.Tests.Architecture;
 public sealed class ResourceCommandBoundaryTests
 {
     /// <summary>Features whose REST and GitOps mutations are already shared.</summary>
-    private static readonly string[] Features = ["RedisServices", "SeaweedFS", "ResourceConnections", "Secrets"];
+    private static readonly string[] Features =
+        ["RedisServices", "SeaweedFS", "ResourceConnections", "Secrets", "Backups"];
 
-    /// <summary>Endpoints of operations that only a user has: Git declares neither buckets nor credentials.</summary>
+    /// <summary>
+    ///     Endpoints of operations that only a user has: Git declares neither buckets nor credentials, and it neither makes
+    ///     nor restores a copy, nor forgets the archive of a stopped policy.
+    /// </summary>
     private static readonly string[] UserOnlyEndpoints =
     [
+        "src/features/Backups/Backups.Application/Endpoints/Archives/ForgetBackupArchive.cs",
+        "src/features/Backups/Backups.Application/Endpoints/Operations/RestoreBackup.cs",
+        "src/features/Backups/Backups.Application/Endpoints/Operations/RunBackup.cs",
         "src/features/SeaweedFS/SeaweedFS.Application/Endpoints/Buckets/",
         "src/features/SeaweedFS/SeaweedFS.Application/Endpoints/Services/GetSeaweedFSCredentials.cs",
     ];
@@ -36,7 +43,7 @@ public sealed class ResourceCommandBoundaryTests
     ///     transaction of an adoption, and no user can send it.
     /// </summary>
     private const string AllowedService
-        = @"^((Load|Find|Resolve|Select|Fence)[A-Z]\w*|IMongoCollection<\w+>|IMediator|IActorContext|SeaweedFSQueries|AuthorizedNames|ITenantPermissionEvaluator|IGitOpsMutations|IGitOperationCommands|IGitLifecyclePlanGuard|MongoRunTransaction|ResourceGroupLocators|ResourceConnectionEndpointCatalog|ResourceConnectionTopologyAdmission|SecretBindingConsumerCatalog|SecretPlanningFence|NameAdoptedSecretBinding|TimeProvider)$";
+        = @"^((Load|Find|Resolve|Select|Fence)[A-Z]\w*|IMongoCollection<\w+>|IMediator|IActorContext|SeaweedFSQueries|Backup(Archive|Destination|Policy)Queries|AuthorizedNames|ITenantPermissionEvaluator|IGitOpsMutations|IGitOperationCommands|IGitLifecyclePlanGuard|MongoRunTransaction|ResourceGroupLocators|ResourceConnectionEndpointCatalog|ResourceConnectionTopologyAdmission|SecretBindingConsumerCatalog|SecretPlanningFence|NameAdoptedSecretBinding|TimeProvider)$";
 
     [Fact]
     public void Entries_change_resources_only_through_commands()

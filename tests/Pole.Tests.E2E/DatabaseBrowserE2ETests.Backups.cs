@@ -62,7 +62,6 @@ public sealed partial class DatabaseBrowserE2ETests
                 "user_data",
                 "CREATE TABLE markers(id int PRIMARY KEY); INSERT INTO markers VALUES (1);",
                 ct);
-            var scope = source.GetProperty("placement").GetProperty("isolationScopeId").GetString();
             var access = await BackupApiAsync(
                 HttpMethod.Post,
                 "/api/v1/secrets",
@@ -76,18 +75,16 @@ public sealed partial class DatabaseBrowserE2ETests
             resources.Defer(
                 "delete archive credential",
                 token => DeleteBackupResourceAsync($"/api/v1/secrets/{ArchiveCredential}", token));
-            var dest = await BackupApiAsync(
+            await BackupApiAsync(
                 HttpMethod.Post,
                 "/api/v1/backups/destinations",
                 new
                 {
-                    name = "archive", resourceGroupId = group, isolationScopeId = scope, s3.Endpoint,
-                    bucket = "backups",
-                    prefix = "tenant", credentialSecretId = secretId,
-                    accessKeyIdKey = "access", secretAccessKeyKey = "secret",
+                    name = "archive", resourceGroup = groupName, s3.Endpoint, bucket = "backups", prefix = "tenant",
+                    credentials = new
+                        { secret = ArchiveCredential, accessKeyIdKey = "access", secretAccessKeyKey = "secret" },
                 },
                 ct);
-            var destinationId = dest.GetProperty("id").GetString();
             resources.Defer(
                 "delete archived destination",
                 token => DeleteBackupResourceAsync("/api/v1/backups/destinations/archive", token));
@@ -96,12 +93,13 @@ public sealed partial class DatabaseBrowserE2ETests
                 "/api/v1/backups/policies",
                 new
                 {
-                    name = "daily", resourceType = "pole/postgresql", resourceId = id,
-                    destinationId, schedule = "5 2 * * *", suspended = true, retentionDays = 7,
+                    name = "daily", service = new { kind = "PostgresCluster", name = "before-recovery" },
+                    destination = "archive", schedule = "5 2 * * *", suspended = true, retentionDays = 7,
                 },
                 ct);
             var policyId = policy.GetProperty("id").GetString()!;
-            var archiveId = policy.GetProperty("archiveId").GetString()!;
+            var created = await BackupApiAsync(HttpMethod.Get, $"/api/v1/backups/policies/{policyId}", null, ct);
+            var archiveId = created.GetProperty("archiveId").GetString()!;
             resources.Defer(
                 "forget retired test archive",
                 token => DeleteBackupResourceAsync($"/api/v1/backups/archives/{archiveId}?confirmed=true", token));

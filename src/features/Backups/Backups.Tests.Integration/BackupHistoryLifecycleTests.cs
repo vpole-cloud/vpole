@@ -251,8 +251,7 @@ public sealed class BackupHistoryLifecycleTests(
         var destinations = mongo.Database.GetCollection<BackupDestination>("BackupDestinations");
         var destination = await destinations.Find(d => d.Id == archive.DestinationId).SingleAsync();
         using var client = BackupTestSetup.Client(host, Tenant);
-        using var second = await client.PostAsJsonAsync(
-            "/api/v1/backups/destinations",
+        var replacement = await client.ConnectAsync(
             new BackupDestinationInput(
                 "secondary",
                 destination.ResourceGroupId,
@@ -263,8 +262,6 @@ public sealed class BackupHistoryLifecycleTests(
                 destination.Storage.CredentialSecretId,
                 destination.Storage.AccessKeyIdKey,
                 destination.Storage.SecretAccessKeyKey));
-        second.EnsureSuccessStatusCode();
-        var replacement = (await second.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
         var original = await policies.Find(p => p.Id == archive.PolicyId).SingleAsync();
         var command = BackupOperation.RequestCopy(
             Id(),
@@ -470,9 +467,7 @@ public sealed class BackupHistoryLifecycleTests(
     {
         using var client = BackupTestSetup.Client(host, Tenant);
         var input = await BackupTestSetup.StorageAsync(client);
-        using var destinationResponse = await client.PostAsJsonAsync("/api/v1/backups/destinations", input);
-        destinationResponse.EnsureSuccessStatusCode();
-        var destination = (await destinationResponse.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
+        var destination = await client.ConnectAsync(input);
         var provider = host.Services.GetRequiredService<TestBackupProvider>();
         var source = Id();
         await using var scope = host.Services.CreateAsyncScope();
@@ -482,11 +477,7 @@ public sealed class BackupHistoryLifecycleTests(
             ResourceTypeId.Create(provider.ResourceType),
             source,
             Id());
-        using var policyResponse = await client.PostAsJsonAsync(
-            "/api/v1/backups/policies",
-            new BackupPolicyInput("daily", provider.ResourceType, source, destination.Id, "0 2 * * *", false, 30));
-        policyResponse.EnsureSuccessStatusCode();
-        return await ArchiveAsync((await policyResponse.Content.ReadFromJsonAsync<BackupPolicyDto>())!.ArchiveId);
+        return await ArchiveAsync((await client.BackUpAsync(source, destination)).ArchiveId);
     }
 
     private async Task ObserveAsync(FeatureTestHost host, string archiveId)

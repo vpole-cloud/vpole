@@ -21,7 +21,7 @@ import { ProtectionNotices } from './ProtectionNotices'
 import { RestoreForm } from './RestoreForm'
 import type { BackupPolicy } from './types'
 import { useBackupWrites } from './useBackupWrites'
-import { useBackupClient, useChangePolicy, useProtection, type Protection } from './useProtection'
+import { useBackupClient, usePolicyWrites, useProtection, type Protection } from './useProtection'
 
 const parentOf = (href: string) => ({ label: 'Backups', href })
 
@@ -88,7 +88,7 @@ function DatabaseBackups({
 }) {
   const { tenant, navigation } = useAppServices()
   const { client } = useBackupClient()
-  const changePolicy = useChangePolicy()
+  const { change: changePolicy } = usePolicyWrites()
   const { policy, cluster, state, name, resourceGroupId } = database
   const inGroup = { resourceGroupId }
   const writes = useBackupWrites(resourceGroupId)

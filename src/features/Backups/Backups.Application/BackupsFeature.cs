@@ -50,6 +50,7 @@ public static class BackupsFeature
         services.AddBackupDeclarations();
         services.AddScoped<IIsolationScopeReferenceGuard, BackupDestinationScopeGuard>();
         services.AddScoped<BackupProviderCatalog>();
+        services.AddScoped<FindBackupSourceKind>();
         services.AddSingleton(BackupAudit.DestinationActions);
         services.AddSingleton(BackupAudit.PolicyActions);
         services.AddScoped<BackupAuditTrail>();

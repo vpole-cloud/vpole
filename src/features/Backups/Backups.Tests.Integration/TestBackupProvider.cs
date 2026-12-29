@@ -18,7 +18,7 @@ internal sealed class TestBackupProvider(
 ) : IBackupProvider
 {
     public string ResourceType => TestBackupSource.Type;
-    public string DeclarationKind => "TestDatabase";
+    public string DeclarationKind => TestBackupSource.Kind;
     public bool SupportsPointInTimeRecovery => true;
     public bool SupportsComputeRuntimeClass => false;
 
@@ -181,6 +181,14 @@ internal sealed record TestBackupSource(
 ) : ITenantOwned
 {
     public const string Type = "pole/test-backup-database";
+    public const string Kind = "TestBackupDatabase";
+    private const string NamePrefix = "source-";
+
+    /// <summary>The registry finds a resource by ID only, so a test source has its ID in its name.</summary>
+    public static string NameOf(string id) => NamePrefix + id;
+
+    public static string IdOf(string name) =>
+        name.StartsWith(NamePrefix, StringComparison.Ordinal) ? name[NamePrefix.Length..] : name;
 
     public static ResourceNotFoundProblem NotFound { get; } = new(
         "test-backup-database.not-found",
@@ -190,8 +198,17 @@ internal sealed record TestBackupSource(
 
 internal sealed class TestBackupSourceLocator(
     LoadRegisteredResource load
-) : IResourceGroupLocator<TestBackupSource>
+) : IResourceNameLocator<TestBackupSource>
 {
+    public async Task<LocatedResource?> LocateByNameAsync(
+        TenantReadScope scope,
+        string name,
+        CancellationToken cancellationToken)
+    {
+        var id = TestBackupSource.IdOf(name);
+        return await LocateAsync(scope, id, cancellationToken) is { } group ? new(id, group) : null;
+    }
+
     public async Task<string?> LocateAsync(
         TenantReadScope scope,
         string resourceId,

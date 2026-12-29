@@ -185,6 +185,75 @@ public sealed class BackupPolicyCommandTests(
             await HistoryAsync(stopping.Id));
     }
 
+    /// <summary>A user is refused with the version that they saw, and Git with the one in the approved plan.</summary>
+    [Fact]
+    public async Task Git_does_not_remove_a_policy_that_changed_after_the_approval()
+    {
+        await PrepareAsync();
+        await ApplyAsync(StorageManifest(), PolicyManifest());
+
+        var run = await RunRemovalAsync(
+            [.. PostgresSnapshot(), StorageManifest()],
+            () => Policies.UpdateOneAsync(
+                item => item.Name == Declared,
+                Builders<BackupPolicy>.Update.Inc(item => item.Revision, 1)));
+
+        Assert.Contains(run.Diagnostics, item => item.Code == nameof(GitLifecycleApprovalStale));
+        Assert.IsNotType<StoppingBackupPolicy>((await PolicyAsync(Declared)).Lifecycle);
+    }
+
+    /// <summary>`BackupWriteApiTests` has the same creations of a user.</summary>
+    [Theory]
+    [InlineData("metadata: { name: from-gitops }", "metadata: { name: Not-a-name }", "metadata.name")]
+    [InlineData("kind: PostgresCluster, name: database", "kind: Secret, name: storage-keys", "spec.service")]
+    public async Task A_manifest_with_an_invalid_name_or_without_a_database_is_refused(
+        string valid,
+        string refused,
+        string field)
+    {
+        await PrepareAsync();
+        var policy = PolicyManifest();
+        Assert.Contains(valid, policy.Content, StringComparison.Ordinal);
+
+        var result = await Apply(
+        [
+            .. PostgresSnapshot(), StorageManifest(),
+            policy with { Content = policy.Content.Replace(valid, refused, StringComparison.Ordinal) },
+        ]);
+
+        Assert.Equal(RepositoryPipelineStatus.InvalidSnapshot, result.Status);
+        Assert.Equal(field, Assert.Single(result.Snapshot.Diagnostics).Field);
+        Assert.Equal(0, await Destinations.CountDocumentsAsync(FilterDefinition<BackupDestination>.Empty));
+        await AssertNoPolicyAsync();
+    }
+
+    /// <summary>Git stores a destination before the binding of its keys, and no backups without that binding.</summary>
+    [Fact]
+    public async Task A_manifest_with_a_key_that_the_secret_does_not_have_sets_up_no_backups()
+    {
+        await PrepareAsync();
+        var storage = StorageManifest();
+
+        var result = await Apply(
+        [
+            .. PostgresSnapshot(), PolicyManifest(),
+            storage with
+            {
+                Content = storage.Content
+                    .Replace("secretAccessKeyKey: secret", "secretAccessKeyKey: absent", StringComparison.Ordinal)
+                    .Replace("secret: secret }", "absent: absent }", StringComparison.Ordinal),
+            },
+        ]);
+
+        await AssertBlockedAsync(result, "DeclarationDependencyBlocked");
+        var receipts = await Services.GetRequiredService<IMongoCollection<GitOperationReceipt>>()
+            .Find(item => item.RunId == result.Context!.RunId)
+            .ToListAsync();
+        Assert.Contains(receipts, item => item is { Kind: "SecretBinding", Blocker: "SecretKeyUnavailable" });
+        Assert.Empty((await SecretAsync()).Bindings);
+        await AssertNoPolicyAsync();
+    }
+
     [Fact]
     public async Task Git_cannot_remove_a_destination_while_an_archive_uses_it()
     {

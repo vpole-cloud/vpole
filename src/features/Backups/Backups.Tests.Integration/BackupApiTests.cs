@@ -70,9 +70,7 @@ public sealed class BackupApiTests(
         await using var host = await setup.StartAsync();
         using var client = BackupTestSetup.Client(host, tenant);
         var destinationInput = await BackupTestSetup.StorageAsync(client);
-        using var destinationResponse = await client.PostAsJsonAsync(Route + "/destinations", destinationInput);
-        destinationResponse.EnsureSuccessStatusCode();
-        var destination = (await destinationResponse.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
+        var destination = await client.ConnectAsync(destinationInput);
         await using var scope = host.Services.CreateAsyncScope();
         var provider = host.Services.GetRequiredService<TestBackupProvider>();
         var sourceId = ObjectId.GenerateNewId().ToString();
@@ -82,11 +80,7 @@ public sealed class BackupApiTests(
             ResourceTypeId.Create(provider.ResourceType),
             sourceId,
             ObjectId.GenerateNewId().ToString());
-        using var response = await client.PostAsJsonAsync(
-            Route + "/policies",
-            new BackupPolicyInput("daily", provider.ResourceType, sourceId, destination.Id, "0 2 * * *", false, 30));
-        response.EnsureSuccessStatusCode();
-        var policy = (await response.Content.ReadFromJsonAsync<BackupPolicyDto>())!;
+        var policy = await client.BackUpAsync(sourceId, destination);
         var outbox = mongo.Database.GetCollection<OutboxMessage>("OutboxMessages");
         var row = await outbox.Find(message => message.EventType == "pole.backups/v1/policy-work-requested")
             .SingleAsync();
@@ -234,9 +228,7 @@ public sealed class BackupApiTests(
         await using var host = await setup.StartAsync(failOperation: true);
         using var client = BackupTestSetup.Client(host, tenant);
         var input = await BackupTestSetup.StorageAsync(client);
-        using var destinationResponse = await client.PostAsJsonAsync(Route + "/destinations", input);
-        destinationResponse.EnsureSuccessStatusCode();
-        var destination = (await destinationResponse.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
+        var destination = await client.ConnectAsync(input);
         await using var scope = host.Services.CreateAsyncScope();
         var provider = host.Services.GetRequiredService<TestBackupProvider>();
         var sourceId = ObjectId.GenerateNewId().ToString();
@@ -246,11 +238,7 @@ public sealed class BackupApiTests(
             ResourceTypeId.Create(provider.ResourceType),
             sourceId,
             ObjectId.GenerateNewId().ToString());
-        using var policyResponse = await client.PostAsJsonAsync(
-            Route + "/policies",
-            new BackupPolicyInput("daily", provider.ResourceType, sourceId, destination.Id, "0 2 * * *", false, 30));
-        policyResponse.EnsureSuccessStatusCode();
-        var policy = (await policyResponse.Content.ReadFromJsonAsync<BackupPolicyDto>())!;
+        var policy = await client.BackUpAsync(sourceId, destination);
         var outbox = mongo.Database.GetCollection<OutboxMessage>("OutboxMessages");
         var baseline = await outbox.CountDocumentsAsync(_ => true);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -435,15 +423,21 @@ public sealed class BackupApiTests(
     {
         await using var host = await setup.StartAsync();
         using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
-        var input = await BackupTestSetup.StorageAsync(client);
+        var valid = (await BackupTestSetup.StorageAsync(client)).Creation();
 
         foreach (var (body, field) in new[]
                  {
-                     (input with { Name = new string('a', 31) }, "Body.Name"),
-                     (input with { Endpoint = "https://user:password@example.test" }, "Body.Endpoint"),
-                     (input with { Bucket = "INVALID" }, "Body.Bucket"),
-                     (input with { Prefix = "../escape" }, "Body.Prefix"),
-                     (input with { SecretAccessKeyKey = input.AccessKeyIdKey }, "Body.SecretAccessKeyKey"),
+                     (valid with { Name = new string('a', 31) }, "Name"),
+                     (valid with { Endpoint = "https://user:password@example.test" }, "Endpoint"),
+                     (valid with { Bucket = "INVALID" }, "Bucket"),
+                     (valid with { Prefix = "../escape" }, "Prefix"),
+                     (valid with
+                     {
+                         Credentials = valid.Credentials with
+                         {
+                             SecretAccessKeyKey = valid.Credentials.AccessKeyIdKey
+                         }
+                     }, "Credentials.SecretAccessKeyKey"),
                  })
         {
             using var response = await client.PostAsJsonAsync(Route + "/destinations", body);
@@ -463,21 +457,13 @@ public sealed class BackupApiTests(
     {
         await using var host = await setup.StartAsync();
         using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
-        var id = ObjectId.GenerateNewId().ToString();
-        var policy = new BackupPolicyInput(
-            new string('a', 31),
-            host.Services.GetRequiredService<TestBackupProvider>().ResourceType,
-            id,
-            id,
-            "0 2 * * *",
-            false,
-            30);
+        var policy = BackupRequests.Policy("any", "any") with { Name = new string('a', 31) };
 
-        using var response = await client.PostAsJsonAsync(Route + "/policies", policy);
+        using var response = await client.PostPolicyAsync(policy);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.True(problem.RootElement.GetProperty("errors").TryGetProperty("Body.Name", out _));
+        Assert.True(problem.RootElement.GetProperty("errors").TryGetProperty("Name", out _));
     }
 
     [Fact]
@@ -486,11 +472,11 @@ public sealed class BackupApiTests(
         await using var host = await setup.StartAsync();
         using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
         var input = await BackupTestSetup.StorageAsync(client);
-        using var created = await client.PostAsJsonAsync(Route + "/destinations", input);
+        using var created = await client.PostDestinationAsync(input);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        var item = await created.Content.ReadFromJsonAsync<BackupDestinationDto>();
-        Assert.NotNull(item);
         using var read = await client.GetAsync(created.Headers.Location);
+        var item = await read.Content.ReadFromJsonAsync<BackupDestinationDto>();
+        Assert.NotNull(item);
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
         Assert.DoesNotContain("catalog-private-value", await read.Content.ReadAsStringAsync());
         var grants = host.Services.CreateAsyncScope();
@@ -586,29 +572,18 @@ public sealed class BackupApiTests(
         await using var host = await setup.StartAsync(failDestination: true);
         using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
         var input = await BackupTestSetup.StorageAsync(client);
-        await using var scope = host.Services.CreateAsyncScope();
-        var save = scope.ServiceProvider.GetRequiredService<BackupDestinationWrites>();
-        var id = ObjectId.GenerateNewId().ToString();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => save.CreateAsync(
-            new(TestPlatformDefaults.TenantId, id, input, BackupTestSetup.Actor),
-            default));
+        var secrets = mongo.Database.GetCollection<BsonDocument>("Secrets");
+        var before = await secrets.Find(FilterDefinition<BsonDocument>.Empty).SingleAsync();
+
+        using var response = await client.PostDestinationAsync(input);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Equal(
             0,
             await mongo.Database
                 .GetCollection<BackupDestination>("BackupDestinations")
                 .CountDocumentsAsync(FilterDefinition<BackupDestination>.Empty));
-        var use = scope.ServiceProvider.GetRequiredService<ReadConsumerSecretValues>();
-        var grant = await use(
-            new(
-                TestPlatformDefaults.TenantId,
-                input.ResourceGroupId,
-                input.IsolationScopeId,
-                BackupResourceTypes.Destination,
-                id,
-                input.CredentialSecretId,
-                [input.AccessKeyIdKey, input.SecretAccessKeyKey]),
-            default);
-        Assert.IsType<ConsumerSecretAccessDenied>(grant.Value);
+        Assert.Equal(before, await secrets.Find(FilterDefinition<BsonDocument>.Empty).SingleAsync());
     }
 
     [Fact]
@@ -617,9 +592,7 @@ public sealed class BackupApiTests(
         await using var host = await setup.StartAsync();
         using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
         var input = await BackupTestSetup.StorageAsync(client);
-        using var created = await client.PostAsJsonAsync(Route + "/destinations", input);
-        created.EnsureSuccessStatusCode();
-        var destination = (await created.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
+        var destination = await client.ConnectAsync(input);
         var sourceType = ResourceTypeId.Create(host.Services.GetRequiredService<TestBackupProvider>().ResourceType);
         var sourceId = ObjectId.GenerateNewId().ToString();
         await using var scope = host.Services.CreateAsyncScope();
@@ -631,9 +604,7 @@ public sealed class BackupApiTests(
             ObjectId.GenerateNewId().ToString());
         host.Services.GetRequiredService<TestDeploymentTargetLookup>().ChangeWorkloadConfiguration();
 
-        using var accepted = await client.PostAsJsonAsync(
-            Route + "/policies",
-            new BackupPolicyInput("daily", sourceType.Value, sourceId, destination.Id, "0 2 * * *", false, 30));
+        using var accepted = await client.PostPolicyAsync(BackupRequests.Policy(sourceId, destination.Name));
 
         Assert.True(accepted.StatusCode == HttpStatusCode.Created, await accepted.Content.ReadAsStringAsync());
     }
@@ -644,9 +615,7 @@ public sealed class BackupApiTests(
         await using var host = await setup.StartAsync();
         using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
         var input = await BackupTestSetup.StorageAsync(client);
-        using var created = await client.PostAsJsonAsync(Route + "/destinations", input);
-        created.EnsureSuccessStatusCode();
-        var destination = (await created.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
+        var destination = await client.ConnectAsync(input);
         var provider = host.Services.GetRequiredService<TestBackupProvider>();
         var sourceType = ResourceTypeId.Create(provider.ResourceType);
         var sourceId = ObjectId.GenerateNewId().ToString();
@@ -654,17 +623,14 @@ public sealed class BackupApiTests(
         await using var scope = host.Services.CreateAsyncScope();
         await setup.SeedSourceAsync(scope.ServiceProvider, input, sourceType, sourceId, sourceDeployment);
 
-        var policy = new BackupPolicyInput("daily", sourceType.Value, sourceId, destination.Id, "0 2 * * *", false, 30);
-        using var accepted = await client.PostAsJsonAsync(Route + "/policies", policy);
-        Assert.True(accepted.StatusCode == HttpStatusCode.Created, await accepted.Content.ReadAsStringAsync());
-        var saved = (await accepted.Content.ReadFromJsonAsync<BackupPolicyDto>())!;
+        var saved = await client.BackUpAsync(sourceId, destination);
         var archive = await mongo.Database
             .GetCollection<BackupArchive>("BackupArchives")
             .Find(a => a.Id == saved.ArchiveId)
             .SingleAsync();
         var deployment = mongo.Database.GetCollection<ResourceDeployment>("ResourceDeployments");
         var retained = await deployment.Find(p => p.Id == archive.Placement.CredentialDeploymentId).SingleAsync();
-        Assert.Equal(sourceType.Value, policy.ResourceType);
+        Assert.Equal(sourceType.Value, saved.ResourceType);
         Assert.Equal("pole/backup-destination", retained.ResourceType);
         Assert.Equal(destination.Id, retained.ResourceId);
         Assert.Equal(archive.Placement.RuntimeCellId, retained.RuntimeCellId);
@@ -862,20 +828,14 @@ public sealed class BackupApiTests(
         await using var host = await setup.StartAsync();
         using var client = BackupTestSetup.Client(host, tenant);
         var input = await BackupTestSetup.StorageAsync(client);
-        using var destinationResponse = await client.PostAsJsonAsync(Route + "/destinations", input);
-        destinationResponse.EnsureSuccessStatusCode();
-        var destination = (await destinationResponse.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
+        var destination = await client.ConnectAsync(input);
         var provider = host.Services.GetRequiredService<TestBackupProvider>();
         var type = ResourceTypeId.Create(provider.ResourceType);
         var sourceId = ObjectId.GenerateNewId().ToString();
         await using var scope = host.Services.CreateAsyncScope();
         var services = scope.ServiceProvider;
         await setup.SeedSourceAsync(services, input, type, sourceId, ObjectId.GenerateNewId().ToString());
-        using var policyResponse = await client.PostAsJsonAsync(
-            Route + "/policies",
-            new BackupPolicyInput("daily", type.Value, sourceId, destination.Id, "0 2 * * *", false, 30));
-        policyResponse.EnsureSuccessStatusCode();
-        var policy = (await policyResponse.Content.ReadFromJsonAsync<BackupPolicyDto>())!;
+        var policy = await client.BackUpAsync(sourceId, destination);
         provider.Catalog = [new("base", DateTimeOffset.UtcNow.AddHours(-2))];
         var body = new { backupId = "base", idempotencyKey = "restore", confirmed = true, name = "new-database" };
         using var response = await client.PostAsJsonAsync(Route + "/archives/" + policy.ArchiveId + "/restores", body);

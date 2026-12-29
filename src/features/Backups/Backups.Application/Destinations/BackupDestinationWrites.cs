@@ -5,7 +5,6 @@ using System.Collections.Immutable;
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.Backups.Application.Common;
-using Pole.Features.Backups.Application.Configuration;
 using Pole.Features.Backups.Application.Mongo;
 using Pole.Features.Backups.Domain;
 using Pole.Features.Outbox.Contracts;
@@ -13,13 +12,6 @@ using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Secrets.Contracts;
 
 namespace Pole.Features.Backups.Application.Destinations;
-
-public sealed record CreateBackupDestinationCommand(
-    string TenantId,
-    string Id,
-    BackupDestinationInput Input,
-    AuditActor Actor
-);
 
 /// <summary>A destination to store under an ID that its sender chose.</summary>
 internal sealed record NewBackupDestination(
@@ -61,61 +53,14 @@ internal union StoreBackupDestinationOutcome(
     BackupDestinationCredentialGrantDenied,
     BackupCredentialKeysMissing);
 
-public union CreateBackupDestinationWriteOutcome(
-    BackupDestination,
-    BackupDestinationNameAlreadyExists,
-    BackupDestinationScopeUnavailable,
-    BackupDestinationRegistrationConflict,
-    BackupDestinationCredentialGrantDenied);
-
 public sealed class BackupDestinationWrites(
     IMongoCollection<BackupDestination> destinations,
-    MongoRunTransaction transactions,
     AdmitResourceScopeReference admitScope,
     IResourceRegistrar registrar,
     GrantConsumerSecretAccess grant,
-    StoreOutboxWrites outbox,
-    BackupAuditTrail audit
+    StoreOutboxWrites outbox
 )
 {
-    public Task<CreateBackupDestinationWriteOutcome> CreateAsync(
-        CreateBackupDestinationCommand command,
-        CancellationToken ct) => transactions.InvokeOutcomeAsync<CreateBackupDestinationWriteOutcome>(
-        async (transaction, token) =>
-        {
-            var stored = await StoreAsync(
-                new(
-                    command.TenantId,
-                    command.Id,
-                    command.Input.Name,
-                    command.Input.ResourceGroupId,
-                    command.Input.IsolationScopeId,
-                    command.Input.Storage()),
-                BackupCredentialGrantPolicy.GrantSelectedKeys,
-                transaction.Session,
-                token);
-            CreateBackupDestinationWriteOutcome result = stored switch
-            {
-                BackupDestination destination => destination,
-                BackupDestinationNameAlreadyExists error => error,
-                BackupDestinationScopeUnavailable error => error,
-                BackupDestinationRegistrationConflict error => error,
-                BackupDestinationCredentialGrantDenied error => error,
-                BackupCredentialKeysMissing => new BackupDestinationCredentialGrantDenied(),
-            };
-            if (result is not BackupDestination created)
-                return transaction.Abort(result);
-
-            await audit.AppendAsync(
-                created.TenantId,
-                BackupAudit.DestinationCreatedEntry(created),
-                command.Actor,
-                transaction.Session,
-                token);
-            return transaction.Commit(result);
-        },
-        ct);
-
     /// <summary>
     ///     Stores a destination in the caller's transaction, which also records it in the audit log and must abort on every
     ///     refusal.

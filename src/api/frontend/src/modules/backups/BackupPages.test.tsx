@@ -248,7 +248,7 @@ beforeEach(() => {
     if (answer) return answer()
     if (method === 'DELETE') return Promise.resolve(new Response(null, { status: 204 }))
     if (method === 'PUT') return jsonResponse({ id: server.policies[0].id, revision: 9 })
-    if (method !== 'GET') return jsonResponse({ ...server.policies[0], id: 'written', revision: 9 })
+    if (method !== 'GET') return jsonResponse({ id: 'written', revision: 9 })
     const copies = /^\/api\/v1\/backups\/archives\/([^/]+)\/backups$/.exec(path)
     if (copies) return jsonResponse(server.copies[copies[1]] ?? [])
     switch (path) {
@@ -266,6 +266,10 @@ beforeEach(() => {
         return jsonResponse({ items: server.secrets, nextCursor: null })
       case '/api/v1/resource-groups':
         return jsonResponse({ items: [{ id: 'group', name: 'Applications' }], totalCount: 1 })
+      case '/api/v1/resource-groups/group':
+        return jsonResponse({ id: 'group', name: 'Applications' })
+      case '/api/v1/resource-groups/group/isolation-scopes':
+        return jsonResponse([{ id: 'scope', name: 'default' }])
       case '/api/v1/cluster':
         return jsonResponse(openCluster)
       case '/api/v1/compute-profiles/available':
@@ -955,9 +959,8 @@ it('sets up backups for a database and opens its page', async () => {
       query: '',
       body: {
         name: 'staging-db-backups',
-        resourceType: 'pole/postgresql',
-        resourceId: 'staging-id',
-        destinationId: 'offsite',
+        service: { kind: 'PostgresCluster', name: 'Staging DB' },
+        destination: 'offsite-s3',
         schedule: '0 2 * * *',
         suspended: false,
         retentionDays: 30,
@@ -965,6 +968,35 @@ it('sets up backups for a database and opens its page', async () => {
     },
   ])
   expect(window.location.pathname).toBe('/backups/staging-id')
+})
+
+it('shows a taken policy name at its field, which is closed at first', async () => {
+  answers['POST /policies'] = () =>
+    problem('A backup policy with this name exists', 409, 'backups.policy-name-exists')
+  await open('/backups/new?database=staging-id')
+  await fill('Storage', 'offsite')
+  expect(text()).not.toContain('Policy name')
+  await submit()
+  expect(field('Policy name').getAttribute('aria-invalid')).toBe('true')
+  expect(text()).toContain('Other backups have this name.')
+  await fill('Policy name', 'staging-nightly')
+  expect(text()).not.toContain('Other backups have this name.')
+  delete answers['POST /policies']
+  await submit()
+  expect(writes.map((item) => item.body.name)).toEqual(['staging-db-backups', 'staging-nightly'])
+})
+
+it('forgets a taken policy name when another database is chosen', async () => {
+  server.clusters.push({ ...server.clusters[1], id: 'third-id', name: 'third' })
+  answers['POST /policies'] = () =>
+    problem('A backup policy with this name exists', 409, 'backups.policy-name-exists')
+  await open('/backups/new?database=staging-id')
+  await fill('Storage', 'offsite')
+  await submit()
+  expect(text()).toContain('Other backups have this name.')
+  await fill('Database', 'third-id')
+  expect((field('Policy name') as HTMLInputElement).value).toBe('third-backups')
+  expect(text()).not.toContain('Other backups have this name.')
 })
 
 it('proposes a policy name that fits the limit, also for a long database name', async () => {
@@ -1156,7 +1188,7 @@ it('tells the two runs of the repeated hour of a clock change apart', async () =
 // --- Storage -----------------------------------------------------------------------------------
 
 it('connects a storage with the group and the scope of its secret', async () => {
-  answers['POST /destinations'] = () => jsonResponse({ ...server.destinations[0], id: 'new-one' })
+  answers['POST /destinations'] = () => jsonResponse({ id: 'new-one', revision: 1 }, 201)
   await open('/backups/storage/new')
   expect((field('Name') as HTMLInputElement).maxLength).toBe(resourceNameMaximumLength)
   await fill('Name', 'second')
@@ -1176,18 +1208,32 @@ it('connects a storage with the group and the scope of its secret', async () => 
       query: '',
       body: {
         name: 'second',
-        resourceGroupId: 'group',
-        isolationScopeId: 'scope',
+        resourceGroup: 'Applications',
+        isolationScope: 'default',
         endpoint: 'https://s3.example.org',
         bucket: 'more-copies',
         prefix: '',
-        credentialSecretId: 'keys',
-        accessKeyIdKey: 'ACCESS_KEY_ID',
-        secretAccessKeyKey: 'OTHER',
+        credentials: {
+          secret: 'storage-keys',
+          accessKeyIdKey: 'ACCESS_KEY_ID',
+          secretAccessKeyKey: 'OTHER',
+        },
       },
     },
   ])
   expect(window.location.pathname).toBe('/backups/storage/new-one')
+})
+
+it('sends nothing when the isolation scope of the secret is gone', async () => {
+  server.secrets[0].isolationScopeId = 'gone'
+  await open('/backups/storage/new')
+  await fill('Name', 'second')
+  await fill('S3 endpoint', 'https://s3.example.org')
+  await fill('Bucket', 'more-copies')
+  await fill('Secret', 'keys')
+  await submit()
+  expect(writes).toEqual([])
+  expect(text()).toContain('The isolation scope of this secret was not found.')
 })
 
 it('names the databases that still have copies in a storage instead of disconnecting it', async () => {

@@ -196,7 +196,10 @@ public abstract class ResourceGroupReadScopeContractTestBase(
         await AssertForbiddenAsync(Create(VisibleA.Id));
         var hidden = Create(Hidden.Id);
         if (CreatesByGroupName)
-            await AssertNotFoundAsync(new HttpMethod(hidden.Method), hidden.Route, hidden.Body);
+            // The request can name other resources, whose own 404 would hide that the group was accepted.
+            Assert.Contains(
+                "resource-groups.not-found",
+                await AssertNotFoundAsync(new HttpMethod(hidden.Method), hidden.Route, hidden.Body));
         else
             await AssertForbiddenAsync(hidden);
 

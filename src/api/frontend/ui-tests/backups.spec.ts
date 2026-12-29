@@ -167,7 +167,7 @@ test('the keyboard is enough to set up backups', async ({ page, api }) => {
   const created = backupPolicy('created', { resourceId: 'pg-staging', archiveId: 'archive-new' })
   api.on('POST', `${root}/policies`, () => {
     state.policies = [...state.policies, created]
-    return { status: 201, body: created }
+    return { status: 201, body: { id: created.id, revision: created.revision } }
   })
 
   await page.goto('/backups')
@@ -189,8 +189,8 @@ test('the keyboard is enough to set up backups', async ({ page, api }) => {
   const [request] = api.requestsTo('POST', `${root}/policies`)
   expect(request.body).toMatchObject({
     name: 'staging-backups',
-    resourceId: 'pg-staging',
-    destinationId: s3.id,
+    service: { kind: 'PostgresCluster', name: 'staging' },
+    destination: s3.name,
   })
   // Back leads to the list and not to the form that was sent.
   await page.goBack()

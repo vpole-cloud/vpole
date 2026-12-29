@@ -329,8 +329,8 @@ permission there, after validation and the active-tenant checks, and handlers ne
   `IResourceGroupLocator<TResource>` finds the group within `ReadScope`; a missing resource or one
   outside the scope gets the feature's own 404. Otherwise `Has(permission, group)` decides.
 - `ITenantNamedResourceOperation` with `ResourceType`, `ResourceId` and `ResourceTypeField`: an
-  existing resource whose type the request names at runtime, such as the source of a new backup
-  policy. It resolves through the named locators (see [multi-resource operations](#multi-resource-operations)):
+  existing resource whose type the request names at runtime, such as the resource of a telemetry
+  binding. It resolves through the named locators (see [multi-resource operations](#multi-resource-operations)):
   a hidden or missing resource is that type's own 404, an unregistered type is a 400 keyed by
   `ResourceTypeField`. When the server fixes the type, such as a feature naming another feature's type
   it cannot reference, `ResourceTypeField` is `null` and an unregistered type is a server error.
@@ -340,7 +340,7 @@ permission there, after validation and the active-tenant checks, and handlers ne
   `ResourceGroupName`: the same two checks for a command that names its resource or the group of a new one
   (see [targets given by name](#targets-given-by-name)).
 - `ITenantResourceByKindOperation` with `PrimaryResource` and `PrimaryResourceKindField`: an existing resource that the
-  request gives by its manifest kind and name, such as the source of a new connection (see
+  request gives by its manifest kind and name, such as the source of a new connection or backup policy (see
   [targets given by kind and name](#targets-given-by-kind-and-name)).
 - `ITenantAllResourceGroupsOperation`: an object outside every existing group, such as a new resource
   group. The permission must be granted in every group of the tenant (`ReadScopeFor(permission)` is

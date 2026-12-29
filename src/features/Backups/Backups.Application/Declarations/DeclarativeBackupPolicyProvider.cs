@@ -7,6 +7,7 @@ using Pole.Database;
 using Pole.Features.Backups.Application.Commands;
 using Pole.Features.Backups.Application.Configuration;
 using Pole.Features.Backups.Application.Mongo;
+using Pole.Features.Backups.Application.Providers;
 using Pole.Features.Backups.Contracts;
 using Pole.Features.Backups.Domain;
 using Pole.Features.Core.Multitenancy;
@@ -36,7 +37,7 @@ internal sealed class DeclarativeBackupPolicyProvider(
     IGitOperationCommands commands,
     IMediator mediator,
     MongoRunTransaction transactions,
-    IEnumerable<IBackupProvider> services,
+    FindBackupSourceKind sources,
     LoadResourceRegistrationPlanningSnapshot loadRegistration,
     FenceResourceRegistrationPlanningSnapshot fenceRegistration,
     LoadResourceDeploymentPlanningSnapshot loadPlacements,
@@ -46,10 +47,6 @@ internal sealed class DeclarativeBackupPolicyProvider(
 {
     /// <summary>The changed field of a policy that moves to another destination.</summary>
     private const string DestinationField = "configuration.destinationId";
-
-    private readonly IReadOnlyDictionary<string, IBackupProvider> providers = services.ToDictionary(
-        s => s.DeclarationKind,
-        StringComparer.Ordinal);
 
     public override string Kind => BackupDeclarationKinds.Policy;
     protected override GitLifecycleProtection Protection => GitLifecycleProtection.ConfigurationOnly;
@@ -62,18 +59,15 @@ internal sealed class DeclarativeBackupPolicyProvider(
     public override JsonElement NormalizeAndValidate(JsonElement spec)
     {
         var value = DeclarationJson.Read<BackupPolicyDeclaration>(spec);
-        DeclarationJson.Require(
-            value.Service is not null && DeclarationNames.Valid(value.Service.Name) && value.Service.Kind is not null &&
-            providers.ContainsKey(value.Service.Kind),
-            "spec.service");
+        var source = sources.Find(value.Service?.Kind);
+        DeclarationJson.Require(source is not null && DeclarationNames.Valid(value.Service?.Name), "spec.service");
         DeclarationJson.Require(DeclarationNames.Valid(value.Destination), "spec.destination");
         DeclarationJson.Require(
             value.Schedule is { Length: <= 120 } && UtcCronSchedule.TryParse(value.Schedule, out _),
             "spec.schedule");
         var cron = UtcCronSchedule.Parse(value.Schedule).Expression;
         DeclarationJson.Require(
-            providers[value.Service.Kind].ValidateSchedule(new(cron, value.Suspended, value.RetentionDays)) is
-                BackupScheduleAccepted,
+            source!.ValidateSchedule(new(cron, value.Suspended, value.RetentionDays)) is BackupScheduleAccepted,
             "spec.retentionDays");
         return DeclarationJson.Write(value with { Schedule = cron });
     }
@@ -123,9 +117,9 @@ internal sealed class DeclarativeBackupPolicyProvider(
         var spec = DeclarationJson.Read<BackupPolicyDeclaration>(read.Declaration.Spec);
         var resourceId = await read.ResolveAsync(spec.Service);
         var destinationId = await read.ResolveAsync(new(BackupDeclarationKinds.Destination, spec.Destination));
-        if (resourceId is null || destinationId is null || !providers.TryGetValue(spec.Service.Kind, out var provider))
+        if (resourceId is null || destinationId is null || sources.Find(spec.Service.Kind) is not { } source)
             return new BackupDeclarationReferenceUnavailable();
-        var type = ResourceTypeId.Create(provider.ResourceType);
+        var type = ResourceTypeId.Create(source.ResourceType);
         var input = new BackupPolicyInput(
             read.Declaration.Address.Name,
             type.Value,
@@ -159,23 +153,12 @@ internal sealed class DeclarativeBackupPolicyProvider(
             return new BackupDeclarationReferenceUnavailable();
         if (placement.IsolationScopeId != destination.IsolationScopeId)
             return new BackupDeclarationDestinationElsewhere();
-        if (fence)
-        {
-            var write = await destinations.UpdateOneAsync(
-                read.Session,
-                BackupConfigurationFilters<BackupDestination>.AtRevision(
-                    read.TenantId,
-                    destinationId,
-                    destination.Revision),
-                Builders<BackupDestination>.Update.Inc(d => d.ReferenceFence, 1),
-                cancellationToken: read.CancellationToken);
-            if (write.ModifiedCount != 1 ||
+        if (fence && (!await FenceDestinationAsync(read, destination) ||
                 await fenceRegistration(registration, read.Session, read.CancellationToken) is not
                     ResourceRegistrationSnapshotFenced ||
                 await fencePlacements(placements, read.Session, read.CancellationToken) is not
-                    ResourceDeploymentPlanningFenced)
-                return new BackupDeclarationReferenceUnavailable();
-        }
+                    ResourceDeploymentPlanningFenced))
+            return new BackupDeclarationReferenceUnavailable();
 
         return new ResolvedBackupDeclaration<BackupPolicyInput>(
             input,
@@ -198,6 +181,16 @@ internal sealed class DeclarativeBackupPolicyProvider(
                 ])
             });
     }
+
+    private async Task<bool> FenceDestinationAsync(BackupDeclarationRead read, BackupDestination destination) =>
+        (await destinations.UpdateOneAsync(
+            read.Session,
+            BackupConfigurationFilters<BackupDestination>.AtRevision(
+                read.TenantId,
+                destination.Id,
+                destination.Revision),
+            Builders<BackupDestination>.Update.Inc(d => d.ReferenceFence, 1),
+            cancellationToken: read.CancellationToken)).ModifiedCount == 1;
 
     protected override BackupDeclarationCommand Command(
         GitOperation operation,

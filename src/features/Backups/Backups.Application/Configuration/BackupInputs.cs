@@ -6,7 +6,7 @@ using Pole.Features.GitOps.Contracts;
 
 namespace Pole.Features.Backups.Application.Configuration;
 
-public sealed record BackupDestinationInput(
+internal sealed record BackupDestinationInput(
     string Name,
     string ResourceGroupId,
     string IsolationScopeId,
@@ -27,7 +27,7 @@ public sealed record BackupDestinationInput(
         SecretAccessKeyKey);
 }
 
-public sealed record BackupPolicyInput(
+internal sealed record BackupPolicyInput(
     string Name,
     string ResourceType,
     string ResourceId,

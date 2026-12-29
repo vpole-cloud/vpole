@@ -3,6 +3,7 @@
 
 using MongoDB.Driver;
 using Pole.Features.Backups.Application.Mongo;
+using Pole.Features.Backups.Application.Providers;
 using Pole.Features.Backups.Contracts;
 using Pole.Features.Backups.Domain;
 using Pole.Features.GitOps.Contracts;
@@ -14,15 +15,11 @@ namespace Pole.Features.Backups.Application.Declarations;
 internal sealed class BackupDeclarationDependencies(
     IMongoCollection<BackupPolicy> policies,
     IMongoCollection<BackupDestination> destinations,
-    IEnumerable<IBackupProvider> services,
+    FindBackupSourceKind sources,
     LoadResourceRegistrationPlanningSnapshot loadRegistration,
     FenceResourceRegistrationPlanningSnapshot fenceRegistration
 ) : IDeclarativeLifecycleDependencyProvider
 {
-    private readonly IReadOnlyDictionary<string, IBackupProvider> providers = services.ToDictionary(
-        p => p.DeclarationKind,
-        StringComparer.Ordinal);
-
     public string DependencyOwner => "Backups";
 
     public async Task<IReadOnlyList<GitLifecycleDependency>> ReadDependenciesAsync(
@@ -33,7 +30,7 @@ internal sealed class BackupDeclarationDependencies(
         FilterDefinition<BackupPolicy> filter;
         if (request.Resource.Address.Kind == BackupDeclarationKinds.Destination)
             filter = BackupsPolicyFilters.ForDestination(request.TenantId, request.Resource.ResourceId);
-        else if (providers.TryGetValue(request.Resource.Address.Kind, out var service))
+        else if (sources.Find(request.Resource.Address.Kind) is { } service)
             filter = BackupsPolicyFilters.ForSource(
                 request.TenantId,
                 service.ResourceType,
@@ -72,10 +69,10 @@ internal sealed class BackupDeclarationDependencies(
             if (result.MatchedCount == 0 && actual.Count > 0)
                 return new DeclarationPreconditionsChanged();
         }
-        else if (providers.TryGetValue(request.Resource.Address.Kind, out var provider))
+        else if (sources.Find(request.Resource.Address.Kind) is { } service)
         {
             var registration = await loadRegistration(
-                new(request.TenantId, ResourceTypeId.Create(provider.ResourceType), request.Resource.ResourceId),
+                new(request.TenantId, ResourceTypeId.Create(service.ResourceType), request.Resource.ResourceId),
                 session,
                 ct);
             if (registration is null
