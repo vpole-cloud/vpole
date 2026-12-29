@@ -208,7 +208,10 @@ not answer; `sandbox/scenario.test.ts` checks its answers against the OpenAPI do
 
 `ui-tests/shell.spec.ts` is the canonical example. Locate elements by role, label and text rather
 than CSS, and assert layout invariants (`ui-tests/support/layout.ts`) instead of screenshots, which
-wait for the console redesign. Each module spec has a desktop and phone, light and dark matrix of its
+wait for the console redesign. A test waits for the visible result of a scroll, resize or redraw,
+never for a frame or a fixed time, and expects an order of items only when the server promises it. Only
+a test that proves that nothing moved may wait for frames, as `ui-tests/live-log.spec.ts` does.
+Each module spec has a desktop and phone, light and dark matrix of its
 screens and notable states: the page fits the viewport, text reaches WCAG 4.5:1 contrast, the
 link of the open section stays visible, and long values wrap or scroll within their region. Keep
 presentation and UI-state checks here; Aspire E2E keeps the journeys that need real integration and

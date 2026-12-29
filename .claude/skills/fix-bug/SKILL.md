@@ -26,6 +26,7 @@ Accept a GitHub issue ID or a concrete bug report: $ARGUMENTS
 - Make the smallest change that addresses the demonstrated cause, not adjacent cleanup. Handle another bug as [bugs found during other work](../../../docs/feature-workflow.md#bugs-found-during-other-work) describes.
 - Make the regression test pass and run the focused owning suite selected through the `pole-test-runner` skill.
 - Broaden intermediate validation when the changed boundary or risk requires it; the selected publication verification below is mandatory.
+- End a turn only when every next step waits for somebody or something else. A running CI, review or lab run is no reason to stop while another step is free. A step that still needs an approval is not free.
 - Use the `pole-post-task-review` skill on the complete diff and correct clear in-scope defects.
 
 Report the reproduction, root cause, change, regression evidence, other checks, skipped checks, and remaining risk.

@@ -50,7 +50,8 @@ Follow the [epic rules](../../../docs/feature-workflow.md#epics) for ownership, 
    [epic rules](../../../docs/feature-workflow.md#epics) describe, and report each merge to the maintainer briefly.
    Then [clean up](../../../docs/feature-workflow.md#parallel-sessions) the issue session and its worktree.
 7. When an issue session stops without a message, read its state. If it waits for a permission prompt, tell the
-   maintainer which session to open; do not perform the blocked action for it.
+   maintainer which session to open; do not perform the blocked action for it. If it only waits for CI, a review or a
+   lab run and still has a free step, tell it to go on.
 8. Keep the epic notes to the current handoff, a table of issues (state, session, branch, pull request) and the
    decisions. Rewrite them instead of appending a log.
 
