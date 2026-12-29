@@ -13,7 +13,6 @@
 
     <ItemGroup>
         <InternalsVisibleTo Include="Pole.Tests.E2E"/>
-        <ProjectReference Include="..\..\examples\Blog\Blog.csproj" IsAspireProjectResource="true" ReferenceOutputAssembly="false"/>
         <ProjectReference Include="..\Pole.Server\Pole.Server.csproj" IsAspireProjectResource="true" ReferenceOutputAssembly="false"/>
     </ItemGroup>
 

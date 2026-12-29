@@ -15,8 +15,7 @@ Use the Aspire AppHost when a change must be verified against Pole's real local 
   deployment-target bootstrap and the core Aspire E2E resource-group flow both require one.
 
 The AppHost is `src/api/Pole.AppHost/Pole.AppHost.csproj`. It starts MongoDB 7.0 (pinned to match
-the integration-test fixture), Keycloak, RabbitMQ, the Pole API, and the Vite frontend. The sample
-`blog` project requires an explicit start.
+the integration-test fixture), Keycloak, RabbitMQ, the Pole API, and the Vite frontend.
 
 The local MongoDB resource explicitly uses plaintext transport through
 `WithoutHttpsCertificate()`. Aspire enables MongoDB TLS by default when a developer
