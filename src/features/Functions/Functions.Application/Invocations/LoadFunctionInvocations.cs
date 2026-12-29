@@ -10,6 +10,7 @@ namespace Pole.Features.Functions.Application.Invocations;
 public delegate Task<IReadOnlyList<FunctionInvocation>> LoadFunctionInvocations(
     FunctionApp functionApp,
     int take,
+    bool failedOnly,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoLoadFunctionInvocations(
@@ -19,8 +20,12 @@ internal sealed class MongoLoadFunctionInvocations(
     public async Task<IReadOnlyList<FunctionInvocation>> InvokeAsync(
         FunctionApp functionApp,
         int take,
+        bool failedOnly,
         CancellationToken cancellationToken = default) => await functionInvocations
-        .Find(FunctionInvocationFilters.ByFunctionApp(functionApp.TenantId, functionApp.Id))
+        .Find(
+            failedOnly
+                ? FunctionInvocationFilters.FailedOf(functionApp.TenantId, functionApp.Id)
+                : FunctionInvocationFilters.ByFunctionApp(functionApp.TenantId, functionApp.Id))
         .SortByDescending(invocation => invocation.CreatedAtUtc)
         .Limit(take)
         .ToListAsync(cancellationToken);

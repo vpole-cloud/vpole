@@ -6975,6 +6975,7 @@
     "/api/v1/function-apps/{Id}/invocations": {
       "get": {
         "tags": ["FunctionApps"],
+        "description": "Lists the timer runs that vPole keeps, newest first. With failedOnly=true it returns only runs that finally failed. A run that waits for its next attempt or was skipped is not included, and a run that a person retries leaves the list.",
         "operationId": "GetFunctionInvocations",
         "parameters": [
           {
@@ -7001,6 +7002,14 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "FailedOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           }
         ],

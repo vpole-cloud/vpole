@@ -36,6 +36,10 @@ public static class GetFunctionInvocations
                     });
                 })
             .WithName("GetFunctionInvocations")
+            .WithDescription(
+                "Lists the timer runs that vPole keeps, newest first. With failedOnly=true it returns only runs that " +
+                "finally failed. A run that waits for its next attempt or was skipped is not included, and a run that " +
+                "a person retries leaves the list.")
             .Produces<IReadOnlyList<FunctionInvocationDto>>();
         return app;
     }
@@ -64,7 +68,8 @@ public sealed record FunctionInvocationDto(
 public sealed record GetFunctionInvocationsRequest(
     [FromRoute] string Id,
     [FromQuery] int Take,
-    [FromTenantHeader] string TenantId
+    [FromTenantHeader] string TenantId,
+    [FromQuery] bool FailedOnly = false
 ) : IMediatorRequest<GetFunctionInvocationsOutcome>, ITenantResourceByIdOperation<FunctionApp>;
 
 public union GetFunctionInvocationsOutcome(IReadOnlyList<FunctionInvocationDto>, FunctionAppNotFound);
@@ -82,7 +87,7 @@ public sealed class GetFunctionInvocationsHandler(
         if (app is null)
             return new FunctionAppNotFound(request.Id);
         var take = request.Take == 0 ? 50 : Math.Clamp(request.Take, 1, 200);
-        var invocations = await loadFunctionInvocations(app, take, cancellationToken);
+        var invocations = await loadFunctionInvocations(app, take, request.FailedOnly, cancellationToken);
         return invocations.Select(FunctionInvocationDtoFactory.Create).ToArray();
     }
 }
