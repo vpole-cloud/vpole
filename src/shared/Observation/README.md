@@ -86,5 +86,5 @@ provider/native reads, production DI, owner source loss, burst/trailing samples 
 `SharedObservationLifecycleTests` owns engine/read-budget cases that do not require Mongo; feature tests
 retain ownership, tenant, storage completeness and protocol-specific checks. Architecture tests
 protect feature/project dependency direction. Run a current solution build before test commands.
-Before publishing, use `scripts/quality_gate.py run --profile full`; focused tests do not
-replace live Kubernetes, Aspire E2E or other publication lanes.
+A change here needs a [full CI run](../../../docs/agent-delivery.md#local-and-ci-gate-profiles) before the
+merge; focused tests do not replace live Kubernetes, Aspire E2E or other publication lanes.

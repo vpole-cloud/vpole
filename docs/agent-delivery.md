@@ -160,7 +160,7 @@ selected lanes. Unknown or unproven changes retain behavioral verification.
 | Formatting              | Existing regular files, unchanged executable mode; supported syntax/structured-value proof | Proof, current formatter, diff check and self-review; no behavioral suites                                           |
 | Templates/generator     | Starter inputs or owned generator/checker and their tests                                  | Generated solution build, formatting, full architecture and generated unit/Mongo suites; automation for tool changes |
 | Template formatting     | Proven unchanged generated C# tokens or project XML values                                 | Generate output and run its formatting checks; no Mongo rerun                                                        |
-| Behavioral or uncertain | Runtime/build/dependencies, analyzers, gate/CI mechanisms, unsupported proofs              | Local `draft` profile, then every PR-profile suite in PR CI; local full profile for broad/infrastructure changes     |
+| Behavioral or uncertain | Runtime/build/dependencies, analyzers, gate/CI mechanisms, unsupported proofs              | Local `draft` profile, then every PR-profile suite in PR CI; a full CI run before the merge for broad/infrastructure |
 
 The default `python3 scripts/quality_gate.py run` (`--profile draft`) selects these obligations; mixed
 changes take their union. For behavioral changes the draft profile runs restore/build, the OpenAPI
@@ -171,7 +171,8 @@ touched `src/features/<Feature>/`, without coverage. It adds frontend Vitest, li
 tests stay in PR CI. When a change edits those tests, run the affected classes with the `pole-test-runner`
 skill before opening the pull request; that they compile proves nothing about them. PR CI does not run Kubernetes
 tests and data-plane scenarios. When a change edits those, they need a successful run on the lab, local or in a full
-CI run, before the merge. This does not replace the local full profile for broad and infrastructure changes.
+CI run, before the merge. Broad and infrastructure changes need a green full CI run before the merge. It replaces a
+local `--profile full`, which stays available but is not required.
 `--profile pr` runs the complete PR profile locally, for example to reproduce
 a CI failure. `--profile full` explicitly forces every lane, including Kubernetes and
 Aspire E2E on the lab, after `bash infrastructure/kubernetes-lab/lab.sh up`. CI uses the same selection for
