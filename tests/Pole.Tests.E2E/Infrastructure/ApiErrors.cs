@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Text.RegularExpressions;
+using Pole.Testing;
 
 namespace Pole.Tests.E2E.Infrastructure;
 
@@ -16,7 +17,8 @@ internal static class ApiErrors
     private const string None = "none";
     private const string Unlisted = "unlisted";
 
-    // Only a header starts without indentation: the console formatter indents every line of a message.
+    // The console formatter indents every line of a message, so an imitated header is no header. The exception is a
+    // lone carriage return in a message, which can bring one identifier out as a logger. The export proves it again.
     private static readonly Regex Header = Pattern(
         @"\A(\x1B\[[0-9;]{1,8}m)*(?<level>trce|dbug|info|warn|fail|crit)(\x1B\[[0-9;]{1,8}m)*: (?<category>[^\[\]]{1,512})\[-?[0-9]{1,10}\]\z");
 
@@ -25,6 +27,8 @@ internal static class ApiErrors
 
     private static readonly Regex Frame = Pattern(
         @"\A +at .* in (.*/)?(?<file>src/[A-Za-z0-9_./-]{1,280}\.(cs|fs)):line (?<line>[0-9]{1,7})\z");
+
+    private static readonly Lazy<string> Root = new(RepositoryPaths.FindRoot);
 
     /// <summary>Adds the failure code and the errors as the last lines, which is where the evidence export looks.</summary>
     internal static string AppendTo(
@@ -108,6 +112,9 @@ internal static class ApiErrors
 
     private static string Listed(string name) => Name.IsMatch(name) ? name : Unlisted;
 
+    private static bool IsOurs(string file) =>
+        !file.Contains("..", StringComparison.Ordinal) && File.Exists(Path.Combine(Root.Value, file));
+
     private static Regex Pattern(string pattern) => new(
         pattern,
         RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture | RegexOptions.NonBacktracking);
@@ -125,10 +132,11 @@ internal static class ApiErrors
             if (line.Length > 16_384)
                 return;
             // The first frame in our source is the deepest one, because an inner exception is printed first.
+            // Libraries also have paths below src/, and a message can imitate a frame, so the file must exist here.
             if (line.TrimStart().StartsWith("at ", StringComparison.Ordinal))
             {
                 var frame = Frame.Match(line);
-                if (_location == None && frame.Success)
+                if (_location == None && frame.Success && IsOurs(frame.Groups["file"].Value))
                     _location = $"{frame.Groups["file"].Value}:{frame.Groups["line"].Value}";
                 return;
             }

@@ -219,7 +219,9 @@ secret-stack-canary</StackTrace></ErrorInfo></Output></UnitTestResult>
                 failure = evidence.safe_failure(
                     f"{start}{snapshot('Running', 'none')}. Current: {snapshot(state, code)}) (canary)", "")
                 self.assertEqual({"category": "aggregate", "locations": [], "replica": expected}, failure)
-        self.assertNotIn("replica", evidence.safe_failure(f"{start}{snapshot('Exited', 'canary')}", ""))
+        for code in ("canary", "1234567890"):
+            with self.subTest(code=code):
+                self.assertNotIn("replica", evidence.safe_failure(f"{start}{snapshot('Exited', code)}", ""))
         fixture = (evidence.REPOSITORY_ROOT / "tests/Pole.Tests.E2E/Infrastructure/PoleE2EFixture.cs").read_text()
         method = fixture.split("public string GetRealtimeReplicaLifecycleSnapshot()")[1].split("public async Task")[0]
         states = set(re.findall(r'"([A-Z][A-Za-z]+)"', method))
@@ -232,13 +234,18 @@ secret-stack-canary</StackTrace></ErrorInfo></Output></UnitTestResult>
                    / "tests/Pole.Tests.E2E/Infrastructure/PlaywrightBrowserContainer.cs").read_text()
         errors = re.findall(r'exception\.Message\.Contains\("([^"]+)"', browser)
         self.assertEqual(4, len(errors))
-        for text in (*errors, *map(str.upper, errors)):
+        registry = "https://mcr.microsoft.com/v2/"
+        self.assertIn('$"mcr.microsoft.com/playwright:', browser)
+        for text, cause in (
+                *((f"Get {registry}: {text}", {"cause": "image-pull"}) for text in (*errors, *map(str.upper, errors))),
+                (f"Get {registry}: canary", {"cause": "image-registry"}),
+                ("Get https://canary/v2/: canary", {})):
             with self.subTest(text=text):
                 self.assertEqual(
-                    {"category": "container.api", "status": 500, "cause": "image-pull", "locations": []},
+                    {"category": "container.api", "status": 500, "locations": [], **cause},
                     evidence.safe_failure(
                         "Docker.DotNet.DockerApiException : Docker API responded with status "
-                        f"code='InternalServerError', response='Get https://canary/v2/: {text}'", ""))
+                        f"code='InternalServerError', response='{text}'", ""))
 
     def test_exports_the_attempts_of_a_container_start(self):
         taken = {"phase": "ContainerPortTaken", "attempt": 1}

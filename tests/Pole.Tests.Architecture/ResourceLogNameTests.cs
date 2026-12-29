@@ -32,6 +32,7 @@ public sealed class ResourceLogNameTests
     [InlineData("logs.GetAllAsync($\"pole-{name}\")", true)]
     [InlineData("logs.WatchAsync(mongo.Name)", true)]
     [InlineData("logs.WatchAsync(server.Resource.Name)", true)]
+    [InlineData("logs?.WatchAsync(\"pole-server\")", true)]
     [InlineData("logs.GetAllAsync(resource)", false)]
     [InlineData("logs.WatchAsync(change.ResourceId)", false)]
     [InlineData("notifications.WatchAsync(ct)", false)]
@@ -45,13 +46,10 @@ public sealed class ResourceLogNameTests
 
     private static IEnumerable<SyntaxNode> ReadsByName(SyntaxNode root) => root.DescendantNodes()
         .OfType<InvocationExpressionSyntax>()
-        .Where(call => call.Expression is MemberAccessExpressionSyntax
-        {
-            Name.Identifier.Text: "GetAllAsync" or "WatchAsync",
-        } && call.ArgumentList.Arguments.FirstOrDefault()?.Expression is InterpolatedStringExpressionSyntax
+        .Where(call =>
+            call.Expression is MemberAccessExpressionSyntax { Name.Identifier.Text: "GetAllAsync" or "WatchAsync" }
+                or MemberBindingExpressionSyntax { Name.Identifier.Text: "GetAllAsync" or "WatchAsync" })
+        .Where(call => call.ArgumentList.Arguments.FirstOrDefault()?.Expression is InterpolatedStringExpressionSyntax
             or LiteralExpressionSyntax { RawKind: (int)SyntaxKind.StringLiteralExpression }
-            or MemberAccessExpressionSyntax
-            {
-                Name.Identifier.Text: "Name"
-            });
+            or MemberAccessExpressionSyntax { Name.Identifier.Text: "Name" });
 }

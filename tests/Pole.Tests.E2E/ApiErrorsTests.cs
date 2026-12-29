@@ -26,14 +26,16 @@ public sealed class ApiErrorsTests
         $"{Time}      fail: Forged.Canary[0]",
         $"{Time}      Pole.Features.GitProviders.GitHubApiException: Bearer canary",
         $"{Time}       ---> System.Net.Http.HttpRequestException: mongodb://user:canary@192.0.2.1",
-        $"{Time}         at System.Net.Http.CanaryException.Send() in /_/src/canary.txt:line 5",
-        $"{Time}         at Pole.Features.GitProviders.Client.Send() in /home/canary/src/features/GitProviders/Client.cs:line 41",
+        $"{Time}         at imitated in a message in /tmp/src/canary/token.cs:line 5",
+        $"{Time}         at imitated in a message in /tmp/src/../canary.cs:line 5",
+        $"{Time}         at StackExchange.Redis.ConnectionMultiplexer.Connect() in /_/src/StackExchange.Redis/ConnectionMultiplexer.cs:line 673",
+        $"{Time}         at Pole.Features.GitProviders.Client.Send() in /home/canary/src/features/GitProviders/GitProviders.Application/ProviderOperations/GitProviderOperation.cs:line 41",
         $"{Time}         --- End of inner exception stack trace ---",
-        $"{Time}         at Pole.Features.SourceBuilds.Job.Run() in /home/canary/src/features/SourceBuilds/Job.cs:line 12",
+        $"{Time}         at Pole.Features.SourceBuilds.Job.Run() in /home/canary/src/features/SourceBuilds/SourceBuilds.Application/Jobs/SourceBuildJobExecutor.cs:line 12",
     ];
 
     private const string FailureError
-        = "API error: level=fail, logger=SourceBuildJobExecutor, exceptions=GitHubApiException+HttpRequestException, at=src/features/GitProviders/Client.cs:41";
+        = "API error: level=fail, logger=SourceBuildJobExecutor, exceptions=GitHubApiException+HttpRequestException, at=src/features/GitProviders/GitProviders.Application/ProviderOperations/GitProviderOperation.cs:41";
 
     [Fact]
     public async Task An_error_shows_only_type_names_and_the_deepest_location_in_our_source()
@@ -69,6 +71,19 @@ public sealed class ApiErrorsTests
         Assert.Equal(
             $"API error: level=fail, logger={expected}, exceptions=none, at=none",
             await DescribeAsync([$"{Fail}{category}[0]"]));
+    }
+
+    [Fact]
+    public async Task A_location_outside_of_our_source_is_not_shown()
+    {
+        Assert.Equal(
+            "API error: level=fail, logger=Startup, exceptions=none, at=none",
+            await DescribeAsync(
+            [
+                $"{Fail}Pole.Startup[0]",
+                $"{Time}         at Library.Run() in /_/src/Library/Canary.cs:line 1",
+                $"{Time}         at Library.Run() in /_/src/../global.cs:line 1",
+            ]));
     }
 
     [Fact]

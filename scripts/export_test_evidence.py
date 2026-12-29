@@ -50,6 +50,8 @@ MONGO_START = re.compile(
     r"(?:\r?\n---- .*)?", re.DOTALL)
 # The pull errors that PlaywrightBrowserContainer.IsTransientImagePullFailure retries.
 IMAGE_PULL = re.compile("TLS handshake timeout|i/o timeout|connection reset|unexpected EOF", re.IGNORECASE)
+# The registry of that container's image. Its name in an error with another text means that the list above is incomplete.
+IMAGE_REGISTRY = "mcr.microsoft.com"
 # The last lines of a failure that ApiErrors.AppendTo wrote. xUnit repeats inner failures after a line of dashes.
 API_ERROR = (r"API error: level=(fail|crit), logger=([A-Za-z0-9_]{1,128}), "
              r"exceptions=([A-Za-z0-9_+]{1,400}), at=(none|[^\s:]{1,300}:[0-9]{1,7})")
@@ -59,7 +61,7 @@ API_FAILURE = re.compile(
 REPLICA = re.compile(
     r"pole-server-replica: instance=[A-Za-z0-9_-]{1,200}, sameLogicalResource=(?:True|False), "
     r"state=([A-Za-z]{1,20}), health=[A-Za-z]{1,20}, startUtc=[A-Za-z0-9:.+-]{1,40}, stopUtc=[A-Za-z0-9:.+-]{1,40}, "
-    r"exit=(none|-?[0-9]{1,10}), ")
+    r"exit=(none|-1|[0-9]{1,3}), ")
 REPLICA_STATES = {"Starting", "Running", "FailedToStart", "RuntimeUnhealthy", "Waiting", "NotStarted", "Building",
                   "Stopping", "Exited", "Finished", "Terminated", "Unknown", "Other"}
 # Shown for a value that was present but that the source does not prove.
@@ -197,8 +199,11 @@ def safe_failure(message, stack):
     if category == "container.api" and PORT_TAKEN.search(message):
         category = "container.port-in-use"
     failure = {"category": category, "locations": locations}
-    if category == "container.api" and IMAGE_PULL.search(message):
-        failure["cause"] = "image-pull"
+    if category == "container.api":
+        if IMAGE_PULL.search(message):
+            failure["cause"] = "image-pull"
+        elif IMAGE_REGISTRY in message:
+            failure["cause"] = "image-registry"
     api = list(API_FAILURE.finditer(message or ""))
     if api:
         failure["api"] = api_failure(api[-1][1], api[-1][2])
