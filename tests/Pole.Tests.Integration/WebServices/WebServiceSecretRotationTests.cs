@@ -91,6 +91,24 @@ public sealed class WebServiceSecretRotationTests(
             });
     }
 
+    [Fact]
+    public async Task A_read_names_the_Secret_beside_its_ID_until_it_is_gone()
+    {
+        var (service, secret) = await CreateServiceWithSecretAsync();
+
+        Assert.Equal(
+            new SecretEnvironmentReferenceDto(secret.Id, "token", "service-secret"),
+            (await ReadAsync(service.Id)).Spec.Config.SecretEnvironmentReferences["TOKEN"]);
+
+        await Fixture.Database.GetCollection<Secret>("Secrets").DeleteOneAsync(item => item.Id == secret.Id);
+        Assert.Equal(
+            new SecretEnvironmentReferenceDto(secret.Id, "token"),
+            (await ReadAsync(service.Id)).Spec.Config.SecretEnvironmentReferences["TOKEN"]);
+    }
+
+    private async Task<WebServiceDto> ReadAsync(string id) => Assert.IsType<WebServiceDto>(
+        (await Mediator.Send(new GetWebServiceByIdRequest(id, Data.TenantId))).AssertHandlerOutcome().Value);
+
     public override async Task DisposeAsync()
     {
         await base.DisposeAsync();
@@ -129,25 +147,22 @@ public sealed class WebServiceSecretRotationTests(
                 secret.Id,
                 created.WebServiceId));
         (await Mediator.Send(
-            new UpdateWebServiceRequest(
-                created.WebServiceId,
-                new UpdateWebServiceRequestBody(
-                    request.Body.Spec with
+            Data.UpdateWebService(
+                "web-api",
+                request.Body.Spec with
+                {
+                    Config = request.Body.Spec.Config with
                     {
-                        Config = request.Body.Spec.Config with
-                        {
-                            EnvironmentVariables = ImmutableDictionary<string, string>.Empty.Add("MODE", PlainValue),
-                            SecretEnvironmentReferences
-                            = ImmutableDictionary<string, SecretEnvironmentReferenceDto>.Empty.Add(
-                                "TOKEN",
-                                new SecretEnvironmentReferenceDto(secret.Id, "token")),
-                        },
+                        EnvironmentVariables = ImmutableDictionary<string, string>.Empty.Add("MODE", PlainValue),
+                        SecretEnvironmentReferences
+                        = ImmutableDictionary<string, SecretEnvironmentReferenceDto>.Empty.Add(
+                            "TOKEN",
+                            new SecretEnvironmentReferenceDto(secret.Id, "token")),
                     },
-                    request.Body.Tags,
-                    WebServiceExposureMode.Private,
-                    Replicas: 2),
-                group.TenantId,
-                Data.User))).AssertSuccess();
+                },
+                exposure: WebServiceExposureMode.Private,
+                tags: request.Body.Tags,
+                secrets: new Dictionary<string, string> { [secret.Id] = "service-secret" }))).AssertSuccess();
         var service = await Fixture.Database.WebServices().Find(item => item.Id == created.WebServiceId).SingleAsync();
         return (service, secret);
     }

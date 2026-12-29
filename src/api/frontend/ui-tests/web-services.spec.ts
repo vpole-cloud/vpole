@@ -131,14 +131,21 @@ test('deleting a service asks for confirmation and removes it', async ({ page, a
   serviceWorkspace(api, applications, [checkout])
   api.json(
     'DELETE',
-    `${services}/${checkout.id}`,
+    `${services}/${checkout.name}`,
     { id: checkout.id, placement: checkout.placement },
     202,
   )
 
+  api.json('GET', `${services}/${checkout.name}/deletion`, {
+    confirmation: 'seen',
+    visible: [],
+    hiddenCount: 2,
+  })
+
   await page.goto(`${catalog}/${checkout.id}`)
   await page.getByRole('button', { name: 'More actions' }).click()
   await page.getByRole('menuitem', { name: 'Delete service' }).click()
+  await expect(page.getByRole('dialog')).toContainText('This also removes 2 connections')
   inventory(api, [])
   api.json('GET', `${services}/${checkout.id}`, { ...checkout, lifecycle: 'Deleting' })
   await page
@@ -152,13 +159,18 @@ test('deleting a service asks for confirmation and removes it', async ({ page, a
   await expect(page.getByRole('heading', { name: 'This web service was deleted' })).toBeVisible()
   await page.getByRole('main').getByRole('link', { name: 'Web services' }).first().click()
   await expect(page.getByText('No web services yet')).toBeVisible()
-  expect(api.requestsTo('DELETE', `${services}/${checkout.id}`)).toHaveLength(1)
+  const deletions = api.requestsTo('DELETE', `${services}/${checkout.name}`)
+  expect(deletions).toHaveLength(1)
+  expect(deletions[0].headers['if-match']).toBe(
+    `"${checkout.id}.${checkout.configurationRevision}"`,
+  )
+  expect(deletions[0].query.get('confirmedConnections')).toBe('seen')
 })
 
 test('a failed deletion keeps the dialog open with the reason', async ({ page, api }) => {
   memberOf(api, alpha)
   serviceWorkspace(api, applications, [checkout])
-  api.problem('DELETE', `${services}/${checkout.id}`, 409, {
+  api.problem('DELETE', `${services}/${checkout.name}`, 409, {
     detail: 'The service has active deployments.',
   })
 
@@ -327,6 +339,7 @@ test.describe('web service operation, release and dependency states fit desktop 
         secretEnvironmentReferences: {
           PAYMENTS_DATABASE_PASSWORD_FOR_THE_PRIMARY_REGION: {
             secretId: secret.id,
+            secret: secret.name,
             key: 'DATABASE_PASSWORD',
           },
         },

@@ -249,15 +249,11 @@ public sealed class SeaweedFSDeletionTests(
             },
         };
         (await SendAsync(
-            new UpdateWebServiceRequest(
-                current.Id,
-                new UpdateWebServiceRequestBody(
-                    spec,
-                    current.Tags,
-                    current.Exposure.Mode,
-                    Replicas: 2,
-                    ExpectedRevision: current.ActiveRevision),
-                current.TenantId,
-                Data.User))).AssertSuccess();
+            Data.UpdateWebService(
+                current.Name,
+                spec,
+                exposure: current.Exposure.Mode,
+                tags: current.Tags,
+                seen: current))).AssertSuccess();
     }
 }

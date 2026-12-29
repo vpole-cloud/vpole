@@ -47,6 +47,7 @@ public union GetWebServiceByIdOutcome(WebServiceDto, WebServiceNotFound);
 
 public sealed class GetWebServiceByIdHandler(
     LoadWebServiceById loadWebServiceById,
+    LoadWebServiceReferenceNames loadNames,
     LoadResourceDeploymentSet loadResourceDeploymentSet,
     IGitOpsMutations git
 ) : IMediatorOutcomeHandler<GetWebServiceByIdRequest, GetWebServiceByIdOutcome>
@@ -66,7 +67,8 @@ public sealed class GetWebServiceByIdHandler(
                 ResourceType: WebServiceResourceDeployment.ResourceType,
                 ResourceId: webService.Id),
             cancellationToken: cancellationToken);
-        return webService.ToDto(placements.SingleOrDefault()) with
+        var names = await loadNames.LoadAsync(webService.TenantId, [webService.Spec], cancellationToken);
+        return webService.ToDto(names, placements.SingleOrDefault()) with
         {
             GitOps = await git.StatusAsync(
                 new LoadGitResourceStatusRequest(

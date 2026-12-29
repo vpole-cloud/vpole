@@ -124,7 +124,7 @@ public sealed class SourceBuildApiTests(
             (await Client.DeleteAsync($"/api/v1/source-repositories/{sourceRepository.Id}")).StatusCode);
         Assert.Equal(
             HttpStatusCode.Conflict,
-            (await Client.DeleteAsync($"/api/v1/web-services/{webService.Id}")).StatusCode);
+            (await Client.DeleteAsync($"/api/v1/web-services/{webService.Name}")).StatusCode);
         Assert.Equal(
             HttpStatusCode.Conflict,
             (await Client.DeleteAsync($"/api/v1/source-build-configurations/{configuration.Id}")).StatusCode);
@@ -136,7 +136,7 @@ public sealed class SourceBuildApiTests(
         Assert.Contains("source-builds.configurations.in-use", await boundDelete.Content.ReadAsStringAsync());
         Assert.Equal(
             HttpStatusCode.Accepted,
-            (await Client.DeleteAsync($"/api/v1/web-services/{webService.Id}")).StatusCode);
+            (await Client.DeleteAsync($"/api/v1/web-services/{webService.Name}")).StatusCode);
 
         Assert.Equal(
             HttpStatusCode.NoContent,

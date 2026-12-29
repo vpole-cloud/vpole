@@ -160,7 +160,7 @@ public sealed class RealtimeBrowserE2ETests(
                 [new[] { new RealtimeSubscriptionRequest("web-services", fixture.Beta.DefaultTenantId) }],
                 ct));
             ReportPhase("cross-replica-revision-2");
-            Assert.Equal(2, await UpdateMetadataAsync(owned.Id, 1, "replica", ct, replicaAddress));
+            Assert.Equal(2, await UpdateMetadataAsync(owned.Name, "replica", ct, replicaAddress));
             await Task.WhenAll(firstChange.Task, secondChange.Task).WaitAsync(TimeSpan.FromSeconds(15), ct);
             var current = await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{owned.Id}", null, ct);
             Assert.Equal(2, current.GetProperty("activeRevision").GetInt64());
@@ -190,7 +190,7 @@ public sealed class RealtimeBrowserE2ETests(
                 Assert.Single(await second.InvokeCoreAsync<RealtimeSubscriptionAcknowledgement[]>("Heartbeat", [], ct))
                     .SubscriptionId);
             ReportPhase("cross-replica-revision-3");
-            Assert.Equal(3, await UpdateMetadataAsync(owned.Id, 2, "replica-restarted", ct));
+            Assert.Equal(3, await UpdateMetadataAsync(owned.Name, "replica-restarted", ct));
             await Task.WhenAll(firstAfterRestart.Task, secondAfterRestart.Task).WaitAsync(TimeSpan.FromSeconds(15), ct);
             var afterRestart = await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{owned.Id}", null, ct);
             Assert.Equal(3, afterRestart.GetProperty("activeRevision").GetInt64());
@@ -409,7 +409,7 @@ public sealed class RealtimeBrowserE2ETests(
                 TimeSpan.FromSeconds(30),
                 "The browser did not release real coverage after its owned Redis became unavailable.",
                 ct);
-            Assert.Equal(2, await UpdateMetadataAsync(owned.Id, 1, "redis-outage", ct));
+            Assert.Equal(2, await UpdateMetadataAsync(owned.Name, "redis-outage", ct));
             // Without coverage no hint arrives; opening a section still reads what the server has now.
             var openedAt = Stopwatch.GetTimestamp();
             await page.OpenServiceSectionAsync("Deployments");
@@ -437,7 +437,7 @@ public sealed class RealtimeBrowserE2ETests(
                 TimeSpan.FromSeconds(15),
                 "Acknowledged recovery did not resync authoritative detail metadata.",
                 ct);
-            Assert.Equal(3, await UpdateMetadataAsync(owned.Id, 2, "redis-recovered", ct));
+            Assert.Equal(3, await UpdateMetadataAsync(owned.Name, "redis-recovered", ct));
             await WaitUntilAsync(
                 () => journal.LastRevision(owned.Id) >= 3,
                 TimeSpan.FromSeconds(20),
@@ -482,7 +482,11 @@ public sealed class RealtimeBrowserE2ETests(
                 "restore isolated realtime target availability",
                 cleanup => SetTargetEnabledAsync(owned.TargetId, true, cleanup));
             await SetTargetEnabledAsync(owned.TargetId, false, ct);
-            await SendAsync(HttpMethod.Post, $"/api/v1/web-services/{owned.Id}/redeploy?expectedRevision=1", null, ct);
+            await SendAsync(
+                HttpMethod.Post,
+                $"/api/v1/web-services/{owned.Name}/redeploy?expectedRevision=1",
+                null,
+                ct);
             await WaitUntilAsync(
                 async probeCancellation =>
                 {
@@ -655,10 +659,10 @@ public sealed class RealtimeBrowserE2ETests(
             long revision = 1;
             try
             {
-                revision = await UpdateMetadataAsync(owned.Id, revision, "burst-0", ct);
+                revision = await UpdateMetadataAsync(owned.Name, "burst-0", ct);
                 await held.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
                 for (var index = 1; index < 8; index++)
-                    revision = await UpdateMetadataAsync(owned.Id, revision, $"burst-{index}", ct);
+                    revision = await UpdateMetadataAsync(owned.Name, $"burst-{index}", ct);
                 await WaitForReleaseAsync(owned.Id, revision, "Succeeded", ct);
                 await WaitUntilAsync(
                     () => journal.LastRevision(owned.Id) >= revision &&
@@ -691,7 +695,7 @@ public sealed class RealtimeBrowserE2ETests(
                 // Starting before the write includes its request/commit latency and therefore bounds
                 // commit-to-visible-revision latency conservatively without a product timing hook.
                 var started = Stopwatch.GetTimestamp();
-                revision = await UpdateMetadataAsync(owned.Id, revision, $"latency-{index}", ct);
+                revision = await UpdateMetadataAsync(owned.Name, $"latency-{index}", ct);
                 await page.ExpectNewestReleaseAsync(revision);
                 samples.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             }
@@ -950,15 +954,14 @@ public sealed class RealtimeBrowserE2ETests(
     }
 
     private async Task<long> UpdateMetadataAsync(
-        string id,
-        long expectedRevision,
+        string name,
         string marker,
         CancellationToken ct,
         Uri? apiAddress = null,
         TestUser? owner = null)
     {
-        var path = $"/api/v1/web-services/{id}";
-        output.WriteLine($"Metadata update: expectedRevision={expectedRevision}, step={marker}.");
+        var path = $"/api/v1/web-services/{name}";
+        output.WriteLine($"Metadata update: step={marker}.");
         var accepted = await SendAsync(
             HttpMethod.Put,
             apiAddress is null ? path : new Uri(apiAddress, path).ToString(),
@@ -968,7 +971,6 @@ public sealed class RealtimeBrowserE2ETests(
                 tags = new[] { "e2e", marker },
                 exposure = "Private",
                 replicas = 1,
-                expectedRevision,
             },
             ct,
             owner);
@@ -1100,6 +1102,7 @@ public sealed class RealtimeBrowserE2ETests(
             config = new
             {
                 environmentVariables = new Dictionary<string, string> { ["REALTIME_MARKER"] = marker },
+                secretEnvironmentReferences = new { },
                 portMappings = new[] { new { servicePort = 80, targetPort = "8080", protocol = "TCP", name = "http" } },
             },
             autoscaling = (object?)null,
@@ -1140,7 +1143,7 @@ public sealed class RealtimeBrowserE2ETests(
     {
         using var timing = _timings.Measure("e2e.cleanup.DeleteServiceAsync");
         owner ??= fixture.Alpha;
-        await DeleteAsync($"/api/v1/web-services/{id}", ct, owner);
+        await fixture.RequestWebServiceDeletionAsync(id, owner, owner.DefaultTenantId, ct);
         await WaitUntilAsync(
             async probeCancellation =>
             {

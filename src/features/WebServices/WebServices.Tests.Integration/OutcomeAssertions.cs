@@ -18,12 +18,6 @@ internal static class OutcomeAssertions
     internal static CreateWebServiceResponse AssertSuccess(this MediatorResult<CreateWebServiceOutcome> result) =>
         Assert.IsType<CreateWebServiceResponse>(Assert.IsType<CreateWebServiceOutcome>(result.Value).Value);
 
-    internal static UpdateWebServiceResponse AssertSuccess(this MediatorResult<UpdateWebServiceOutcome> result) =>
-        Assert.IsType<UpdateWebServiceResponse>(Assert.IsType<UpdateWebServiceOutcome>(result.Value).Value);
-
-    internal static UpdateWebServiceOutcome AssertHandlerOutcome(this MediatorResult<UpdateWebServiceOutcome> result) =>
-        Assert.IsType<UpdateWebServiceOutcome>(result.Value);
-
     internal static RollbackWebServiceResponse AssertSuccess(this MediatorResult<RollbackWebServiceOutcome> result) =>
         Assert.IsType<RollbackWebServiceResponse>(Assert.IsType<RollbackWebServiceOutcome>(result.Value).Value);
 

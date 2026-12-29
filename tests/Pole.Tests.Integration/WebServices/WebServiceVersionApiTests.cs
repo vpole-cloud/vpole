@@ -32,7 +32,9 @@ public sealed class WebServiceVersionApiTests(
         var service = $"/api/v1/web-services/{created.WebServiceId}";
         await AssertVersionAsync(version: 1, activeRevision: 1);
 
-        using (var redeployed = await Client.PostAsync($"{service}/redeploy?expectedRevision=1", null))
+        using (var redeployed = await Client.PostAsync(
+                   $"/api/v1/web-services/{Name}/redeploy?expectedRevision=1",
+                   null))
             Assert.Equal(HttpStatusCode.Accepted, redeployed.StatusCode);
         await AssertVersionAsync(version: 1, activeRevision: 2);
 
@@ -65,8 +67,8 @@ public sealed class WebServiceVersionApiTests(
         async Task SaveAsync(int replicas)
         {
             using var response = await Client.PutAsJsonAsync(
-                service,
-                new UpdateWebServiceRequestBody(body.Spec!, body.Tags, body.Exposure, replicas));
+                $"/api/v1/web-services/{Name}",
+                new UpdateWebServiceRequestBody(body.Spec!.ToCommand(), body.Tags, body.Exposure, replicas));
             Assert.True(response.StatusCode == HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
         }
 

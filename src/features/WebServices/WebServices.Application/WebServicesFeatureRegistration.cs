@@ -50,7 +50,6 @@ public static class WebServicesFeatureRegistration
                 WebServicesPermissions.Read,
                 WebServicesPermissions.Write,
                 "WebService"))
-        .AddStoredResourceTargets<UpdateWebServiceRequest, UpdateWebServiceTargets>()
         .AddStoredResourceTargets<RollbackWebServiceRequest, RollbackWebServiceTargets>();
 
     public static IServiceCollection AddWebServicesFeature(this IServiceCollection services)
@@ -68,6 +67,7 @@ public static class WebServicesFeatureRegistration
         services.AddSingleton<SearchSourceType>(WebServiceSearchProjection.SourceType);
         services.AddSingleton(WebServiceAudit.Actions);
         services.AddWebServicePersistence();
+        services.AddScoped<LoadWebServiceReferenceNames>();
         services.AddScoped<WebServiceReferenceResolver>();
         services.AddScoped<WebServicePublicAccess>();
         services.AddScoped<WebServiceProvisioning>();
@@ -82,7 +82,6 @@ public static class WebServicesFeatureRegistration
         services.AddOutcomeTransaction<DeleteWebServiceHostnameOutcome>();
         services.AddOutcomeTransaction<RedeployWebServiceOutcome>();
         services.AddOutcomeTransaction<UpdateWebServiceImageTagOutcome>();
-        services.AddOutcomeTransaction<UpdateWebServiceOutcome>();
         services.AddOutcomeTransaction<Endpoints.DeploymentTokens.CreateWebServiceDeploymentTokenOutcome>();
         services.AddOutcomeTransaction<Endpoints.DeploymentTokens.RevokeWebServiceDeploymentTokenOutcome>();
         services.AddOutcomeTransaction<FinalizeWebServiceDeletionOutcome>();

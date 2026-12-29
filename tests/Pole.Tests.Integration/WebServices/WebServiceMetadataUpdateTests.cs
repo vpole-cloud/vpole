@@ -6,6 +6,7 @@ using MongoDB.Driver;
 using Pole.Features.ResourceDeployments.Application.Reconciliation;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
+using Pole.Features.WebServices.Application.Commands;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Endpoints;
 using Pole.Features.WebServices.Domain;
@@ -21,6 +22,11 @@ public sealed class WebServiceMetadataUpdateTests(
 {
     private const string ApplyRequested = "pole.resource-deployments/v1/resource-deployment-reconciliation-requested";
     private const string Updated = "pole.web-services/v1/web-service-updated";
+
+    private Func<ResourceDeploymentPlanningRequest, CancellationToken, Task>? _afterRead;
+
+    protected override void ConfigureServices(IServiceCollection services) =>
+        services.AfterPlacementRead((request, ct) => _afterRead?.Invoke(request, ct) ?? Task.CompletedTask);
 
     public override async Task InitializeAsync()
     {
@@ -39,18 +45,11 @@ public sealed class WebServiceMetadataUpdateTests(
         var pending = initial.MarkRuntimeCellReady(initial.UpdatedAtUtc);
         await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == pending.Id, pending);
         var requestedBefore = await DbContext.CountOutboxMessagesAsync(Data.TenantId, ApplyRequested);
-        var load = Services.GetRequiredService<LoadResourceDeploymentSet>();
         ResourceDeployment? claimed = null;
-        LoadResourceDeploymentSet interleavedLoad = async (request, ct) =>
+        _afterRead = async (request, ct) =>
         {
-            var snapshot = await load(
-                new LoadResourceDeploymentSetRequest(
-                    TenantId: request.TenantId,
-                    ResourceType: request.ResourceType,
-                    ResourceId: request.ResourceId),
-                cancellationToken: ct);
             if (claimed is not null)
-                return snapshot;
+                return;
             var lease = await Services.GetRequiredService<ClaimResourceDeployment>()(
                 request.TenantId,
                 pending.Id,
@@ -60,27 +59,20 @@ public sealed class WebServiceMetadataUpdateTests(
                 ct);
             Assert.NotNull(lease);
             claimed = await LoadDeploymentAsync(service.Id, ct);
-            return snapshot;
         };
-        var handler = ActivatorUtilities.CreateInstance<UpdateWebServiceHandler>(Services, interleavedLoad);
         var spec = service.Spec.ToDto();
         if (configurationChanged)
             spec = ChangeEnvironment(spec);
 
-        var result = await handler.HandleAsync(
-            new UpdateWebServiceRequest(
-                service.Id,
-                new UpdateWebServiceRequestBody(
-                    spec,
-                    ["metadata"],
-                    service.Exposure.Mode,
-                    Replicas: 2,
-                    ExpectedRevision: service.ActiveRevision),
-                service.TenantId,
-                Data.User));
+        var result = await Mediator.Send(
+            Data.UpdateWebService(
+                service.Name,
+                spec,
+                exposure: service.Exposure.Mode,
+                tags: ["metadata"],
+                seen: service));
 
-        var accepted = Assert.IsType<UpdateWebServiceResponse>(result.Value);
-        Assert.Equal(service.ActiveRevision + 1, accepted.ResourceRevision);
+        Assert.Equal(service.ActiveRevision + 1, result.AssertSuccess().ActiveRevision);
 
         var saved = await LoadDeploymentAsync(service.Id);
         var activeClaim = Assert.IsType<ResourceDeployment>(claimed);
@@ -117,34 +109,28 @@ public sealed class WebServiceMetadataUpdateTests(
 
     [Theory]
     [InlineData(null)]
-    [InlineData(TestData.DefaultComputeProfileId)]
-    public async Task Request_that_changes_nothing_records_only_an_audit_entry(string? computeProfileId)
+    [InlineData("small")]
+    public async Task Request_that_changes_nothing_records_nothing(string? computeProfile)
     {
         var service = await CreatePrivateServiceAsync();
         var deployment = await LoadDeploymentAsync(service.Id);
         var auditBefore = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, service.Id);
 
         var result = await Mediator.Send(
-            new UpdateWebServiceRequest(
-                service.Id,
-                new UpdateWebServiceRequestBody(
-                    service.Spec.ToDto(),
-                    service.Tags,
-                    service.Exposure.Mode,
-                    deployment.FixedReplicas,
-                    computeProfileId,
-                    service.ActiveRevision),
-                service.TenantId,
-                Data.User));
+            Data.UpdateWebService(
+                service.Name,
+                service.Spec.ToDto(),
+                exposure: service.Exposure.Mode,
+                replicas: deployment.FixedReplicas,
+                tags: service.Tags,
+                computeProfile: computeProfile,
+                seen: service));
 
         var unchanged = result.AssertSuccess();
-        Assert.Equal(service.ActiveRevision, unchanged.ResourceRevision);
-        Assert.Equal(deployment.DesiredGeneration, unchanged.Placement.DesiredGeneration);
+        Assert.Equal(service.ActiveRevision, unchanged.ActiveRevision);
+        Assert.Equal(deployment.DesiredGeneration, unchanged.Placement!.DesiredGeneration);
         await AssertUnchangedAsync(service, deployment);
-        var added = Assert.Single(
-            (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, service.Id)).Skip(auditBefore.Count));
-        Assert.Equal("pole/web-service.updated", added.ActionId);
-        Assert.Empty(added.Changes);
+        Assert.Equal(auditBefore.Count, (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, service.Id)).Count);
         Assert.Equal(0, await DbContext.CountOutboxMessagesAsync(Data.TenantId, Updated));
     }
 

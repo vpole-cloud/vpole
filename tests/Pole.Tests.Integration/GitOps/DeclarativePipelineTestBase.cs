@@ -185,6 +185,11 @@ public abstract partial class DeclarativePipelineTestBase(
         Assert.All(runs, run => Assert.IsNotType<GitInputAccepted>(run.Input));
     }
 
+    private protected async Task<Dictionary<string, string>> SecretNamesAsync() =>
+        (await Secrets.Find(ScenarioFilter<Secret>(item => item.TenantId)).ToListAsync()).ToDictionary(
+            item => item.Id,
+            item => item.Name);
+
     private protected async Task Supply(string value = "")
     {
         var secret = await Secrets.Find(ScenarioFilter<Secret>(item => item.TenantId)).SingleAsync();

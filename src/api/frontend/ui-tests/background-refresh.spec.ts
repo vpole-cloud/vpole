@@ -60,7 +60,7 @@ const actions: Record<
       serviceWorkspace(api, group, [service])
       api.json(
         'DELETE',
-        `/api/v1/web-services/${service.id}`,
+        `/api/v1/web-services/${service.name}`,
         { id: service.id, placement: service.placement },
         202,
       )
@@ -70,7 +70,7 @@ const actions: Record<
       await page.getByRole('menuitem', { name: 'Delete service' }).click()
     },
     button: (page) => page.getByRole('dialog').getByRole('button', { name: 'Delete service' }),
-    sends: ['DELETE', `/api/v1/web-services/${service.id}`],
+    sends: ['DELETE', `/api/v1/web-services/${service.name}`],
   },
   'deleting a resource group': {
     url: workspace('resource-groups', group.id, 'overview'),

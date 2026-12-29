@@ -18,7 +18,7 @@ public sealed class WebServicesReadScopeContractTests(
     private const string Route = "/api/v1/web-services";
     private const long StaleRevision = 999;
 
-    // Hostname changes address the service by its name.
+    // Changes address the service by its name, reads and tokens by its ID.
     private readonly Dictionary<string, string> _names = [];
 
     protected override string CollectionRoute => Route;
@@ -63,16 +63,18 @@ public sealed class WebServicesReadScopeContractTests(
 
     protected override IEnumerable<GuardedAction> Writes(string resourceId)
     {
-        var hostnames = $"{Route}/{_names[resourceId]}/hostnames";
+        var named = $"{Route}/{_names[resourceId]}";
+        var hostnames = $"{named}/hostnames";
         return
         [
             ProbeWrite(resourceId),
-            Write("delete", "DELETE", $"{Route}/{resourceId}", WebServicesPermissions.Delete),
-            Write("redeploy", "POST", $"{Route}/{resourceId}/redeploy?expectedRevision={StaleRevision}"),
+            Write("delete", "DELETE", named, WebServicesPermissions.Delete),
+            Write("read the connections of a deletion", "GET", $"{named}/deletion", WebServicesPermissions.Delete),
+            Write("redeploy", "POST", $"{named}/redeploy?expectedRevision={StaleRevision}"),
             Write(
                 "rollback",
                 "POST",
-                $"{Route}/{resourceId}/rollback",
+                $"{named}/rollback",
                 body: new { targetRevision = 1, expectedRevision = StaleRevision }),
             Write(
                 "add hostname",
@@ -125,23 +127,18 @@ public sealed class WebServicesReadScopeContractTests(
         Assert.Equal(before, await StoredStateAsync(Data.TenantId, visible));
     }
 
-    // A stale expected revision is a conflict once the caller is authorized; it changes nothing.
-    protected override GuardedAction ProbeWrite(string resourceId)
-    {
-        var spec = TestData.ValidWebServiceSpec();
-        return Write(
-            "update",
-            "PUT",
-            $"{Route}/{resourceId}",
-            body: new
-            {
-                spec,
-                tags = Array.Empty<string>(),
-                exposure = "Private",
-                replicas = 1,
-                expectedRevision = StaleRevision,
-            });
-    }
+    // The seeded service has no placement, so an authorized change is a conflict and stores nothing.
+    protected override GuardedAction ProbeWrite(string resourceId) => Write(
+        "update",
+        "PUT",
+        $"{Route}/{_names[resourceId]}",
+        body: new
+        {
+            spec = TestData.ValidWebServiceSpec().ToCommand(),
+            tags = Array.Empty<string>(),
+            exposure = "Private",
+            replicas = 1,
+        });
 
     protected override GuardedAction Create(string resourceGroupId) => Write(
         "create",

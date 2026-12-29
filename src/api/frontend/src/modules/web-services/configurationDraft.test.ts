@@ -37,7 +37,9 @@ const spec: WebService['spec'] = {
       { servicePort: 80, targetPort: '8080', protocol: 'TCP', name: 'web' },
       { servicePort: 5353, targetPort: '5353', protocol: 'UDP', name: 'names' },
     ],
-    connectionEnvironmentReferences: { DB_HOST: { connectionId: 'c', valueKind: 'Host' } },
+    connectionEnvironmentReferences: {
+      DB_HOST: { connectionId: 'c', connection: 'db', valueKind: 'Host' },
+    },
     secretEnvironmentReferences: {},
   },
   probes: {

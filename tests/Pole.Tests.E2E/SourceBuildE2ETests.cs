@@ -104,7 +104,11 @@ public sealed class SourceBuildE2ETests(
                 "delete browser Git service",
                 cleanup => createdServiceId is null
                     ? Task.CompletedTask
-                    : DeleteAsync($"/api/v1/web-services/{createdServiceId}", cleanup));
+                    : fixture.RequestWebServiceDeletionAsync(
+                        createdServiceId,
+                        fixture.Alpha,
+                        fixture.Alpha.DefaultTenantId,
+                        cleanup));
             deliveryCleanup.Defer(
                 "delete browser source configuration",
                 cleanup => createdConfigurationId is null
@@ -475,7 +479,11 @@ public sealed class SourceBuildE2ETests(
             var webService = await deliveryCleanup.CreateAsync(
                 "delete source-build WebService",
                 token => CreateWebServiceAsync(resourceGroupId, token),
-                (service, token) => DeleteAsync($"/api/v1/web-services/{service.Id}", token),
+                (service, token) => fixture.RequestWebServiceDeletionAsync(
+                    service.Id,
+                    fixture.Alpha,
+                    fixture.Alpha.DefaultTenantId,
+                    token),
                 cancellationToken);
             var connectionId = await EnsureGitHubConnectionAsync(cancellationToken);
             var sourceRepositoryId = await LinkSourceRepositoryAsync(connectionId, cancellationToken);

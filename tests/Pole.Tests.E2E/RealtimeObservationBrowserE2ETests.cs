@@ -270,7 +270,7 @@ public sealed class RealtimeObservationBrowserE2ETests(
     private async Task DeleteServiceAsync(string id, CancellationToken ct)
     {
         using var timing = _timings.Measure("e2e.cleanup.DeleteServiceAsync");
-        await DeleteAsync($"/api/v1/web-services/{id}", ct);
+        await fixture.RequestWebServiceDeletionAsync(id, fixture.Alpha, fixture.Alpha.DefaultTenantId, ct);
         await WaitUntilAsync(
             async probeCancellation =>
             {

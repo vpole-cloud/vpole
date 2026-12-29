@@ -69,8 +69,7 @@ public sealed class WebServiceStoredNameTests(
         Assert.Equal("WebServiceNameInvalid", failed.FailureCode);
         Assert.False(failed.Retryable);
 
-        (await Mediator.Send(new DeleteWebServiceRequest(created.WebServiceId, Data.TenantId, Data.User)))
-            .AssertSuccess();
+        (await Mediator.Send(Data.DeleteWebService(name))).AssertSuccess();
         await ReconcileAsync(created.Placement.DeploymentId);
         Assert.IsType<DeletedResourceDeploymentState>((await LoadAsync(created.Placement.DeploymentId)).State);
         (await Services.GetRequiredService<FinalizeWebServiceDeletion>()(Data.TenantId, created.WebServiceId))

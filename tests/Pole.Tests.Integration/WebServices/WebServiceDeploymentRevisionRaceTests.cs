@@ -11,6 +11,7 @@ using Pole.Features.Domains.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
+using Pole.Features.WebServices.Application.Commands;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Endpoints;
 using Pole.Features.WebServices.Application.Endpoints.Hostnames;
@@ -34,6 +35,7 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
     private const string Updated = "pole.web-services/v1/web-service-updated";
     private int _reads;
     private int? _advanceTimes;
+    private Func<CancellationToken, Task>? _afterPlacementRead;
 
     /// <summary>Lets a request through the Mediator see a revision that advances after its read.</summary>
     protected override void ConfigureServices(IServiceCollection services)
@@ -55,6 +57,13 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
                     return advancing;
                 },
                 registered.Lifetime));
+        services.AfterPlacementRead(async (request, ct) =>
+        {
+            if (_afterPlacementRead is { } interrupt)
+                await interrupt(ct);
+            else if (_advanceTimes is { } times)
+                await AdvanceRevisionAsync(request.ResourceId, times, ct);
+        });
     }
 
     /// <summary>A command that names its service reads the authorized ID of the actor of the scope.</summary>
@@ -69,13 +78,11 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
     public async Task Delete_service_accepts_a_revision_advanced_after_its_read()
     {
         var (service, _) = await CreatePublicServiceAsync();
-        var handler = ActivatorUtilities.CreateInstance<DeleteWebServiceHandler>(
-            Services,
-            AdvanceAfterSetRead(times: 1));
+        _advanceTimes = 1;
 
-        var result = await handler.HandleAsync(new DeleteWebServiceRequest(service.Id, Data.TenantId, Data.User));
+        var result = await Mediator.Send(Data.DeleteWebService(service.Name));
 
-        Assert.IsType<DeleteWebServiceResponse>(result.Value);
+        result.AssertSuccess();
         Assert.Equal(2, _reads);
         Assert.IsType<DeletingWebServiceLifecycle>((await LoadServiceAsync(service.Id)).Lifecycle);
         Assert.Equal(ResourceDeploymentOperation.Delete, (await LoadDeploymentAsync(service.Id)).DesiredOperation);
@@ -85,14 +92,11 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
     public async Task Delete_service_reports_the_conflict_without_writes_after_its_last_attempt()
     {
         var (service, _) = await CreatePublicServiceAsync();
-        var handler = ActivatorUtilities.CreateInstance<DeleteWebServiceHandler>(
-            Services,
-            AdvanceAfterSetRead(times: int.MaxValue));
+        _advanceTimes = int.MaxValue;
 
-        var result = await handler.HandleAsync(new DeleteWebServiceRequest(service.Id, Data.TenantId, Data.User));
+        var result = await Mediator.Send(Data.DeleteWebService(service.Name));
 
-        var error = Assert.IsType<DeleteWebServiceError>(result.Value);
-        AssertDeploymentChanged(error.Value);
+        AssertDeploymentChanged(result.AssertFailure());
         Assert.Equal(MaxAttempts, _reads);
         Assert.IsType<ActiveWebServiceLifecycle>((await LoadServiceAsync(service.Id)).Lifecycle);
         Assert.Equal(ResourceDeploymentOperation.Apply, (await LoadDeploymentAsync(service.Id)).DesiredOperation);
@@ -138,16 +142,16 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
     }
 
     [Theory]
-    [InlineData("update", typeof(UpdateWebServiceResponse))]
-    [InlineData("update-expected-revision", typeof(UpdateWebServiceResponse))]
+    [InlineData("update", typeof(WebServiceSaved))]
+    [InlineData("update-expected-revision", typeof(WebServiceSaved))]
     [InlineData("image-tag", typeof(UpdateWebServiceImageTagResponse))]
-    [InlineData("scale", typeof(UpdateWebServiceResponse))]
+    [InlineData("scale", typeof(WebServiceSaved))]
     public async Task Update_accepts_a_revision_advanced_after_its_read(string operation, Type accepted)
     {
         var (service, _) = await CreatePublicServiceAsync();
         var before = await ReadWritesAsync(service.Id);
 
-        var result = await UpdateAsync(operation, service, AdvanceAfterSetRead(times: 1));
+        var result = await UpdateAsync(operation, service, times: 1);
 
         Assert.IsType(accepted, result);
         Assert.Equal(2, _reads);
@@ -166,7 +170,7 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
         var (service, _) = await CreatePublicServiceAsync();
         var before = await ReadWritesAsync(service.Id);
 
-        var result = await UpdateAsync(operation, service, AdvanceAfterSetRead(times: int.MaxValue));
+        var result = await UpdateAsync(operation, service, times: int.MaxValue);
 
         AssertDeploymentChanged(ErrorOf(result));
         Assert.Equal(MaxAttempts, _reads);
@@ -177,18 +181,15 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
     public async Task Update_with_an_expected_revision_still_rejects_a_change_of_the_service()
     {
         var (service, _) = await CreatePublicServiceAsync();
-        var load = Services.GetRequiredService<LoadResourceDeploymentSet>();
-        LoadResourceDeploymentSet scaleAfterRead = async (request, ct) =>
+        _afterPlacementRead = async ct =>
         {
-            var snapshot = await load(request, ct);
             if (++_reads == 1)
-                (await Mediator.Send(ScaleRequest(service), ct)).AssertSuccess();
-            return snapshot;
+                (await OtherCaller(Data.User).Send(ScaleCommand(service), ct)).AssertSuccess();
         };
 
-        var result = await UpdateAsync("update-expected-revision", service, scaleAfterRead);
+        var result = await UpdateAsync("update-expected-revision", service, times: 0);
 
-        Assert.IsType<WebServiceUpdateConflict>(ErrorOf(result));
+        Assert.IsType<WebServiceVersionChanged>(ErrorOf(result));
         var stored = await LoadServiceAsync(service.Id);
         Assert.Equal(service.ActiveRevision + 1, stored.ActiveRevision);
         Assert.DoesNotContain("MODE", stored.Spec.Config.EnvironmentVariables.Keys);
@@ -197,7 +198,7 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
     private async Task<object?> UpdateAsync(
         string operation,
         WebService service,
-        LoadResourceDeploymentSet load)
+        int times)
     {
         switch (operation)
         {
@@ -211,16 +212,20 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
                     WebServiceDeploymentTokenFactory.DefaultOptions);
                 await Fixture.Database.WebServiceDeploymentTokens().InsertOneAsync(issued.Token);
                 return (await ActivatorUtilities
-                    .CreateInstance<UpdateWebServiceImageTagHandler>(Services, new TenantContextAccessor(), load)
+                    .CreateInstance<UpdateWebServiceImageTagHandler>(
+                        Services,
+                        new TenantContextAccessor(),
+                        AdvanceAfterSetRead(times))
                     .HandleAsync(
                         new UpdateWebServiceImageTagRequest(
                             service.Id,
                             new UpdateWebServiceImageTagRequestBody("1.28", "test"),
                             Authorization: $"Bearer {issued.RawToken}"))).Value;
             case "scale":
-                return (await ActivatorUtilities.CreateInstance<UpdateWebServiceHandler>(Services, load)
-                    .HandleAsync(ScaleRequest(service))).Value;
+                _advanceTimes = times;
+                return ((WebServiceCommandOutcome)(await Mediator.Send(ScaleCommand(service))).Value!).Value;
             default:
+                _advanceTimes = times;
                 var spec = service.Spec.ToDto();
                 spec = spec with
                 {
@@ -229,36 +234,26 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
                         EnvironmentVariables = spec.Config.EnvironmentVariables.SetItem("MODE", "changed"),
                     },
                 };
-                return (await ActivatorUtilities.CreateInstance<UpdateWebServiceHandler>(Services, load)
-                    .HandleAsync(
-                        new UpdateWebServiceRequest(
-                            service.Id,
-                            new UpdateWebServiceRequestBody(
-                                spec,
-                                service.Tags.ToImmutableHashSet(),
-                                service.Exposure.Mode,
-                                Replicas: 2,
-                                ExpectedRevision: operation == "update-expected-revision"
-                                    ? service.ActiveRevision
-                                    : null),
-                            Data.TenantId,
-                            Data.User))).Value;
+                var command = Data.UpdateWebService(
+                    service.Name,
+                    spec,
+                    service.Exposure.Mode,
+                    tags: service.Tags,
+                    seen: operation == "update-expected-revision" ? service : null);
+                return ((WebServiceCommandOutcome)(await Mediator.Send(command)).Value!).Value;
         }
     }
 
-    private UpdateWebServiceRequest ScaleRequest(WebService service) => new(
-        service.Id,
-        new UpdateWebServiceRequestBody(
-            service.Spec.ToDto(),
-            service.Tags.ToImmutableHashSet(),
-            service.Exposure.Mode,
-            Replicas: 3),
-        Data.TenantId,
-        Data.User);
+    private ConfigureWebService ScaleCommand(WebService service) => Data.UpdateWebService(
+        service.Name,
+        service.Spec.ToDto(),
+        service.Exposure.Mode,
+        replicas: 3,
+        tags: service.Tags);
 
     private static object? ErrorOf(object? result) => result switch
     {
-        UpdateWebServiceError error => error.Value,
+        WebServiceCommandError error => error.Value,
         UpdateWebServiceImageTagError error => error.Value,
         _ => result,
     };

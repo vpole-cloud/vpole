@@ -56,6 +56,7 @@ public sealed class GetWebServicesRequestValidator : AbstractValidator<GetWebSer
 
 public sealed class GetWebServicesHandler(
     LoadWebServicePage loadWebServicePage,
+    LoadWebServiceReferenceNames loadNames,
     LoadResourceDeploymentSets loadResourceDeploymentSets,
     IGitOpsMutations git,
     ITenantPermissionEvaluator permissions
@@ -85,9 +86,13 @@ public sealed class GetWebServicesHandler(
                 Kind: "WebService",
                 ResourceIds: page.Items.Select(item => item.Id).ToArray()),
             ct: cancellationToken);
+        var names = await loadNames.LoadAsync(
+            request.TenantId,
+            page.Items.Select(service => service.Spec).ToArray(),
+            cancellationToken);
         return new PaginatedResponse<WebServiceDto>(
             Items: page.Items.Select(service =>
-                service.ToDto(placements.GetValueOrDefault(service.Id)?.SingleOrDefault()) with
+                service.ToDto(names, placements.GetValueOrDefault(service.Id)?.SingleOrDefault()) with
                 {
                     GitOps = statuses.GetValueOrDefault(service.Id),
                 }),

@@ -152,10 +152,10 @@ public sealed class WebServiceDeploymentApiTests(
 
         var historyResponse = await Client.GetAsync($"/api/v1/web-services/{webService.Id}/releases");
         var redeployResponse = await Client.PostAsync(
-            $"/api/v1/web-services/{webService.Id}/redeploy?expectedRevision={webService.ActiveRevision}",
+            $"/api/v1/web-services/{webService.Name}/redeploy?expectedRevision={webService.ActiveRevision}",
             null);
         var rollbackResponse = await Client.PostAsJsonAsync(
-            $"/api/v1/web-services/{webService.Id}/rollback",
+            $"/api/v1/web-services/{webService.Name}/rollback",
             new { targetRevision = 1, expectedRevision = webService.ActiveRevision });
 
         Assert.Equal(HttpStatusCode.OK, historyResponse.StatusCode);
@@ -170,7 +170,7 @@ public sealed class WebServiceDeploymentApiTests(
         await SetCurrentUserRoleAsync(TenantRole.Member);
 
         var response = await Client.PostAsync(
-            $"/api/v1/web-services/{webService.Id}/redeploy?expectedRevision={webService.ActiveRevision}",
+            $"/api/v1/web-services/{webService.Name}/redeploy?expectedRevision={webService.ActiveRevision}",
             null);
 
         Assert.True(response.StatusCode == HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
@@ -196,9 +196,9 @@ public sealed class WebServiceDeploymentApiTests(
         await InsertReleaseAsync(service, 1, WebServiceReleaseOutcome.Succeeded);
         var before = await Fixture.DbContext.ResourceDeployments.Find(x => x.ResourceId == service.Id).SingleAsync();
         using var response = action == "redeploy"
-            ? await Client.PostAsync($"/api/v1/web-services/{service.Id}/redeploy?expectedRevision=2", null)
+            ? await Client.PostAsync($"/api/v1/web-services/{service.Name}/redeploy?expectedRevision=2", null)
             : await Client.PostAsJsonAsync(
-                $"/api/v1/web-services/{service.Id}/rollback",
+                $"/api/v1/web-services/{service.Name}/rollback",
                 new { targetRevision = 1, expectedRevision = 2 });
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         var after = await Fixture.DbContext.ResourceDeployments.Find(x => x.Id == before.Id).SingleAsync();
@@ -220,8 +220,8 @@ public sealed class WebServiceDeploymentApiTests(
     {
         var service = await InsertWebServiceAsync();
         using var response = action == "redeploy"
-            ? await Client.PostAsync($"/api/v1/web-services/{service.Id}/redeploy", null)
-            : await Client.PostAsJsonAsync($"/api/v1/web-services/{service.Id}/rollback", new { targetRevision = 1 });
+            ? await Client.PostAsync($"/api/v1/web-services/{service.Name}/redeploy", null)
+            : await Client.PostAsJsonAsync($"/api/v1/web-services/{service.Name}/rollback", new { targetRevision = 1 });
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(
             1,
@@ -241,7 +241,7 @@ public sealed class WebServiceDeploymentApiTests(
         var service = await InsertWebServiceAsync();
         await InsertReleaseAsync(service, revision, outcome);
         using var response = await Client.PostAsJsonAsync(
-            $"/api/v1/web-services/{service.Id}/rollback",
+            $"/api/v1/web-services/{service.Name}/rollback",
             new { targetRevision = revision, expectedRevision = 1 });
         Assert.Equal(expected, response.StatusCode);
         Assert.Equal(
@@ -258,11 +258,11 @@ public sealed class WebServiceDeploymentApiTests(
         var service = await InsertWebServiceAsync();
         await InsertReleaseAsync(service, 1, WebServiceReleaseOutcome.Succeeded);
         using var redeployed = await Client.PostAsync(
-            $"/api/v1/web-services/{service.Id}/redeploy?expectedRevision=1",
+            $"/api/v1/web-services/{service.Name}/redeploy?expectedRevision=1",
             null);
         Assert.Equal(HttpStatusCode.Accepted, redeployed.StatusCode);
         using var response = await Client.PostAsJsonAsync(
-            $"/api/v1/web-services/{service.Id}/rollback",
+            $"/api/v1/web-services/{service.Name}/rollback",
             new { targetRevision = 1, expectedRevision = 2 });
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var saved = await Fixture.Database.WebServices().Find(x => x.Id == service.Id).SingleAsync();

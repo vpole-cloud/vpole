@@ -16,7 +16,7 @@ import {
   SettingsSection,
 } from '../../ui/Settings'
 import { gitProviderPermissions } from '../platform/permissions'
-import { saveWebServiceConfiguration } from './api'
+import { updateWebService } from './api'
 import {
   changeSettings,
   conflictsOf,
@@ -122,7 +122,17 @@ export function WebServiceConfiguration({
   const saved = savedSettings(service)
   const settings = editedSettings(service, draft)
   const conflicts = conflictsOf(service, draft)
+  const newProfile = 'computeProfileId' in draft.settings
+  const wantedProfile = newProfile
+    ? profiles.items.find(({ id }) => id === settings.computeProfileId)
+    : undefined
   const problems = problemsOf(service, draft)
+  // The save names the profile, so one that is no longer offered must be chosen again.
+  if (newProfile && !wantedProfile && acceptedRevision === null)
+    problems.settings.computeProfileId =
+      profiles.status === 'error'
+        ? 'Load the profiles again before you save.'
+        : 'This profile is not available any more. Select another one.'
   const { compute } = service.placement ?? {}
   const sizeOf = (name: string, requests: { cpuMillis: number; memoryMi: number }) =>
     `${name}: ${requests.cpuMillis} mCPU, ${requests.memoryMi} MiB`
@@ -260,7 +270,7 @@ export function WebServiceConfiguration({
     void mutation
       .run(
         (signal) =>
-          saveWebServiceConfiguration(
+          updateWebService(
             api.baseUrl,
             service,
             {
@@ -269,7 +279,7 @@ export function WebServiceConfiguration({
               replicas: Number(settings.instances),
               // Without a profile the service keeps the values that the current one had when it was chosen.
               ...('computeProfileId' in submitted.settings && {
-                computeProfileId: settings.computeProfileId,
+                computeProfile: wantedProfile?.technicalName,
               }),
             },
             origin.credential(),
@@ -639,4 +649,5 @@ export function WebServiceConfiguration({
 }
 
 const isOutdated = (error: unknown) =>
-  error instanceof ApiError && error.code === 'web-services.update.concurrent-change'
+  error instanceof ApiError &&
+  (error.status === 412 || error.code === 'web-services.update.concurrent-change')

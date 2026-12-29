@@ -49,20 +49,10 @@ public union RollbackWebServiceStateError(
     WebServiceRollbackRevisionNotEligible,
     WebServiceHasNoActiveDeployments);
 
-public union DeleteWebServiceStateError(WebServiceNotFound, WebServiceHasNoActiveDeployments);
-
 public sealed record WebServiceHostnameAttachmentRemovalRequired(
     string WebServiceId,
     string BindingId
 );
-
-public union DeleteWebServiceError(
-    DeleteWebServiceStateError,
-    WebServiceHostnameAttachmentRemovalRequired,
-    SourceBuildWebServiceHasActiveJobs,
-    ResourceDeploymentMutationError,
-    WebServiceUpdateConflict,
-    QuotaExecutionError);
 
 public union WebServiceImageTagAuthorizationError(WebServiceImageTagUnauthorized, WebServiceImageTagForbidden);
 
@@ -72,20 +62,8 @@ public union WebServiceImageTagStateError(
     WebServiceHasNoActiveDeployments,
     WebServiceImageTagAuthorizationError);
 
-public union UpdateWebServiceError(
-    WebServiceLifecycleMutationStateError,
-    DeploymentTargetPublicIngressAdmissionError,
-    ComputeProfileResolutionError,
-    GeneratedDomainZoneError,
-    GeneratedHostnameBindingError,
-    ResourceDeploymentMutationError,
-    AdvanceResourceDeploymentRevisionError,
-    WebServiceConnectionConflict,
-    WebServiceDependencyUnavailable,
-    WebServiceUpdateConflict,
-    QuotaExecutionError);
-
 public union RedeployWebServiceError(
+    WebServiceNameNotFound,
     WebServiceLifecycleMutationStateError,
     ResourceDeploymentMutationError,
     WebServiceConnectionConflict,
@@ -93,6 +71,7 @@ public union RedeployWebServiceError(
     WebServiceUpdateConflict);
 
 public union RollbackWebServiceError(
+    WebServiceNameNotFound,
     RollbackWebServiceStateError,
     ResourceDeploymentMutationError,
     WebServiceConnectionConflict,

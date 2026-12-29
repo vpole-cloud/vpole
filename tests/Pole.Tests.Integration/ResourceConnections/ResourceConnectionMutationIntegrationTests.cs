@@ -471,10 +471,7 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
         var connection = await CreateWebConnectionAsync();
         var original = Assert.IsType<ActiveResourceConnection>(connection.Lifecycle).Target.Snapshot;
 
-        var result = await Mediator.Send(
-            new DeleteWebServiceRequest(connection.DestinationResourceId, Data.TenantId, Data.User));
-
-        _ = result.AssertSuccess();
+        await DeleteReceiverAsync(connection);
         var deleting = await LoadConnectionAsync(connection.Id);
         Assert.Equal(connection.Generation + 1, deleting.Generation);
         var cleanup = Assert.Single(Assert.IsType<DeletingResourceConnection>(deleting.Lifecycle).Targets);
@@ -489,6 +486,18 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
                 .Find(item => item.ResourceId == connection.DestinationResourceId)
                 .ToListAsync(),
             deployment => Assert.Equal(ResourceDeploymentOperation.Delete, deployment.DesiredOperation));
+    }
+
+    /// <summary>A user confirms the connections that the deletion removes.</summary>
+    private async Task DeleteReceiverAsync(ResourceConnection connection)
+    {
+        var affected = await Services.GetRequiredService<LoadResourceDeletionConnections>()(
+            new ResourceDeletionConnectionsRequest(
+                Data.TenantId,
+                WebServiceResourceDeployment.ResourceType,
+                connection.DestinationResourceId),
+            CancellationToken.None);
+        (await Mediator.Send(Data.DeleteWebService("receiver", affected.Confirmation))).AssertSuccess();
     }
 
     private async Task<ResourceConnection> CreateWebConnectionAsync()

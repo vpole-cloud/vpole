@@ -125,32 +125,37 @@ const byId = <T extends { id: string }>(
 
 /**
  * What the deletion dialog of a kind asks to confirm. Only the first resource has connections, so both forms of the
- * dialog can be seen.
+ * dialog can be seen: the `checkout` service uses it or, when it is the service itself, it uses the `orders` database.
  */
 const deletionConnections = (
   api: FakePoleApi,
   root: string,
   resourceType: string,
   items: readonly { id: string; name: string }[],
-  source: { id: string; name: string },
+  checkout: { id: string; name: string },
+  orders: { id: string; name: string },
 ) =>
   api.on('GET', new RegExp(`^${root}/[^/]+/deletion$`), (request) => {
     const item = items.find(({ name }) => `${root}/${name}/deletion` === request.path)
     if (!item) return notFound
     if (item !== items[0]) return { body: { confirmation: null, visible: [], hiddenCount: 0 } }
+    const used =
+      item.id === checkout.id
+        ? { resourceType: 'pole/postgresql', resourceId: orders.id, name: orders.name }
+        : { resourceType, resourceId: item.id, name: item.name }
     return {
       body: {
         confirmation: 'sandbox-connections',
         visible: [
           {
             id: `connection-${item.id}`,
-            name: `${source.name}-data`,
+            name: `${checkout.name}-data`,
             source: {
               resourceType: 'pole/web-service',
-              resourceId: source.id,
-              name: source.name,
+              resourceId: checkout.id,
+              name: checkout.name,
             },
-            destination: { resourceType, resourceId: item.id, name: item.name },
+            destination: used,
           },
         ],
         hiddenCount: 2,
@@ -579,7 +584,15 @@ export const tenantReads = (
   // Managed services
   api.on('GET', `${v1}/postgres`, (request) => ({ body: listing(request, listed.postgres) }))
   byId(api, `${v1}/postgres`, known.postgres)
-  deletionConnections(api, `${v1}/postgres`, 'pole/postgresql', known.postgres, checkout)
+  deletionConnections(
+    api,
+    `${v1}/web-services`,
+    'pole/web-service',
+    known.services,
+    checkout,
+    orders,
+  )
+  deletionConnections(api, `${v1}/postgres`, 'pole/postgresql', known.postgres, checkout, orders)
   byId(
     api,
     `${v1}/postgres`,
@@ -608,10 +621,10 @@ export const tenantReads = (
   )
   api.on('GET', `${v1}/redis-services`, (request) => ({ body: listing(request, listed.redis) }))
   byId(api, `${v1}/redis-services`, known.redis)
-  deletionConnections(api, `${v1}/redis-services`, 'pole/redis', known.redis, checkout)
+  deletionConnections(api, `${v1}/redis-services`, 'pole/redis', known.redis, checkout, orders)
   api.on('GET', `${v1}/seaweedfs`, (request) => ({ body: listing(request, listed.seaweedFS) }))
   byId(api, `${v1}/seaweedfs`, known.seaweedFS)
-  deletionConnections(api, `${v1}/seaweedfs`, 'pole/seaweedfs', known.seaweedFS, checkout)
+  deletionConnections(api, `${v1}/seaweedfs`, 'pole/seaweedfs', known.seaweedFS, checkout, orders)
   byId(
     api,
     `${v1}/seaweedfs`,

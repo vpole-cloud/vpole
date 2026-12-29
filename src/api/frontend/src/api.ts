@@ -88,7 +88,7 @@ export {
 export { ApiError, validationMessage } from './api/transport'
 export { fetchTenantAccess, fetchTenants, normalizeTenantRole } from './api/tenants'
 export {
-  updateWebServiceDependencies,
+  updateWebService,
   fetchWebServices,
   fetchWebService,
   createWebService,

@@ -46,7 +46,7 @@ export function RollbackAction({
           send={(expectedRevision, signal) =>
             rollbackWebService(
               api.baseUrl,
-              service.id,
+              service.name,
               { targetRevision: revision, expectedRevision },
               credential(),
               api.tenantId,
@@ -94,7 +94,7 @@ export function DeployAgainQuestion({
       send={(expectedRevision, signal) =>
         redeployWebService(
           api.baseUrl,
-          service.id,
+          service.name,
           expectedRevision,
           credential(),
           api.tenantId,

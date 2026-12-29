@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Microsoft.Extensions.DependencyInjection;
+using Pole.ASP.Helpers;
 using Pole.Mediator;
 using Pole.Testing;
 using Xunit;
@@ -47,10 +48,13 @@ public abstract class MediatorIntegrationTestBase : IAsyncLifetime
     ///     A Mediator in a new service scope: a separate caller whose active tenant is resolved from its first
     ///     request. Use it for a request that targets another tenant than the test's own scope.
     /// </summary>
-    protected IMediator OtherCaller()
+    /// <param name="user">Whom the scope acts for. Without a user, only an operation without an actor can run.</param>
+    protected IMediator OtherCaller(CurrentUser? user = null)
     {
         var scope = _serviceProvider!.CreateScope();
         _callerScopes.Add(scope);
+        if (user is not null)
+            scope.ServiceProvider.ActAs(user);
         return scope.ServiceProvider.GetRequiredService<IMediator>();
     }
 

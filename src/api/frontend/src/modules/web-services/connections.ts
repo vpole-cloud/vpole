@@ -333,12 +333,18 @@ export function rowProblems(
 
 type Config = WebServiceSpec['config']
 
+/** What the variables of the rows name. */
+export interface ReferenceNames {
+  connection: (endpointId: string) => { id: string; name: string }
+  secret: (secretId: string) => string
+}
+
 /** The configuration without the variables `before` and with those of `rows`. */
 export function withVariables(
   config: Config,
   before: readonly string[],
   rows: readonly VariableRow[],
-  connectionId: (endpointId: string) => string,
+  names: ReferenceNames,
 ): Config {
   const connections = { ...config.connectionEnvironmentReferences }
   const secrets = { ...config.secretEnvironmentReferences }
@@ -349,13 +355,18 @@ export function withVariables(
   for (const { source, name: typed } of rows) {
     const name = typed.trim()
     if (!name) continue
-    if (source.from === 'secret') secrets[name] = { secretId: source.secretId, key: source.key }
-    else
+    if (source.from === 'secret') {
+      const { secretId, key } = source
+      secrets[name] = { secretId, secret: names.secret(secretId), key }
+    } else {
+      const connection = names.connection(source.endpointId)
       connections[name] = {
-        connectionId: connectionId(source.endpointId),
+        connectionId: connection.id,
+        connection: connection.name,
         valueKind: source.value,
         configurationKey: source.value === 'Configuration' ? source.key : null,
       }
+    }
   }
   return {
     ...config,

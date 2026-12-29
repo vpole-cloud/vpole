@@ -365,7 +365,8 @@ public sealed class PublicServiceBindingsJourney(
         foreach (var binding in bindings.EnumerateArray().Where(item => Text(item, "kind") == "custom"))
             await DeleteAsync($"/api/v1/web-services/{Text(service, "name")}/hostnames/{Text(binding, "id")}", ct);
 
-        await DeleteResourceAsync("web-services", id, ct);
+        await fixture.RequestWebServiceDeletionAsync(id, fixture.Alpha, fixture.Alpha.DefaultTenantId, ct);
+        await WaitForDeletionAsync("web-services", id, ct);
     }
 
     private async Task DeleteResourceAsync(
@@ -393,6 +394,14 @@ public sealed class PublicServiceBindingsJourney(
 
         if (TestDeletion.IsComplete(response.StatusCode))
             return;
+        await WaitForDeletionAsync(route, id, token);
+    }
+
+    private async Task WaitForDeletionAsync(
+        string route,
+        string id,
+        CancellationToken token)
+    {
         await TestWait.UntilAsync(
             async probeToken =>
             {
@@ -406,7 +415,7 @@ public sealed class PublicServiceBindingsJourney(
             },
             TimeSpan.FromMinutes(1),
             "The Secret scenario resource did not finish deletion.",
-            bounded.Token,
+            token,
             pollInterval: TimeSpan.FromSeconds(1));
     }
 

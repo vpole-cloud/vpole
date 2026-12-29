@@ -10,6 +10,7 @@ using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Request;
 using Pole.Features.WebServices.Application.Common;
+using Pole.Features.WebServices.Application.Queries;
 using Pole.Features.WebServices.Application.Releases;
 using Pole.Mediator;
 using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings;
@@ -57,7 +58,8 @@ public sealed record GetWebServiceReleasesRequest
 }
 
 public sealed class GetWebServiceReleasesHandler(
-    LoadWebServiceReleaseHistory loadWebServiceReleaseHistory
+    LoadWebServiceReleaseHistory loadWebServiceReleaseHistory,
+    LoadWebServiceReferenceNames loadNames
 ) : IMediatorOutcomeHandler<GetWebServiceReleasesRequest, GetWebServiceReleasesOutcome>
 {
     public async Task<GetWebServiceReleasesOutcome> HandleAsync(
@@ -74,11 +76,15 @@ public sealed class GetWebServiceReleasesHandler(
         if (history is null)
             return new WebServiceNotFound(request.Id);
 
+        var names = await loadNames.LoadAsync(
+            request.TenantId,
+            history.Releases.Select(release => release.Spec).ToArray(),
+            cancellationToken);
         return new GetWebServiceReleasesOutcome(
             new WebServiceReleaseHistoryDto(
                 history.WebService.ActiveRevision,
                 new PaginatedResponse<WebServiceReleaseDto>(
-                    history.Releases.Select(release => release.ToDto()),
+                    history.Releases.Select(release => release.ToDto(names)),
                     history.TotalCount,
                     request.EffectivePageNumber,
                     request.EffectivePageSize)));

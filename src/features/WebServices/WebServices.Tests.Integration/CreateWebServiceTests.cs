@@ -12,6 +12,7 @@ using Pole.Features.ResourceGroups.Testing;
 using Pole.Features.Tenants.Testing;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Endpoints;
+using Pole.Features.WebServices.Application.Queries;
 using Pole.Features.WebServices.Domain;
 using Pole.Features.WebServices.Events;
 using Pole.Mediator;
@@ -98,7 +99,7 @@ public sealed class CreateWebServiceTests(
         var service = await fixture.WebServices.Find(item => item.Id == created.WebServiceId).SingleAsync();
         var deployment = created.Placement;
         Assert.Equal(WebServiceExposureMode.Private, service.Exposure.Mode);
-        Assert.Equal("Private", service.ToDto(deployment).Exposure.Mode);
+        Assert.Equal("Private", service.ToDto(WebServicesTestHost.NoNames, deployment).Exposure.Mode);
         Assert.Null(deployment.Ingress);
         Assert.Empty(_platform.Zones);
         Assert.Empty(_platform.Bindings);

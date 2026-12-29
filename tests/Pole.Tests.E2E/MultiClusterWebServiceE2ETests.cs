@@ -67,7 +67,11 @@ public sealed class MultiClusterWebServiceE2ETests(
                 var id = await cleanup.CreateAsync(
                     $"delete WebService '{name}'",
                     token => CreateWebServiceAsync(name, resourceGroupId, token),
-                    (created, token) => DeleteTenantResourceAsync($"/api/v1/web-services/{created}", token),
+                    (created, token) => fixture.RequestWebServiceDeletionAsync(
+                        created,
+                        fixture.Alpha,
+                        fixture.Alpha.DefaultTenantId,
+                        token),
                     cancellationToken);
                 cleanup.Defer(
                     $"wait for deletion of WebService '{name}'",
@@ -109,7 +113,7 @@ public sealed class MultiClusterWebServiceE2ETests(
             await SendAsync(
                 fixture.CreateAuthenticatedRequest(
                     HttpMethod.Post,
-                    $"/api/v1/web-services/{webServiceB}/redeploy?expectedRevision=1",
+                    $"/api/v1/web-services/{serviceNameB}/redeploy?expectedRevision=1",
                     fixture.Alpha,
                     fixture.Alpha.DefaultTenantId),
                 cancellationToken);

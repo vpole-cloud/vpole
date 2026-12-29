@@ -216,16 +216,12 @@ public sealed class ExistingResourcesDuringPauseTests(
             .Value);
         var service = await Service();
         (await Mediator.Send(
-            new UpdateWebServiceRequest(
-                service.Id,
-                new UpdateWebServiceRequestBody(
-                    service.Spec.ToDto() with { Image = new ImageInfoDto("docker.io", "nginx", $"user-{change}") },
-                    tags,
-                    WebServiceExposureMode.Public,
-                    Replicas: change + 1,
-                    ExpectedRevision: service.ActiveRevision),
-                Data.TenantId,
-                Data.User))).AssertSuccess();
+            Data.UpdateWebService(
+                service.Name,
+                service.Spec.ToDto() with { Image = new ImageInfoDto("docker.io", "nginx", $"user-{change}") },
+                replicas: change + 1,
+                tags: tags,
+                seen: service))).AssertSuccess();
         var function = await CurrentFunction();
         await FailFunctionRuntime(function);
         Assert.IsType<FunctionAppSaved>(
@@ -236,8 +232,7 @@ public sealed class ExistingResourcesDuringPauseTests(
     {
         Assert.IsType<RedisSaved>((await SendAsUserAsync(new DeleteRedis(Data.TenantId, "cache"))).Value);
         Assert.IsType<SeaweedFSSaved>((await DeleteSeaweedFSAsync("media")).Value);
-        (await Mediator.Send(new DeleteWebServiceRequest((await Service()).Id, Data.TenantId, Data.User)))
-            .AssertSuccess();
+        (await Mediator.Send(Data.DeleteWebService((await Service()).Name))).AssertSuccess();
         Assert.IsType<FunctionAppSaved>((await SendAsUserAsync(Data.Deletion((await CurrentFunction()).Name))).Value);
         var zone = await DomainZones.Find(item => item.Domain.StartsWith("company.")).SingleAsync();
         Assert.IsType<ManagedDomainZoneDeleted>(

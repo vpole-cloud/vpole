@@ -160,7 +160,7 @@ public sealed class AuditRecordReadApiTests(
             Data.CreateWebServiceRequest(group.Id, "audit-read").Body);
         Assert.Equal(HttpStatusCode.Accepted, create.StatusCode);
         var serviceId = (await create.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.WebServiceId;
-        using var delete = await Client.DeleteAsync($"/api/v1/web-services/{serviceId}");
+        using var delete = await Client.DeleteAsync("/api/v1/web-services/audit-read");
         Assert.True(delete.IsSuccessStatusCode, $"Deletion returned {delete.StatusCode}.");
 
         var history = (await Client.GetFromJsonAsync<AuditRecordPage>(

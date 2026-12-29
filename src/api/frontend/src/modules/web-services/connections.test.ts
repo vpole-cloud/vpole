@@ -22,6 +22,7 @@ import type { WebService } from './types'
 
 const host = (connectionId: string) => ({
   connectionId,
+  connection: 'shop-orders',
   valueKind: 'Host' as const,
   configurationKey: null,
 })
@@ -30,7 +31,9 @@ const service = {
     config: {
       environmentVariables: { LOG_LEVEL: 'info' },
       connectionEnvironmentReferences: { DB_HOST: host('net-1') },
-      secretEnvironmentReferences: { DB_PASSWORD: { secretId: 'sec-1', key: 'password' } },
+      secretEnvironmentReferences: {
+        DB_PASSWORD: { secretId: 'sec-1', secret: 'orders-app', key: 'password' },
+      },
     },
   },
 } as unknown as WebService
@@ -158,7 +161,10 @@ it('replaces only the variables of one connection', () => {
   expect(sameVariables(rows, [...rows].reverse())).toBe(true)
   const renamed = rows.map((row) => (row.name === 'DB_HOST' ? { ...row, name: 'PGHOST' } : row))
   expect(sameVariables(rows, renamed)).toBe(false)
-  const config = withVariables(service.spec.config, ['DB_HOST'], [renamed[0]], () => 'net-1')
+  const config = withVariables(service.spec.config, ['DB_HOST'], [renamed[0]], {
+    connection: () => ({ id: 'net-1', name: 'shop-orders' }),
+    secret: () => 'orders-app',
+  })
   expect(config.connectionEnvironmentReferences).toEqual({ PGHOST: host('net-1') })
   expect(config.secretEnvironmentReferences).toEqual(
     service.spec.config.secretEnvironmentReferences,

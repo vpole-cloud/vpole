@@ -75,8 +75,7 @@ public sealed partial class ResourceConnectionMutationIntegrationTests
     {
         var connection = await CreateWebConnectionAsync();
 
-        _ = (await Mediator.Send(
-            new DeleteWebServiceRequest(connection.DestinationResourceId, Data.TenantId, Data.User))).AssertSuccess();
+        await DeleteReceiverAsync(connection);
 
         Assert.Equal(
             ["pole/resource-connection.created"],

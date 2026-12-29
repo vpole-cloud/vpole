@@ -45,87 +45,6 @@ public sealed class WebServiceMutationTests(
         return Task.CompletedTask;
     }
 
-    [Theory]
-    [InlineData("registry.test", "tenant/application", "built", true)]
-    [InlineData("registry.test", "tenant/application", "next", true)]
-    [InlineData("another.test", "tenant/application", "built", false)]
-    [InlineData("registry.test", "tenant/another", "built", false)]
-    public async Task SharedUpdate_preserves_provider_owned_pull_reference_only_for_the_same_repository(
-        string server,
-        string name,
-        string tag,
-        bool retainPullReference)
-    {
-        var group = _group;
-        var created = (await Mediator.Send(CreateRequest(group.Id))).AssertSuccess();
-        var services = fixture.WebServices;
-        var current = await services.Find(item => item.Id == created.WebServiceId).SingleAsync();
-        current = current with
-        {
-            Spec = current.Spec with
-            {
-                Image = new ImageInfo("registry.test", "tenant/application", "built", "managed-pull"),
-            },
-        };
-        await services.ReplaceOneAsync(item => item.Id == current.Id, current);
-        var dto = current.Spec.ToDto() with
-        {
-            Image = new ImageInfoDto(server, name, tag),
-            Config = current.Spec.Config.ToDto() with
-            {
-                EnvironmentVariables = current.Spec.Config.EnvironmentVariables.SetItem("APP_MODE", "production"),
-            },
-        };
-
-        var updated = (await Mediator.Send(
-            new UpdateWebServiceRequest(
-                current.Id,
-                new UpdateWebServiceRequestBody(
-                    dto,
-                    current.Tags,
-                    current.Exposure.Mode,
-                    Replicas: 2,
-                    ExpectedRevision: current.ActiveRevision),
-                current.TenantId,
-                WebServiceTestData.User))).AssertSuccess();
-
-        var saved = await services.Find(item => item.Id == current.Id).SingleAsync();
-        var release = await fixture.Releases
-            .Find(item => item.WebServiceId == current.Id && item.ResourceRevision == updated.ResourceRevision)
-            .SingleAsync();
-        var expectedPullReference = retainPullReference ? "managed-pull" : null;
-        Assert.Equal(expectedPullReference, saved.Spec.Image.ResolvedImage!.SecretName);
-        Assert.Equal(expectedPullReference, release.Spec.Image.ResolvedImage!.SecretName);
-        Assert.Equal(tag, saved.Spec.Image.ResolvedImage!.Tag);
-        Assert.Equal("production", saved.Spec.Config.EnvironmentVariables["APP_MODE"]);
-        Assert.DoesNotContain("managed-pull", JsonSerializer.Serialize(saved.Spec.ToDto()));
-    }
-
-    [Fact]
-    public async Task Update_with_stale_expected_revision_rejects_without_deployment_or_outbox_changes()
-    {
-        var group = _group;
-        var created = (await Mediator.Send(CreateRequest(group.Id))).AssertSuccess();
-        var current = await fixture.WebServices.Find(item => item.Id == created.WebServiceId).SingleAsync();
-        var result = await Mediator.Send(
-            new UpdateWebServiceRequest(
-                current.Id,
-                new UpdateWebServiceRequestBody(
-                    current.Spec.ToDto(),
-                    current.Tags,
-                    current.Exposure.Mode,
-                    Replicas: 5,
-                    ExpectedRevision: 99),
-                current.TenantId,
-                WebServiceTestData.User));
-        var error = Assert.IsType<UpdateWebServiceError>(result.AssertHandlerOutcome().Value);
-        Assert.IsType<WebServiceUpdateConflict>(error.Value);
-        Assert.Equal(
-            current.ActiveRevision,
-            (await fixture.WebServices.Find(item => item.Id == current.Id).SingleAsync()).ActiveRevision);
-        Assert.Equal(0, await CountEventsAsync("pole.web-services/v1/web-service-updated"));
-    }
-
     [Fact]
     public async Task Rollback_RestoresSucceededReleaseSpec()
     {
@@ -145,16 +64,11 @@ public sealed class WebServiceMutationTests(
         {
             Image = new ImageInfoDto("docker.io", "nginx", "1.28"),
         };
-        (await Mediator.Send(
-            new UpdateWebServiceRequest(
-                created.WebServiceId,
-                new UpdateWebServiceRequestBody(updatedSpec, [], WebServiceExposureMode.Public, Replicas: 2),
-                TestPlatformDefaults.TenantId,
-                WebServiceTestData.User))).AssertSuccess();
+        await ChangeAsync(created.WebServiceId, updatedSpec, WebServiceExposureMode.Public);
 
         var rollback = (await Mediator.Send(
             new RollbackWebServiceRequest(
-                created.WebServiceId,
+                "web-api",
                 new RollbackWebServiceRequestBody(1, 2),
                 TestPlatformDefaults.TenantId,
                 WebServiceTestData.User))).AssertSuccess();
@@ -194,16 +108,7 @@ public sealed class WebServiceMutationTests(
             Builders<WebServiceRelease>.Update
                 .Set(release => release.Outcome, WebServiceReleaseOutcome.Succeeded)
                 .Set(release => release.CompletedAtUtc, DateTime.UtcNow));
-        (await Mediator.Send(
-            new UpdateWebServiceRequest(
-                created.WebServiceId,
-                new UpdateWebServiceRequestBody(
-                    WebServiceTestData.Spec(),
-                    [],
-                    WebServiceExposureMode.Public,
-                    Replicas: 2),
-                TestPlatformDefaults.TenantId,
-                WebServiceTestData.User))).AssertSuccess();
+        await ChangeAsync(created.WebServiceId, WebServiceTestData.Spec(), WebServiceExposureMode.Public);
 
         var beforeService = await fixture.WebServices.Find(service => service.Id == created.WebServiceId).SingleAsync();
         var beforeApplyCount = _platform.ApplyRequests.Count;
@@ -213,7 +118,7 @@ public sealed class WebServiceMutationTests(
 
         var result = await Mediator.Send(
             new RollbackWebServiceRequest(
-                created.WebServiceId,
+                "web-api",
                 new RollbackWebServiceRequestBody(1, 2),
                 TestPlatformDefaults.TenantId,
                 WebServiceTestData.User));
@@ -258,20 +163,11 @@ public sealed class WebServiceMutationTests(
             Builders<WebServiceRelease>.Update
                 .Set(release => release.Outcome, WebServiceReleaseOutcome.Succeeded)
                 .Set(release => release.CompletedAtUtc, DateTime.UtcNow));
-        (await Mediator.Send(
-            new UpdateWebServiceRequest(
-                created.WebServiceId,
-                new UpdateWebServiceRequestBody(
-                    WebServiceTestData.Spec(),
-                    [],
-                    WebServiceExposureMode.Private,
-                    Replicas: 2),
-                TestPlatformDefaults.TenantId,
-                WebServiceTestData.User))).AssertSuccess();
+        await ChangeAsync(created.WebServiceId, WebServiceTestData.Spec(), WebServiceExposureMode.Private);
 
         var rollback = (await Mediator.Send(
             new RollbackWebServiceRequest(
-                created.WebServiceId,
+                "web-api",
                 new RollbackWebServiceRequestBody(1, 2),
                 TestPlatformDefaults.TenantId,
                 WebServiceTestData.User))).AssertSuccess();
@@ -318,7 +214,7 @@ public sealed class WebServiceMutationTests(
 
         var rollback = await Mediator.Send(
             new RollbackWebServiceRequest(
-                created.WebServiceId,
+                "web-api",
                 new RollbackWebServiceRequestBody(7, 1),
                 TestPlatformDefaults.TenantId,
                 WebServiceTestData.User));
@@ -344,60 +240,19 @@ public sealed class WebServiceMutationTests(
         Assert.Equal(created.WebServiceId, notFound.ResourceId);
     }
 
-    [Fact]
-    public async Task Equivalent_HTTP_configuration_is_a_no_op_without_releases_or_outbox_writes()
+    /// <summary>Stores the next configuration of the service, which a rollback leaves again.</summary>
+    private async Task ChangeAsync(
+        string id,
+        WebServiceSpecDto spec,
+        WebServiceExposureMode exposure)
     {
-        var created = (await Mediator.Send(WebServiceTestData.Create(_group.Id))).AssertSuccess();
-        var service = await fixture.WebServices.Find(item => item.Id == created.WebServiceId).SingleAsync();
-        var before = await fixture.OutboxMessages.CountDocumentsAsync(_ => true);
-        var accepted = (await Mediator.Send(
-            new UpdateWebServiceRequest(
-                service.Id,
-                new UpdateWebServiceRequestBody(
-                    service.Spec.ToDto(),
-                    service.Tags,
-                    service.Exposure.Mode,
-                    Replicas: 2,
-                    ExpectedRevision: service.ActiveRevision),
-                service.TenantId,
-                WebServiceTestData.User))).AssertSuccess();
-        Assert.Equal(service.ActiveRevision, accepted.ResourceRevision);
-        var stored = await fixture.WebServices.Find(item => item.Id == service.Id).SingleAsync();
-        Assert.Equal(service.Revision, stored.Revision);
-        Assert.Empty(_platform.ApplyRequests);
-        Assert.Equal(before, await fixture.OutboxMessages.CountDocumentsAsync(_ => true));
-        Assert.Equal(1L, await fixture.Releases.CountDocumentsAsync(item => item.WebServiceId == service.Id));
-    }
-
-    [Fact]
-    public async Task Changed_configuration_still_requests_a_new_physical_generation()
-    {
-        var created = (await Mediator.Send(WebServiceTestData.Create(_group.Id))).AssertSuccess();
-        var service = await fixture.WebServices.Find(item => item.Id == created.WebServiceId).SingleAsync();
-        var placement = created.Placement;
-        var spec = service.Spec.ToDto();
-        spec = spec with
-        {
-            Config = spec.Config with
-            {
-                EnvironmentVariables = spec.Config.EnvironmentVariables.SetItem("MODE", "changed"),
-            },
-        };
-        var accepted = (await Mediator.Send(
-            new UpdateWebServiceRequest(
-                service.Id,
-                new UpdateWebServiceRequestBody(
-                    spec,
-                    service.Tags,
-                    service.Exposure.Mode,
-                    Replicas: 2,
-                    ExpectedRevision: service.ActiveRevision),
-                service.TenantId,
-                WebServiceTestData.User))).AssertSuccess();
-        Assert.Equal(service.ActiveRevision + 1, accepted.ResourceRevision);
-        Assert.Equal(placement.DesiredGeneration + 1, accepted.Placement.DesiredGeneration);
-        Assert.Equal(accepted.ResourceRevision, Assert.Single(_platform.ApplyRequests).ResourceRevision);
-        Assert.Equal(1L, await CountEventsAsync("pole.web-services/v1/web-service-updated"));
+        var current = await fixture.WebServices.Find(item => item.Id == id).SingleAsync();
+        var changed = current.ActivatePrepared(
+            spec.ToDomain(),
+            current.Tags,
+            current.Exposure with { Mode = exposure });
+        Assert.Equal(current.ActiveRevision + 1, changed.ActiveRevision);
+        await fixture.WebServices.ReplaceOneAsync(item => item.Id == id, changed);
     }
 
     private static CreateWebServiceRequest CreateRequest(string groupId)

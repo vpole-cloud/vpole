@@ -135,6 +135,10 @@ const kindSentences: readonly [RegExp, string][] = [
   ],
   [/^QuotaUnavailable$/, 'The quota does not allow this change of {resource}.'],
   [
+    /^KeptConnectionConflict$/,
+    '{resource} keeps its connections, and they do not fit its declared variables and secrets. Give the variable another name, or write connectionEnvironment: {} to stop using the connections.',
+  ],
+  [
     /^(Secret|Consumer|Bootstrap|Binding|Credential)|credential|^telemetry-secret-/,
     '{resource} cannot use its secret. Check the secret, its keys and its binding.',
   ],

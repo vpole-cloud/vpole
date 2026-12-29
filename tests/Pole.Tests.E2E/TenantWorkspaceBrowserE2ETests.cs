@@ -104,7 +104,7 @@ public sealed class TenantWorkspaceBrowserE2ETests(
             await fixture.WaitForWebServiceReadyAsync(alphaGroup, alphaName, ct);
             using (var denied = fixture.CreateAuthenticatedRequest(
                        HttpMethod.Delete,
-                       $"/api/v1/web-services/{serviceId}",
+                       $"/api/v1/web-services/{alphaName}",
                        fixture.Beta,
                        alphaTenant))
             using (var response = await fixture.Api.SendAsync(denied, ct))
@@ -370,7 +370,7 @@ public sealed class TenantWorkspaceBrowserE2ETests(
         CancellationToken ct)
     {
         using var timing = _timings.Measure("e2e.cleanup.DeleteServiceAsync");
-        await DeleteAsync($"/api/v1/web-services/{id}", fixture.Alpha, tenant, ct);
+        await fixture.RequestWebServiceDeletionAsync(id, fixture.Alpha, tenant, ct);
         while (true)
         {
             using var request = fixture.CreateAuthenticatedRequest(

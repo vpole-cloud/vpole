@@ -139,14 +139,6 @@ internal sealed class ConfigureWebServiceHandler(
         if (service.Lifecycle is DeletingWebServiceLifecycle)
             return new WebServiceCommandError(new WebServiceIsDeleting(service.Id));
 
-        if (await loadPlacement(
-                new ResourceDeploymentPlanningRequest(
-                    service.TenantId,
-                    WebServiceResourceDeployment.ResourceType,
-                    service.Id),
-                cancellationToken) is not { } placement)
-            return new WebServiceCommandError(new WebServiceHasNoActiveDeployments(service.Id));
-
         // Waiting for a build configuration does not help a user when the service belongs to its repository.
         if (service.Spec.Image is UnboundSourceBuildImage)
             return ids.ByUser && await git.StatusAsync(
@@ -160,6 +152,14 @@ internal sealed class ConfigureWebServiceHandler(
         if (planned is WebServiceCommandError unsuitable)
             return unsuitable;
         var spec = (WebServiceSpec)planned.Value;
+
+        if (await loadPlacement(
+                new ResourceDeploymentPlanningRequest(
+                    service.TenantId,
+                    WebServiceResourceDeployment.ResourceType,
+                    service.Id),
+                cancellationToken) is not { } placement)
+            return new WebServiceCommandError(new WebServiceHasNoActiveDeployments(service.Id));
 
         var selection = await references.SelectComputeAsync(
             new WebServiceComputeSelection(service.TenantId, command.ComputeProfile, ids.ComputeProfileId, placement),

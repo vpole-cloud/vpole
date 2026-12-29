@@ -8,7 +8,9 @@ import {
   request,
   responseError,
   sendJson,
+  sendWithoutResponse,
 } from '../../api/transport'
+import type { ResourceDeletionConnections } from '../../data/resourceDeletion'
 import type { PaginatedResponse } from '../../types'
 import { currentReplicas } from './formModel'
 import type {
@@ -18,73 +20,85 @@ import type {
   WebServiceRecoveryResponse,
 } from './types'
 
-/** An update replaces the whole desired state, so a partial change sends the rest as it was read. */
-function sendUpdate(
-  base: string,
-  id: string,
-  body: {
-    spec: unknown
-    exposure: WebService['exposure']['mode']
-    replicas: number
-    computeProfileId?: string
-    tags: string[]
-    expectedRevision?: number
-  },
-  token?: string,
-  tenantId?: string,
-  signal?: AbortSignal,
-) {
-  return sendJson<{ id: string; resourceRevision: number; placement: WebServiceDeployment }>(
-    `${base}/api/v1/web-services/${encodeURIComponent(id)}`,
-    { method: 'PUT', headers: buildHeaders(token, tenantId), signal, body: JSON.stringify(body) },
-  )
-}
+type ReadWebService = Pick<WebService, 'id' | 'name' | 'configurationRevision'>
 
-/** Everything that the Configuration page saves. Without a profile the service keeps the current one. */
-export function saveWebServiceConfiguration(
-  base: string,
-  service: WebService,
-  configuration: {
-    spec: WebServiceSpec
-    exposure: WebService['exposure']['mode']
-    replicas: number
-    computeProfileId?: string
-  },
-  token?: string,
-  tenantId?: string,
-  signal?: AbortSignal,
-) {
-  return sendUpdate(
-    base,
-    service.id,
-    { ...configuration, tags: service.tags ?? [], expectedRevision: service.activeRevision },
-    token,
-    tenantId,
-    signal,
-  )
-}
+/**
+ * Lets a command change the service with this name only while it is still the given one, with the given
+ * configuration; otherwise the server answers 412. The value is the `ETag` that a read returns.
+ */
+const ifUnchanged = ({ id, configurationRevision }: ReadWebService) => ({
+  'If-Match': `"${id}.${configurationRevision}"`,
+})
 
-export function updateWebServiceDependencies(
-  base: string,
-  service: WebService,
-  config: WebServiceSpec['config'],
-  token?: string,
-  tenantId?: string,
-  signal?: AbortSignal,
-) {
-  return sendUpdate(
-    base,
-    service.id,
-    {
-      spec: { ...service.spec, config },
-      exposure: service.exposure.mode,
-      replicas: currentReplicas(service),
-      tags: service.tags ?? [],
-      expectedRevision: service.activeRevision,
+/** The specification as a write takes it: with names instead of IDs, and with an image only when no build gives it. */
+function writtenSpec({ image, imageAuthority, config, ...spec }: WebServiceSpec) {
+  return {
+    ...spec,
+    image: !imageAuthority || imageAuthority.mode === 'Direct' ? image : null,
+    config: {
+      ...config,
+      connectionEnvironmentReferences: Object.fromEntries(
+        Object.entries(config.connectionEnvironmentReferences ?? {}).map(
+          ([variable, { connection, valueKind, configurationKey }]) => [
+            variable,
+            { connection, valueKind, configurationKey: configurationKey ?? null },
+          ],
+        ),
+      ),
+      secretEnvironmentReferences: Object.fromEntries(
+        Object.entries(config.secretEnvironmentReferences ?? {}).map(
+          ([variable, { secret, key }]) => {
+            if (secret === null) throw missingSecret()
+            return [variable, { secret, key }]
+          },
+        ),
+      ),
     },
-    token,
-    tenantId,
-    signal,
+  }
+}
+
+/** What the server answers when a variable names a Secret that the service cannot use. This one has no name to send. */
+function missingSecret() {
+  const error = new ApiError(
+    'A variable uses a secret that no longer exists.',
+    409,
+    {},
+    'web-services.dependency-unavailable',
+  )
+  error.problem = { reasonCode: 'SecretBindingUnavailable' }
+  return error
+}
+
+/** An update replaces the whole desired state, so a partial change sends the rest as it was read. */
+export async function updateWebService(
+  base: string,
+  service: WebService,
+  change: {
+    spec?: WebServiceSpec
+    exposure?: WebService['exposure']['mode']
+    replicas?: number
+    /** The name of another profile. Without it the service keeps the current one. */
+    computeProfile?: string
+  },
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) {
+  const { spec = service.spec, computeProfile } = change
+  return sendJson<{ id: string; resourceRevision: number; placement: WebServiceDeployment }>(
+    `${base}/api/v1/web-services/${encodeURIComponent(service.name)}`,
+    {
+      method: 'PUT',
+      headers: { ...buildHeaders(token, tenantId), ...ifUnchanged(service) },
+      signal,
+      body: JSON.stringify({
+        spec: writtenSpec(spec),
+        exposure: change.exposure ?? service.exposure.mode,
+        replicas: change.replicas ?? currentReplicas(service),
+        tags: service.tags ?? [],
+        ...(computeProfile && { placement: { computeProfile } }),
+      }),
+    },
   )
 }
 
@@ -151,7 +165,7 @@ export async function createWebService(
 
 async function releaseRequest<T>(
   base: string,
-  id: string,
+  name: string,
   path: string,
   token?: string,
   tenantId?: string,
@@ -159,7 +173,7 @@ async function releaseRequest<T>(
   method = 'GET',
   body?: unknown,
 ): Promise<T> {
-  const response = await request(`${base}/api/v1/web-services/${encodeURIComponent(id)}${path}`, {
+  const response = await request(`${base}/api/v1/web-services/${encodeURIComponent(name)}${path}`, {
     method,
     headers: {
       ...buildHeaders(token, tenantId),
@@ -191,7 +205,7 @@ async function releaseRequest<T>(
 
 export function redeployWebService(
   base: string,
-  id: string,
+  name: string,
   expectedRevision: number,
   token?: string,
   tenantId?: string,
@@ -199,7 +213,7 @@ export function redeployWebService(
 ) {
   return releaseRequest<WebServiceRecoveryResponse>(
     base,
-    id,
+    name,
     `/redeploy?${new URLSearchParams({ expectedRevision: String(expectedRevision) })}`,
     token,
     tenantId,
@@ -210,7 +224,7 @@ export function redeployWebService(
 
 export function rollbackWebService(
   base: string,
-  id: string,
+  name: string,
   input: { targetRevision: number; expectedRevision: number },
   token?: string,
   tenantId?: string,
@@ -218,7 +232,7 @@ export function rollbackWebService(
 ) {
   return releaseRequest<WebServiceRecoveryResponse>(
     base,
-    id,
+    name,
     '/rollback',
     token,
     tenantId,
@@ -228,18 +242,36 @@ export function rollbackWebService(
   )
 }
 
-export async function deleteWebService(
+/** What the user must confirm before the service is deleted. */
+export async function fetchWebServiceDeletion(
   apiBaseUrl: string,
-  id: string,
+  name: string,
   token?: string,
   tenantId?: string,
+  signal?: AbortSignal,
 ) {
-  const response = await request(`${apiBaseUrl}/api/v1/web-services/${id}`, {
-    method: 'DELETE',
-    headers: buildHeaders(token, tenantId),
-  })
+  return fetchJson<ResourceDeletionConnections>(
+    `${apiBaseUrl}/api/v1/web-services/${encodeURIComponent(name)}/deletion`,
+    { headers: buildHeaders(token, tenantId), signal },
+  )
+}
 
-  if (!response.ok) {
-    throw await responseError(response)
-  }
+/** The server answers 409 when `confirmedConnections` no longer covers exactly the service's connections. */
+export async function deleteWebService(
+  apiBaseUrl: string,
+  service: ReadWebService,
+  confirmedConnections: string | null,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) {
+  const query = confirmedConnections ? `?${new URLSearchParams({ confirmedConnections })}` : ''
+  return sendWithoutResponse(
+    `${apiBaseUrl}/api/v1/web-services/${encodeURIComponent(service.name)}${query}`,
+    {
+      method: 'DELETE',
+      headers: { ...buildHeaders(token, tenantId), ...ifUnchanged(service) },
+      signal,
+    },
+  )
 }

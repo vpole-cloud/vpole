@@ -36,19 +36,14 @@ public sealed class WebServiceHostnameExposureGlobalTests(
         var events = await BusinessEvents();
         var releases = await Releases();
 
-        var outcome = (await Mediator.Send(
-            new UpdateWebServiceRequest(
-                before.Id,
-                new UpdateWebServiceRequestBody(
-                    before.Spec.ToDto(),
-                    before.Tags,
-                    WebServiceExposureMode.Private,
-                    Replicas: 2,
-                    ExpectedRevision: before.ActiveRevision),
-                before.TenantId,
-                Data.User))).AssertHandlerOutcome();
-        var error = Assert.IsType<UpdateWebServiceError>(outcome.Value);
-        var unavailable = Assert.IsType<WebServiceDependencyUnavailable>(error.Value);
+        var refusal = (await Mediator.Send(
+            Data.UpdateWebService(
+                before.Name,
+                before.Spec.ToDto(),
+                exposure: WebServiceExposureMode.Private,
+                tags: before.Tags,
+                seen: before))).AssertFailure();
+        var unavailable = Assert.IsType<WebServiceDependencyUnavailable>(refusal);
         Assert.IsType<WebServicePublicExposureRequired>(unavailable.Cause.Value);
         Assert.Equal("CustomHostnamesRequirePublicExposure", WebServiceDependencyDiagnostics.Code(unavailable));
         var unchanged = await WebServices.Find(item => item.Id == before.Id).SingleAsync();

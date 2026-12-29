@@ -9,14 +9,16 @@ releases and events still carry a list with one item.
 `POST /web-services` takes the placement choices in `placement` (`isolationScopeId`,
 `computeProfileId`) and `replicas` beside it.
 
-| Request                                                                                    | What it does                                                                                                                                                                                      |
-| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PUT /web-services/{id}`                                                                   | Replaces the specification, exposure and tags together with `replicas` (required) and `computeProfileId` (omitted: keep the current one). One request makes at most one revision and one release. |
-| `GET /web-services/{id}/hostnames`                                                         | Lists the hostnames of the service.                                                                                                                                                               |
-| `POST /web-services/{name}/hostnames`, `DELETE /web-services/{name}/hostnames/{bindingId}` | Adds or removes an alias. The service is named, so a name that moved to another service after authorization is refused as not found.                                                              |
-| `GET /web-services/{id}/changes`                                                           | Lists builds and releases as one history, newest first; see [changes](#changes).                                                                                                                  |
-| `GET /web-services/{id}/changes/{changeId}`                                                | Reads one change by the ID of its build or release, or the one with the newest release as `current`.                                                                                              |
-| `POST /resource-deployments/{deploymentId}/retry`                                          | Retries a failed apply or deletion, as for every other resource; needs `pole/resource-deployments.write`. The release that waits for the deployment completes, and no new release appears.        |
+| Request                                                                                    | What it does                                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUT /web-services/{name}`                                                                 | Replaces the specification, exposure, tags and `replicas`. `placement.computeProfile` is a name; without it the current profile stays. One request makes at most one revision and one release. |
+| `GET /web-services/{name}/deletion`, `DELETE /web-services/{name}`                         | Lists the connections that a deletion removes, and deletes the service; see [requests by name](#requests-by-name).                                                                             |
+| `POST /web-services/{name}/redeploy`, `POST /web-services/{name}/rollback`                 | Start a release again, or an earlier one.                                                                                                                                                      |
+| `GET /web-services/{id}/hostnames`                                                         | Lists the hostnames of the service.                                                                                                                                                            |
+| `POST /web-services/{name}/hostnames`, `DELETE /web-services/{name}/hostnames/{bindingId}` | Adds or removes an alias. The service is named, so a name that moved to another service after authorization is refused as not found.                                                           |
+| `GET /web-services/{id}/changes`                                                           | Lists builds and releases as one history, newest first; see [changes](#changes).                                                                                                               |
+| `GET /web-services/{id}/changes/{changeId}`                                                | Reads one change by the ID of its build or release, or the one with the newest release as `current`.                                                                                           |
+| `POST /resource-deployments/{deploymentId}/retry`                                          | Retries a failed apply or deletion, as for every other resource; needs `pole/resource-deployments.write`. The release that waits for the deployment completes, and no new release appears.     |
 
 The reads return the version of a service as `configurationRevision`, and `GET /web-services/{id}` also as an `ETag` with
 the service's ID. It moves when the configuration changes: a change by a user or Git, another image tag, a rollback to
@@ -49,8 +51,8 @@ Rollback restores the selected succeeded release's specification while retaining
 current exposure mode. If that mode is Public, a historical specification without a numeric TCP
 target port is rejected before any deployment, quota, release, or outbox mutation.
 
-Release recovery requires the caller's expected active revision: `POST /{id}/redeploy` carries
-`expectedRevision` in the query and `POST /{id}/rollback` carries `targetRevision` and
+Release recovery requires the caller's expected active revision: `POST /{name}/redeploy` carries
+`expectedRevision` in the query and `POST /{name}/rollback` carries `targetRevision` and
 `expectedRevision` in its JSON body. A changed revision returns conflict before mutation;
 transactional service/placement fences still reject changes occurring during recovery. Rollback
 accepts only a tenant-owned Succeeded release before the active revision. Every accepted recovery
@@ -78,7 +80,7 @@ the same transaction. A deployment that is being deleted gets no new release. Co
 comparisons use values across serialization boundaries, including literal and logical environment
 references. Tags-only updates advance the logical revision without restarting physical reconciliation or
 replacing its current claim. A request with identical configuration, tags, exposure, replicas and compute
-profile creates neither a revision nor a release and records only an audit entry; redeploy remains the
+profile creates neither a revision, a release nor an audit record; redeploy remains the
 explicit request to reapply them. The `deployment` of a release identifies the exact deployment, resource
 revision and generation that it tracks, so a stale or repeated result does not change the release.
 
@@ -134,14 +136,14 @@ the stale attempt without issuing an unfenced delete.
 ## Shared commands
 
 `WebServices.Application/Commands` holds what a user and a repository can both ask for. The commands name the service, its
-group, its compute profile, its Secrets and its connections, as YAML does. Only GitOps sends them so far; the endpoints
-that create, change and delete a service still have their own handlers.
+group, its compute profile, its Secrets and its connections, as YAML does. The endpoint that creates a service still has
+its own handler.
 
-| Command               | Sent by                   | Result                                                      |
-| --------------------- | ------------------------- | ----------------------------------------------------------- |
-| `PrepareWebService`   | GitOps, `Prepare` phase   | The service, its registration and an inactive placement     |
-| `ConfigureWebService` | GitOps, `Configure` phase | The whole configuration, a placement to run and a release   |
-| `DeleteWebService`    | GitOps removal            | The service, its connections and its placement are deleting |
+| Command               | Sent by                                               | Result                                                      |
+| --------------------- | ----------------------------------------------------- | ----------------------------------------------------------- |
+| `PrepareWebService`   | GitOps, `Prepare` phase                               | The service, its registration and an inactive placement     |
+| `ConfigureWebService` | `PUT /web-services/{name}`; GitOps, `Configure` phase | The whole configuration, a placement to run and a release   |
+| `DeleteWebService`    | `DELETE /web-services/{name}`; GitOps removal         | The service, its connections and its placement are deleting |
 
 - A user's command uses only the IDs that its authorization found by name, also for Secrets and connections. A command from
   GitOps uses only the IDs of the accepted plan. Without either it is refused.
@@ -170,6 +172,30 @@ that create, change and delete a service still have their own handlers.
 `ResourceCommandBoundaryTests` rejects a declaration that changes a service without a command. The adoption of a service
 stores the names of its placement, which only a manifest has, in a step of its own.
 
+### Requests by name
+
+`PUT` and `DELETE` accept the `ETag` of the read in `If-Match` and answer 412 `web-services.revision-changed` when the
+service has another version by then, or was replaced by another one with its name. Without the header the request applies to
+the current version. The console always sends it. See
+[revision conditions](../../../docs/engineering-guidelines.md#revision-conditions).
+
+The reads show the name of each Secret and connection beside its ID, also in the release history. The name is `null` when
+the Secret or the connection is gone, and when the caller may not read the connection. The writes take only names:
+
+- `connection: null` keeps the stored reference, under the rule above. Otherwise the answer is 400
+  `web-services.connection-name-required` with the variable.
+- `image` is left out for a service with a build. The console sends it only for a service with its own image.
+- A Secret or connection that is missing or hidden is a 404, the same for both cases. A compute profile that cannot be used
+  is 422 `web-services.reference-unavailable` with `field` and `name`.
+
+`GET /web-services/{name}/deletion` lists the connections of the service and returns a `confirmation`. `DELETE` takes it as
+`confirmedConnections` and answers 409 `web-services.connections-not-confirmed` when the connections are not exactly those by
+then. A service without connections needs no confirmation. See
+[deletion confirmation](../ResourceConnections/README.md#deletion-confirmation).
+
+The image tag and the deployment tokens keep the ID in their address, because a pipeline stores that address together with
+its token. Redeploy and rollback repeat a stored configuration instead of taking a new one, so they are not commands.
+
 ## Image requirements
 
 An image must run as a numeric non-root user; see [pod security](../../../docs/workload-placement.md#pod-security).
@@ -192,8 +218,8 @@ A connection gives the service values of its destination, so an update or rollba
 needs read access to the connection in its source's and its destination's group; a missing or hidden one
 is 404 `resource-connections.not-found`. A new use is a connection, value kind and configuration key the
 current configuration does not have; references it already has are kept without this check. The service
-and its release history show the IDs of referenced connections to every reader of the service, but not
-the connections' values.
+and its release history show the IDs of referenced connections to every reader of the service, their names only to a
+caller who may read the connection, and never their values.
 Runtime resolution uses the exact physical consumer deployment and its current connection snapshot,
 with the service DNS and service port of that target. Native service names are not user input.
 
@@ -381,9 +407,9 @@ replacement that moves it.
   `pole/web-services.read`), narrowed by the optional
   `resourceGroupId` filter. Items and `TotalCount` use the same `ForReadScope` filter, backed by
   `IX_WebServices_Tenant_Group_Name` on `TenantId`, `ResourceGroupId`, `Name` and `_id`.
-- Every request on an existing service, including its releases, the list of its hostnames and its
-  deployment tokens, declares `ITenantResourceByIdOperation<WebService>` with the service `Id`. Adding
-  and removing a hostname declare `ITenantResourceByNameOperation<WebService>` with the service name;
+- The reads of an existing service and its deployment tokens declare `ITenantResourceByIdOperation<WebService>` with the
+  service `Id`. A change, a deletion and its connections, a redeploy, a rollback, and adding or removing a hostname declare
+  `ITenantResourceByNameOperation<WebService>` with the service name;
   their handlers use the ID that was authorized, not the name. The Mediator finds the
   service's group with `WebServiceGroupLocator`: a service outside the scope returns 404
   `web-services.not-found`, and a role without the permission in that group returns the standard
@@ -413,8 +439,7 @@ hostnames and token names; other configuration changes, including environment va
 Secret references, are stored by field name. Deployment, hostname and token actions add a
 second subject; a deployment has the name of its web service.
 
-A request of a user that changes nothing is recorded without changes. GitOps synchronizations and verifications
-that find nothing to change record nothing.
+A change that a user or GitOps sends without any difference records nothing.
 
 Replays record nothing: a repeated delete of a service already deleting, a replayed source-build
 promotion, and a repeated token revocation, which keeps the original revocation details. Token

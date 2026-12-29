@@ -96,6 +96,10 @@ public static class ResourceConnectionsFeature
         services.TryAddScoped<LoadResourceDeletionConfirmation>(provider => provider
             .GetRequiredService<MongoResourceDeletionConnections>()
             .ConfirmationAsync);
+        services.TryAddScoped<MongoReadableConnectionNames>();
+        services.TryAddScoped<LoadReadableConnectionNames>(provider => provider
+            .GetRequiredService<MongoReadableConnectionNames>()
+            .LoadAsync);
         services.TryAddScoped<MongoResourceConnectionReads>();
         services.TryAddScoped<LoadResourceConnection>(provider => provider
             .GetRequiredService<MongoResourceConnectionReads>()

@@ -306,7 +306,7 @@ public sealed class BrowserSmokeE2ETests(
                 var updateResponse = await page.RunAndWaitForResponseAsync(
                     () => page.SaveServiceButton().ClickAsync(),
                     response => response.Request.Method == HttpMethod.Put.Method &&
-                        new Uri(response.Url).AbsolutePath == $"/api/v1/web-services/{serviceId}");
+                        new Uri(response.Url).AbsolutePath == $"/api/v1/web-services/{serviceName}");
                 Assert.True(updateResponse.Ok, $"Browser configuration update returned HTTP {updateResponse.Status}.");
                 var acceptedUpdate = await updateResponse.JsonAsync() ??
                     throw new InvalidOperationException("Service update response was empty.");
@@ -558,17 +558,7 @@ public sealed class BrowserSmokeE2ETests(
         CancellationToken cancellationToken)
     {
         using var timing = _timings.Measure("e2e.cleanup.DeleteWebServiceAsync");
-        using (var request = fixture.CreateAuthenticatedRequest(
-                   HttpMethod.Delete,
-                   $"/api/v1/web-services/{serviceId}",
-                   fixture.Alpha,
-                   tenantId))
-        using (var response = await fixture.Api.SendAsync(request, cancellationToken))
-        {
-            if (TestDeletion.IsComplete(response.StatusCode))
-                return;
-        }
-
+        await fixture.RequestWebServiceDeletionAsync(serviceId, fixture.Alpha, tenantId, cancellationToken);
         await WaitForServiceDeletionAsync(serviceId, tenantId, cancellationToken);
     }
 
@@ -832,7 +822,7 @@ public sealed class BrowserSmokeE2ETests(
                     new LocatorGetByRoleOptions { Name = "Delete service", Exact = true })
                 .ClickAsync(),
             response => response.Request.Method == HttpMethod.Delete.Method &&
-                new Uri(response.Url).AbsolutePath == $"/api/v1/web-services/{id}");
+                new Uri(response.Url).AbsolutePath == $"/api/v1/web-services/{name}");
         Assert.Equal(202, deleted.Status);
     }
 

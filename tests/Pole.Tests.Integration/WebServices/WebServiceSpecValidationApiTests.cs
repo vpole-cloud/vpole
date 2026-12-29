@@ -42,14 +42,9 @@ public sealed class WebServiceSpecValidationApiTests(
                 body with { Name = "invalid-spec", Spec = spec });
             await AssertValidationError(create, "Body.Spec." + field);
             using var update = await Client.PutAsJsonAsync(
-                $"/api/v1/web-services/{created.WebServiceId}",
-                new UpdateWebServiceRequestBody(
-                    spec,
-                    body.Tags,
-                    body.Exposure,
-                    Replicas: 2,
-                    ExpectedRevision: original.Revision));
-            await AssertValidationError(update, "Body.Spec." + field);
+                "/api/v1/web-services/web-api",
+                new UpdateWebServiceRequestBody(spec.ToCommand(), body.Tags, body.Exposure, Replicas: 2));
+            await AssertValidationError(update, "Spec." + field);
         }
 
         var current = await Fixture.Database.WebServices().Find(item => item.Id == original.Id).SingleAsync();
@@ -114,8 +109,8 @@ public sealed class WebServiceSpecValidationApiTests(
         var created = (await response.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!;
         var updatedSpec = spec with { Probes = spec.Probes with { Startup = probe with { FailureThreshold = 1 } } };
         using var updated = await Client.PutAsJsonAsync(
-            $"/api/v1/web-services/{created.WebServiceId}",
-            new UpdateWebServiceRequestBody(updatedSpec, body.Tags, body.Exposure, Replicas: 2, ExpectedRevision: 1));
+            "/api/v1/web-services/web-api",
+            new UpdateWebServiceRequestBody(updatedSpec.ToCommand(), body.Tags, body.Exposure, Replicas: 2));
         Assert.Equal(HttpStatusCode.Accepted, updated.StatusCode);
         var saved = await Fixture.Database.WebServices().Find(item => item.Id == created.WebServiceId).SingleAsync();
         Assert.Equal(new WebServiceMetrics(9090, "/metrics"), saved.Spec.Metrics);

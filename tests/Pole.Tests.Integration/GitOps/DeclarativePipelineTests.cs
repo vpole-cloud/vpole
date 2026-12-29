@@ -512,20 +512,15 @@ public sealed class DeclarativePipelineCoreTests(
                 "pole.gitops/v1/source-work-requested"));
         Services.ActAs(Data.User);
         var result = await Mediator.Send(
-            new UpdateWebServiceRequest(
-                current.Id,
-                new UpdateWebServiceRequestBody(
-                    current.Spec.ToDto() with { Image = new ImageInfoDto("docker.io", "nginx", "manual") },
-                    [],
-                    WebServiceExposureMode.Private,
-                    Replicas: 2,
-                    ExpectedRevision: current.ActiveRevision),
-                current.TenantId,
-                Data.User));
-        var error = Assert.IsType<UpdateWebServiceError>(result.AssertHandlerOutcome().Value);
+            Data.UpdateWebService(
+                current.Name,
+                current.Spec.ToDto() with { Image = new ImageInfoDto("docker.io", "nginx", "manual") },
+                exposure: WebServiceExposureMode.Private,
+                seen: current,
+                secrets: await SecretNamesAsync()));
         Assert.Equal(
             WebServiceUpdateConflictReason.GitOwnedConfiguration,
-            Assert.IsType<WebServiceUpdateConflict>(error.Value).Reason);
+            Assert.IsType<WebServiceUpdateConflict>(result.AssertFailure()).Reason);
         var groupUpdate = await Mediator.Send(
             new UpdateResourceGroupRequest(
                 current.ResourceGroupId,
@@ -985,21 +980,15 @@ public sealed class DeclarativePipelineCoreTests(
         var current = await Service();
         Services.ActAs(Data.User);
         var result = await Mediator.Send(
-            new UpdateWebServiceRequest(
-                service.Id,
-                new UpdateWebServiceRequestBody(
-                    current.Spec.ToDto() with { Image = new ImageInfoDto("docker.io", "nginx", "manual-change") },
-                    [],
-                    WebServiceExposureMode.Private,
-                    Replicas: 2,
-                    ExpectedRevision: current.ActiveRevision),
-                service.TenantId,
-                Data.User));
+            Data.UpdateWebService(
+                service.Name,
+                current.Spec.ToDto() with { Image = new ImageInfoDto("docker.io", "nginx", "manual-change") },
+                exposure: WebServiceExposureMode.Private,
+                seen: current,
+                secrets: await SecretNamesAsync()));
         Assert.Equal(
             WebServiceUpdateConflictReason.GitOwnedConfiguration,
-            Assert.IsType<WebServiceUpdateConflict>(
-                    Assert.IsType<UpdateWebServiceError>(result.AssertHandlerOutcome().Value).Value)
-                .Reason);
+            Assert.IsType<WebServiceUpdateConflict>(result.AssertFailure()).Reason);
     }
 
     [Fact]

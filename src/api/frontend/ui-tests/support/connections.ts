@@ -23,6 +23,21 @@ type Resource = {
 type Service = ReturnType<typeof webService>
 export type Secret = ReturnType<typeof tenantSecret>
 
+/** What an update sends: names instead of IDs. */
+export interface WrittenService {
+  spec: Omit<Service['spec'], 'config'> & {
+    config: {
+      environmentVariables: Record<string, string>
+      portMappings: Service['spec']['config']['portMappings']
+      connectionEnvironmentReferences: Record<
+        string,
+        { connection: string | null; valueKind: 'Host' | 'Port' | 'Configuration' }
+      >
+      secretEnvironmentReferences: Record<string, { secret: string; key: string }>
+    }
+  }
+}
+
 export const postgresEndpoint = {
   id: 'postgres',
   displayName: 'PostgreSQL read/write',
@@ -103,7 +118,6 @@ export function connectionsOf(
   },
 ) {
   const state = { service: first, networks: [...networks], bound: [...bound] }
-  const servicePath = `/api/v1/web-services/${first.id}`
   const all = [
     ...databases.map((item) => registration('pole/postgresql', item, item.placement)),
     registration('pole/web-service', first, first.placement),
@@ -233,10 +247,36 @@ export function connectionsOf(
     const { id, endpointId, generation, status } = created
     return { status: 202, body: { id, name, endpointId, generation, status } }
   })
-  api.on('GET', servicePath, () => ({ body: state.service }))
-  api.on('PUT', servicePath, ({ body }) => {
-    const config = (body as { spec: { config: Record<string, Record<string, object>> } }).spec
-      .config
+  /** A read names what is there now. */
+  const named = ({ spec, ...service }: Service) => {
+    const { connectionEnvironmentReferences = {}, secretEnvironmentReferences = {} } = spec.config
+    const nameOf = (items: { id: string; name: string }[], id: string) =>
+      items.find((item) => item.id === id)?.name ?? null
+    return {
+      ...service,
+      spec: {
+        ...spec,
+        config: {
+          ...spec.config,
+          connectionEnvironmentReferences: Object.fromEntries(
+            Object.entries(connectionEnvironmentReferences).map(([variable, value]) => [
+              variable,
+              { ...value, connection: nameOf(state.networks, value.connectionId) },
+            ]),
+          ),
+          secretEnvironmentReferences: Object.fromEntries(
+            Object.entries(secretEnvironmentReferences).map(([variable, value]) => [
+              variable,
+              { ...value, secret: nameOf(secrets, value.secretId) },
+            ]),
+          ),
+        },
+      },
+    }
+  }
+  api.on('GET', `/api/v1/web-services/${first.id}`, () => ({ body: named(state.service) }))
+  api.on('PUT', `/api/v1/web-services/${first.name}`, ({ body }) => {
+    const { spec } = body as WrittenService
     const refuse = (reasonCode: string) => ({
       status: 409,
       body: {
@@ -246,23 +286,38 @@ export function connectionsOf(
         reasonCode,
       },
     })
-    const references = Object.values(config.connectionEnvironmentReferences ?? {}) as {
-      connectionId: string
-    }[]
-    if (
-      references.some(
-        ({ connectionId }) =>
-          !state.networks.some(({ id, status }) => id === connectionId && status !== 'Deleting'),
-      )
+    const saved = state.service.spec
+    const connections = Object.entries(spec.config.connectionEnvironmentReferences).map(
+      ([variable, { connection, ...value }]) => {
+        // Without a name the variable keeps what it uses.
+        const kept = saved.config.connectionEnvironmentReferences?.[variable]
+        const known = state.networks.find(
+          ({ id, name, status }) =>
+            status !== 'Deleting' &&
+            (connection === null ? id === kept?.connectionId : name === connection),
+        )
+        return [variable, known && { connectionId: known.id, connection: known.name, ...value }]
+      },
     )
-      return refuse('ConnectionUnavailable')
-    const uses = Object.values(config.secretEnvironmentReferences ?? {}) as { secretId: string }[]
-    if (uses.some(({ secretId }) => !state.bound.includes(secretId)))
-      return refuse('SecretBindingUnavailable')
-    const { spec } = body as { spec: Service['spec'] }
+    if (connections.some(([, value]) => !value)) return refuse('ConnectionUnavailable')
+    const uses = Object.entries(spec.config.secretEnvironmentReferences).map(
+      ([variable, { secret, key }]) => {
+        const known = secrets.find(({ id, name }) => name === secret && state.bound.includes(id))
+        return [variable, known && { secretId: known.id, secret: known.name, key }]
+      },
+    )
+    if (uses.some(([, value]) => !value)) return refuse('SecretBindingUnavailable')
     state.service = {
       ...state.service,
-      spec,
+      spec: {
+        ...saved,
+        ...spec,
+        config: {
+          ...spec.config,
+          connectionEnvironmentReferences: Object.fromEntries(connections),
+          secretEnvironmentReferences: Object.fromEntries(uses),
+        },
+      },
       activeRevision: state.service.activeRevision + 1,
       configurationRevision: state.service.configurationRevision + 1,
     }

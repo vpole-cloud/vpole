@@ -48,13 +48,12 @@ public sealed class WebServiceAuditApiTests(
             },
         };
         using var update = await Client.PutAsJsonAsync(
-            $"/api/v1/web-services/{serviceId}",
+            "/api/v1/web-services/audited",
             new UpdateWebServiceRequestBody(
-                changedSpec,
+                changedSpec.ToCommand(),
                 ImmutableHashSet.Create("audited"),
                 body.Exposure,
-                Replicas: 2,
-                ExpectedRevision: 1));
+                Replicas: 2));
         Assert.Equal(HttpStatusCode.Accepted, update.StatusCode);
 
         using var tokenResponse = await Client.PostAsJsonAsync(
@@ -77,9 +76,7 @@ public sealed class WebServiceAuditApiTests(
             $"/api/v1/web-services/{serviceId}/image-tag",
             new { tag = "1.29", source = "manual" });
         Assert.Equal(HttpStatusCode.Accepted, userUpdate.StatusCode);
-        using var redeploy = await Client.PostAsync(
-            $"/api/v1/web-services/{serviceId}/redeploy?expectedRevision=4",
-            null);
+        using var redeploy = await Client.PostAsync("/api/v1/web-services/audited/redeploy?expectedRevision=4", null);
         Assert.Equal(HttpStatusCode.Accepted, redeploy.StatusCode);
 
         using var revoke = await Client.DeleteAsync($"/api/v1/web-services/{serviceId}/deployment-tokens/{tokenId}");
@@ -190,7 +187,7 @@ public sealed class WebServiceAuditApiTests(
         var serviceId = (await create.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.WebServiceId;
         var before = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, serviceId);
 
-        using var stale = await Client.PostAsync($"/api/v1/web-services/{serviceId}/redeploy?expectedRevision=7", null);
+        using var stale = await Client.PostAsync("/api/v1/web-services/rejected/redeploy?expectedRevision=7", null);
         using var missingToken = await Client.DeleteAsync(
             $"/api/v1/web-services/{serviceId}/deployment-tokens/{ObjectId.GenerateNewId()}");
 

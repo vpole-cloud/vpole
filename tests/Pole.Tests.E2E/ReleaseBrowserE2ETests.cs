@@ -66,11 +66,10 @@ public sealed class ReleaseBrowserE2ETests(
             await WaitForReleaseAsync(id, 1, "Succeeded", ct);
             await SendAsync(
                 HttpMethod.Put,
-                $"/api/v1/web-services/{id}",
+                $"/api/v1/web-services/{name}",
                 new
                 {
                     spec = Spec("changed"), tags = new[] { "e2e" }, exposure = "Private", replicas = 1,
-                    expectedRevision = 1,
                 },
                 ct);
             await WaitForReleaseAsync(id, 2, "Succeeded", ct);
@@ -146,7 +145,7 @@ public sealed class ReleaseBrowserE2ETests(
                         new LocatorGetByRoleOptions { Name = "Roll back", Exact = true })
                     .ClickAsync(),
                 response => response.Request.Method == "POST" && response.Url.EndsWith(
-                    $"/web-services/{id}/rollback",
+                    $"/web-services/{name}/rollback",
                     StringComparison.Ordinal));
             Assert.Equal(202, rollbackResponse.Status);
             // A click dispatches the handler; navigation must wait for server acceptance rather
@@ -203,6 +202,7 @@ public sealed class ReleaseBrowserE2ETests(
             config = new
             {
                 environmentVariables = new Dictionary<string, string> { ["APP_MODE"] = mode },
+                secretEnvironmentReferences = new { },
                 portMappings = new[] { new { servicePort = 80, targetPort = "8080", protocol = "TCP", name = "http" } },
             },
             autoscaling = (object?)null,
@@ -340,7 +340,7 @@ public sealed class ReleaseBrowserE2ETests(
     private async Task DeleteWebServiceAsync(string id, CancellationToken ct)
     {
         using var timing = _timings.Measure("e2e.cleanup.DeleteWebServiceAsync");
-        await DeleteAsync($"/api/v1/web-services/{id}", ct);
+        await fixture.RequestWebServiceDeletionAsync(id, fixture.Alpha, fixture.Alpha.DefaultTenantId, ct);
         await TestWait.UntilAsync(
             async phase =>
             {

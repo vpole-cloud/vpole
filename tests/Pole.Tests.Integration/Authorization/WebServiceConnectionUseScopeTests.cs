@@ -10,6 +10,8 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceGroups.Domain;
+using Pole.Features.Request;
+using Pole.Features.WebServices.Application.Commands;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Endpoints;
 using Pole.Features.WebServices.Domain;
@@ -29,6 +31,7 @@ public sealed class WebServiceConnectionUseScopeTests(
 ) : ApiIntegrationTestBase(fixture)
 {
     private const string ConnectionNotFound = "resource-connections.not-found";
+    private const string NameRequired = "web-services.connection-name-required";
     private const string Authorized = "web-services.no-active-deployments";
     private const long OldRevision = 1;
 
@@ -51,7 +54,7 @@ public sealed class WebServiceConnectionUseScopeTests(
         var service = await SeedServiceAsync();
         var readable = await ConnectAsync(service, visible);
         var concealed = await ConnectAsync(service, hidden);
-        var missing = ObjectId.GenerateNewId().ToString();
+        var missing = new Connection(ObjectId.GenerateNewId().ToString(), "missing");
 
         EditOnly(visible);
         Assert.Equal(Authorized, (await UpdateAsync(service, Host(readable))).Code);
@@ -60,9 +63,10 @@ public sealed class WebServiceConnectionUseScopeTests(
 
         Assert.Equal((HttpStatusCode.NotFound, ConnectionNotFound), (denied.Status, denied.Code));
         Assert.DoesNotContain(hidden.Id, denied.Body);
-        // A hidden and a missing connection answer alike: the caller gets back only the ID it sent.
+        // A hidden and a missing connection answer alike: the caller gets back only the name it sent.
         Assert.Equal((absent.Status, absent.Code), (denied.Status, denied.Code));
-        Assert.Contains(concealed, denied.Body);
+        Assert.Contains(concealed.Name, denied.Body);
+        Assert.DoesNotContain(concealed.Id, denied.Body);
 
         // Reading the destination's group is enough; changing the service needs its own group only.
         groupAccess.Grant(
@@ -71,26 +75,86 @@ public sealed class WebServiceConnectionUseScopeTests(
         Assert.Equal(Authorized, (await UpdateAsync(service, Host(concealed))).Code);
     }
 
+    /// <summary>
+    ///     The read hides the name of such a connection, so the caller sends null for it. Any other null gets the same
+    ///     answer, whether the service uses a hidden connection or none.
+    /// </summary>
     [Fact]
-    public async Task An_update_keeps_the_values_already_in_use_but_adds_none_from_a_hidden_connection()
+    public async Task An_update_keeps_a_hidden_connection_without_its_name_and_adds_no_other_value_of_it()
     {
         var service = await SeedServiceAsync();
         var concealed = await ConnectAsync(service, hidden);
-        var current = Host(concealed);
         await Fixture.Database
             .WebServices()
-            .ReplaceOneAsync(item => item.Id == service.Id, service with { Spec = Spec(current).ToDomain() });
+            .ReplaceOneAsync(item => item.Id == service.Id, service with { Spec = Spec(Stored(concealed)).ToDomain() });
         EditOnly(visible);
+        var unnamed = new WebServiceConnectionValue(null, "Host");
 
-        Assert.Equal(Authorized, (await UpdateAsync(service, current)).Code);
+        Assert.Equal(Authorized, (await UpdateAsync(service, unnamed)).Code);
         Assert.Equal(Authorized, (await UpdateAsync(service)).Code);
 
-        var port = await UpdateAsync(service, current, current with { ValueKind = "Port" });
-        Assert.Equal((HttpStatusCode.NotFound, ConnectionNotFound), (port.Status, port.Code));
-        var key = await UpdateAsync(
-            service,
-            new ConnectionEnvironmentReferenceDto(concealed, "Configuration", "Database"));
-        Assert.Equal((HttpStatusCode.NotFound, ConnectionNotFound), (key.Status, key.Code));
+        foreach (var other in new[]
+                 {
+                     unnamed with { ValueKind = "Port" },
+                     new WebServiceConnectionValue(null, "Configuration", "Database"),
+                 })
+        {
+            var refused = await UpdateAsync(service, other);
+            Assert.Equal((HttpStatusCode.BadRequest, NameRequired), (refused.Status, refused.Code));
+            Assert.DoesNotContain(concealed.Id, refused.Body);
+            Assert.DoesNotContain(concealed.Name, refused.Body);
+        }
+
+        // The second variable uses no connection at all, and the answer does not differ.
+        var unused = await UpdateAsync(service, unnamed, unnamed);
+        Assert.Equal((HttpStatusCode.BadRequest, NameRequired), (unused.Status, unused.Code));
+        // Its name does not help either: naming it needs the right to read it.
+        var named = await UpdateAsync(service, Host(concealed));
+        Assert.Equal((HttpStatusCode.NotFound, ConnectionNotFound), (named.Status, named.Code));
+    }
+
+    /// <summary>The caller still sees that the variable is used, because their change must keep or remove it.</summary>
+    [Fact]
+    public async Task Every_read_names_only_the_connections_that_the_caller_can_read()
+    {
+        var service = await SeedServiceAsync();
+        var readable = await ConnectAsync(service, visible);
+        var concealed = await ConnectAsync(service, hidden);
+        await Fixture.Database
+            .WebServices()
+            .ReplaceOneAsync(
+                item => item.Id == service.Id,
+                service with { Spec = Spec(Stored(readable), Stored(concealed)).ToDomain() });
+        await SeedReleaseAsync(service, Stored(concealed));
+
+        await AssertNamesAsync(readable.Name, concealed.Name, concealed.Name);
+        EditOnly(visible);
+        await AssertNamesAsync(readable.Name, null, null);
+
+        async Task AssertNamesAsync(
+            string? first,
+            string? second,
+            string? released)
+        {
+            var one = (await Client.GetFromJsonAsync<WebServiceDto>($"/api/v1/web-services/{service.Id}"))!;
+            var listed = (await Client.GetFromJsonAsync<PaginatedResponse<WebServiceDto>>(
+                "/api/v1/web-services?pageNumber=1&pageSize=10"))!;
+            var history = (await Client.GetFromJsonAsync<WebServiceReleaseHistoryDto>(
+                $"/api/v1/web-services/{service.Id}/releases"))!;
+            foreach (var spec in new[] { one.Spec, Assert.Single(listed.Items).Spec })
+            {
+                Assert.Equal(first, spec.Config.ConnectionEnvironmentReferences["CONNECTION_0"].Connection);
+                var other = spec.Config.ConnectionEnvironmentReferences["CONNECTION_1"];
+                Assert.Equal((concealed.Id, second), (other.ConnectionId, other.Connection));
+            }
+
+            Assert.Equal(
+                released,
+                Assert.Single(history.Releases.Items)
+                    .Spec
+                    .Config
+                    .ConnectionEnvironmentReferences["CONNECTION_0"].Connection);
+        }
     }
 
     [Fact]
@@ -99,24 +163,24 @@ public sealed class WebServiceConnectionUseScopeTests(
         var service = await SeedServiceAsync();
         var readable = await ConnectAsync(service, visible);
         var concealed = await ConnectAsync(service, hidden);
-        var missing = ObjectId.GenerateNewId().ToString();
+        var missing = new Connection(ObjectId.GenerateNewId().ToString(), "missing");
         EditOnly(visible);
 
-        await SeedReleaseAsync(service, Host(readable));
+        await SeedReleaseAsync(service, Stored(readable));
         Assert.Equal(Authorized, (await RollbackAsync(service)).Code);
 
-        await SeedReleaseAsync(service, Host(concealed));
+        await SeedReleaseAsync(service, Stored(concealed));
         var denied = await RollbackAsync(service);
-        await SeedReleaseAsync(service, Host(missing));
+        await SeedReleaseAsync(service, Stored(missing));
         var absent = await RollbackAsync(service);
 
         Assert.Equal((HttpStatusCode.NotFound, ConnectionNotFound), (denied.Status, denied.Code));
         Assert.Equal((absent.Status, absent.Code), (denied.Status, denied.Code));
         // The release history already lists the connection, so the answer may name it, but never its group.
-        Assert.Contains(concealed, denied.Body);
+        Assert.Contains(concealed.Id, denied.Body);
         Assert.DoesNotContain(hidden.Id, denied.Body);
 
-        await SeedReleaseAsync(service, Host(concealed));
+        await SeedReleaseAsync(service, Stored(concealed));
         groupAccess.Reset(Data.TenantId);
         Assert.Equal(Authorized, (await RollbackAsync(service)).Code);
     }
@@ -125,7 +189,9 @@ public sealed class WebServiceConnectionUseScopeTests(
         Data.TenantId,
         new Dictionary<string, TenantRole> { [group.Id] = TenantRole.Member });
 
-    private static ConnectionEnvironmentReferenceDto Host(string connectionId) => new(connectionId, "Host", null);
+    private static WebServiceConnectionValue Host(Connection connection) => new(connection.Name, "Host");
+
+    private static ConnectionEnvironmentReferenceDto Stored(Connection connection) => new(connection.Id, "Host");
 
     private static WebServiceSpecDto Spec(params ConnectionEnvironmentReferenceDto[] references)
     {
@@ -144,14 +210,18 @@ public sealed class WebServiceConnectionUseScopeTests(
     private Task<WebService> SeedServiceAsync() => Fixture.DbContext.InsertWebServiceAsync(
         Data.SeedWebService(visible.Id, id: ObjectId.GenerateNewId().ToString(), activeRevision: OldRevision + 1));
 
-    private async Task<string> ConnectAsync(WebService service, ResourceGroup destination) =>
-        (await Fixture.Database.InsertResourceConnectionAsync(
+    private async Task<Connection> ConnectAsync(WebService service, ResourceGroup destination)
+    {
+        var name = $"c-{ObjectId.GenerateNewId().ToString()[^10..]}";
+        var stored = await Fixture.Database.InsertResourceConnectionAsync(
             Data.TenantId,
-            $"c-{ObjectId.GenerateNewId().ToString()[^10..]}",
+            name,
             service.Id,
             service.ResourceGroupId,
             ObjectId.GenerateNewId().ToString(),
-            destination.Id)).Id;
+            destination.Id);
+        return new Connection(stored.Id, name);
+    }
 
     private async Task SeedReleaseAsync(WebService service, ConnectionEnvironmentReferenceDto reference)
     {
@@ -182,15 +252,27 @@ public sealed class WebServiceConnectionUseScopeTests(
                 service.Exposure));
     }
 
-    private async Task<Answer> UpdateAsync(WebService service, params ConnectionEnvironmentReferenceDto[] references) =>
-        await AnswerAsync(
+    private async Task<Answer> UpdateAsync(WebService service, params WebServiceConnectionValue[] references)
+    {
+        var spec = Spec().ToCommand();
+        spec = spec with
+        {
+            Config = spec.Config with
+            {
+                ConnectionEnvironmentReferences = references
+                    .Select((reference, index) => (Name: $"CONNECTION_{index}", reference))
+                    .ToImmutableDictionary(item => item.Name, item => item.reference),
+            },
+        };
+        return await AnswerAsync(
             await Client.PutAsJsonAsync(
-                $"/api/v1/web-services/{service.Id}",
-                new UpdateWebServiceRequestBody(Spec(references), [], WebServiceExposureMode.Private, Replicas: 2)));
+                $"/api/v1/web-services/{service.Name}",
+                new UpdateWebServiceRequestBody(spec, [], WebServiceExposureMode.Private, Replicas: 2)));
+    }
 
     private async Task<Answer> RollbackAsync(WebService service) => await AnswerAsync(
         await Client.PostAsJsonAsync(
-            $"/api/v1/web-services/{service.Id}/rollback",
+            $"/api/v1/web-services/{service.Name}/rollback",
             new { targetRevision = OldRevision, expectedRevision = service.ActiveRevision }));
 
     private static async Task<Answer> AnswerAsync(HttpResponseMessage response)
@@ -205,6 +287,11 @@ public sealed class WebServiceConnectionUseScopeTests(
                 body);
         }
     }
+
+    private sealed record Connection(
+        string Id,
+        string Name
+    );
 
     private sealed record Answer(
         HttpStatusCode Status,

@@ -36,10 +36,8 @@ public sealed class WebServiceAuditTests(
         var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "orders"))).AssertSuccess();
         var before = (await RecordsAsync(created.WebServiceId)).Select(item => item.Id).ToHashSet();
 
-        (await Mediator.Send(new DeleteWebServiceRequest(created.WebServiceId, Data.TenantId, Data.User)))
-            .AssertSuccess();
-        (await Mediator.Send(new DeleteWebServiceRequest(created.WebServiceId, Data.TenantId, Data.User)))
-            .AssertSuccess();
+        (await Mediator.Send(Data.DeleteWebService("orders"))).AssertSuccess();
+        (await Mediator.Send(Data.DeleteWebService("orders"))).AssertSuccess();
         await Fixture.Database.WebServices().DeleteOneAsync(service => service.Id == created.WebServiceId);
 
         var record = Assert.Single(await RecordsAsync(created.WebServiceId), item => !before.Contains(item.Id));
@@ -67,15 +65,12 @@ public sealed class WebServiceAuditTests(
                 },
             })).AssertSuccess();
         (await Mediator.Send(
-            new UpdateWebServiceRequest(
-                created.WebServiceId,
-                new UpdateWebServiceRequestBody(
-                    request.Body.Spec,
-                    request.Body.Tags,
-                    request.Body.Exposure,
-                    Replicas: 4),
-                Data.TenantId,
-                Data.User))).AssertSuccess();
+            Data.UpdateWebService(
+                "web-api",
+                request.Body.Spec,
+                exposure: request.Body.Exposure,
+                replicas: 4,
+                tags: request.Body.Tags))).AssertSuccess();
 
         var records = await RecordsAsync(created.WebServiceId);
         Assert.Equal(
@@ -98,19 +93,11 @@ public sealed class WebServiceAuditTests(
                     .Set(item => item.Outcome, WebServiceReleaseOutcome.Succeeded)
                     .Set(item => item.CompletedAtUtc, DateTime.UtcNow));
         var spec = TestData.ValidWebServiceSpec();
-        (await Mediator.Send(
-            new UpdateWebServiceRequest(
-                created.WebServiceId,
-                new UpdateWebServiceRequestBody(
-                    spec with { Image = spec.Image! with { Tag = "1.28" } },
-                    [],
-                    WebServiceExposureMode.Public,
-                    Replicas: 2),
-                Data.TenantId,
-                Data.User))).AssertSuccess();
+        (await Mediator.Send(Data.UpdateWebService("web-api", spec with { Image = spec.Image! with { Tag = "1.28" } })))
+            .AssertSuccess();
         (await Mediator.Send(
             new RollbackWebServiceRequest(
-                created.WebServiceId,
+                "web-api",
                 new RollbackWebServiceRequestBody(1, 2),
                 Data.TenantId,
                 Data.User))).AssertSuccess();
@@ -141,18 +128,12 @@ public sealed class WebServiceAuditTests(
                     .Set(item => item.Outcome, WebServiceReleaseOutcome.Succeeded)
                     .Set(item => item.CompletedAtUtc, DateTime.UtcNow));
         (await Mediator.Send(
-            new UpdateWebServiceRequest(
-                created.WebServiceId,
-                new UpdateWebServiceRequestBody(
-                    open with { Image = open.Image! with { Tag = "1.28" }, InternetAccess = false },
-                    [],
-                    WebServiceExposureMode.Public,
-                    Replicas: 2),
-                Data.TenantId,
-                Data.User))).AssertSuccess();
+            Data.UpdateWebService(
+                "web-api",
+                open with { Image = open.Image! with { Tag = "1.28" }, InternetAccess = false }))).AssertSuccess();
         (await Mediator.Send(
             new RollbackWebServiceRequest(
-                created.WebServiceId,
+                "web-api",
                 new RollbackWebServiceRequestBody(1, 2),
                 Data.TenantId,
                 Data.User))).AssertSuccess();
