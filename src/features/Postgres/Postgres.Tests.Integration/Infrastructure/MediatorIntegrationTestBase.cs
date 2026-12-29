@@ -90,13 +90,24 @@ public abstract class MediatorIntegrationTestBase(
             .InsertOneAsync(PostgresTestData.SeedComputeProfile());
         await new TenantTestData(Fixture.Database).CreateAsync("Test tenant", PostgresTestData.TenantId);
         _scope = _serviceProvider.CreateScope();
-        // The handlers run as the signed-in user that the HTTP middleware would establish.
-        Services.GetRequiredService<ActorContext>()
-            .Establish(
-                new UserActor(
-                    PostgresTestData.User.UserId,
-                    PostgresTestData.User.Email,
-                    IsPlatformAdministrator: false));
+        SignIn(Services);
+    }
+
+    /// <summary>The handlers run as the signed-in user that the HTTP middleware would establish.</summary>
+    private static void SignIn(IServiceProvider services) => services.GetRequiredService<ActorContext>()
+        .Establish(
+            new UserActor(PostgresTestData.User.UserId, PostgresTestData.User.Email, IsPlatformAdministrator: false));
+
+    /// <summary>
+    ///     Sends a command in a scope of its own, as every HTTP request does. Tests send commands at the same time, and
+    ///     the authorized names of a scope belong to one request.
+    /// </summary>
+    private async Task<MediatorResult<PostgresCommandOutcome>> SendAsync(
+        IMediatorRequest<PostgresCommandOutcome> command)
+    {
+        await using var scope = _serviceProvider!.CreateAsyncScope();
+        SignIn(scope.ServiceProvider);
+        return await scope.ServiceProvider.GetRequiredService<IMediator>().Send(command);
     }
 
     public virtual Task DisposeAsync()
@@ -114,7 +125,7 @@ public abstract class MediatorIntegrationTestBase(
         int? instances = null,
         int? storage = null,
         string? compute = null,
-        PostgresReplicationMode? mode = null) => await Mediator.Send(
+        PostgresReplicationMode? mode = null) => await SendAsync(
         new ConfigurePostgres(
             PostgresTestData.TenantId,
             await NameAsync(id),
@@ -125,7 +136,7 @@ public abstract class MediatorIntegrationTestBase(
             FSharpOption<ImmutableHashSet<ResourceVersion>>.Some([new ResourceVersion(id, revision)]),
             null));
 
-    protected async Task<MediatorResult<PostgresCommandOutcome>> DeleteAsync(string id) => await Mediator.Send(
+    protected async Task<MediatorResult<PostgresCommandOutcome>> DeleteAsync(string id) => await SendAsync(
         new DeletePostgres(PostgresTestData.TenantId, await NameAsync(id), null, null, null));
 
     private Task<string> NameAsync(string id) =>
