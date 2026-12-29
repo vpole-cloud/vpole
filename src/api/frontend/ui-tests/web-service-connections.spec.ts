@@ -1057,3 +1057,87 @@ test('the access to a Secret gets another name when somebody has the proposed on
     api.requestsTo('POST', bindings(payments)).map(({ body }) => (body as { name: string }).name),
   ).toEqual(['svc-checkout-payments-key', 'checkout-payments'])
 })
+
+test.describe('Back while the question about disconnecting is open', () => {
+  const section = (page: Page, name: string) =>
+    page.getByTestId('section-links').getByRole('link', { name })
+  const question = (page: Page) => page.getByRole('dialog', { name: 'Disconnect orders-db?' })
+  const ask = async (page: Page) => {
+    await page.goto(`/web-services/${checkout.id}`)
+    await section(page, 'Connections').click()
+    await page.getByRole('button', { name: 'Disconnect orders-db' }).click()
+    await expect(question(page)).toBeVisible()
+  }
+  /** Presses "Disconnect", leaves before the deletion is answered, and gives that answer when it is called. */
+  const leaveWhileItRuns = async (page: Page, api: FakePoleApi, refuse: boolean) => {
+    let answer = () => {}
+    const held = new Promise<void>((resolve) => (answer = resolve))
+    const status = refuse ? 409 : 202
+    api.on(
+      'DELETE',
+      `${connections}/${toOrders.name}`,
+      async () => {
+        await held
+        return refuse
+          ? {
+              status,
+              body: { title: 'Changed', status, code: 'resource-connections.deletion-conflict' },
+            }
+          : { status, body: { id: toOrders.id, status: 'Deleting', generation: 2 } }
+      },
+      1,
+    )
+    await ask(page)
+    await question(page).getByRole('button', { name: 'Disconnect' }).click()
+    await expect.poll(() => api.requestsTo('DELETE', new RegExp(connections))).toHaveLength(1)
+    await page.goBack()
+    await section(page, 'Activity').click()
+    await expect(page).toHaveURL(`/web-services/${checkout.id}/activity`)
+    return answer
+  }
+
+  test('nothing is sent, and the question is gone', async ({ page, api }) => {
+    world(api)
+    await ask(page)
+    await page.goBack()
+    await section(page, 'Activity').click()
+    await expect(page).toHaveURL(`/web-services/${checkout.id}/activity`)
+    await section(page, 'Connections').click()
+    await expect(row(page, 'orders-db')).toBeVisible()
+    await expect(question(page)).toHaveCount(0)
+    expect(savedConfig(api)).toHaveLength(0)
+    expect(api.requestsTo('DELETE', /./)).toHaveLength(0)
+  })
+
+  test('a request that is accepted later says so where the reader is', async ({ page, api }) => {
+    world(api)
+    const answer = await leaveWhileItRuns(page, api, false)
+    await expect(page.getByText('orders-db is disconnected from checkout.')).toHaveCount(0)
+    answer()
+    await expect(page.getByText('orders-db is disconnected from checkout.')).toBeVisible()
+    await expect(page).toHaveURL(`/web-services/${checkout.id}/activity`)
+    await expect(section(page, 'Activity')).toBeFocused()
+    await section(page, 'Connections').click()
+    await expect(page.getByRole('heading', { name: 'Connections' })).toBeVisible()
+    await expect(question(page)).toHaveCount(0)
+    expect(api.requestsTo('DELETE', new RegExp(connections))).toHaveLength(1)
+  })
+
+  test('a request that is refused later says why when the reader returns', async ({
+    page,
+    api,
+  }) => {
+    world(api)
+    const answer = await leaveWhileItRuns(page, api, true)
+    const refusal = page.waitForResponse((response) => response.status() === 409)
+    answer()
+    await refusal
+    await expect(section(page, 'Activity')).toBeFocused()
+    await section(page, 'Connections').click()
+    await expect(question(page).getByRole('alert')).toContainText('Try again.')
+    expect(api.requestsTo('DELETE', new RegExp(connections))).toHaveLength(1)
+    await question(page).getByRole('button', { name: 'Cancel' }).click()
+    await expect(question(page)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Disconnect orders-db' })).toBeFocused()
+  })
+})

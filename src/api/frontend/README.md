@@ -272,6 +272,7 @@ Guide, and it needs a tenant. It changes nothing and sends no request.
 - A step of the menu has `inMenu`: on a narrow screen the shell then shows the menu under the dialog.
 
 A new modal dialog opens, closes and returns the focus through `ui/useModalDialog.ts`.
+It also closes together with a section that is only hidden: `onHidden` then ends the question, unless its request still runs.
 
 ## Query, draft and mutation lifetimes
 

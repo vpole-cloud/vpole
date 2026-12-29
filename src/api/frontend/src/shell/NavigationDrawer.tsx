@@ -15,7 +15,7 @@ export function NavigationDrawer({
   children: ReactNode
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  useModalDialog(dialog)
+  useModalDialog(dialog, onClose)
   useEffect(() => {
     // On a screen that becomes wide the sidebar returns, and the drawer would cover it.
     const wide = window.matchMedia?.('(min-width: 1001px)')

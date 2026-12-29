@@ -343,3 +343,40 @@ test('a refused password rotation is explained in the question and keeps the pas
   await expect(page.getByRole('dialog')).toBeVisible()
   await expect(page.getByText('Another rotation still runs.')).toHaveCount(0)
 })
+
+test('Back with an open question cancels it, and the page and the draft stay usable', async ({
+  page,
+  api,
+}) => {
+  const { become } = world(api)
+  become(applied)
+  const section = (name: string) =>
+    page.getByTestId('section-links').getByRole('link', { name: new RegExp(`^${name}`) })
+  const instances = page.getByLabel('Instances')
+  const question = page.getByRole('dialog', { name: 'Discard database changes?' })
+  await page.goto('/postgres/pg-orders')
+  await section('Configuration').click()
+  await instances.fill('3')
+  await page.getByRole('button', { name: 'Discard changes' }).click()
+  // Another size of the window is no reason to end the question.
+  for (const viewport of [mobile, desktop]) {
+    await page.setViewportSize(viewport)
+    await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  }
+
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Connect', exact: true })).toBeVisible()
+  await expect(page.getByRole('main')).toBeFocused()
+  await section('Activity').click()
+  await expect(page).toHaveURL('/postgres/pg-orders/activity')
+  await expect(section('Activity')).toBeFocused()
+
+  await page.goBack()
+  await page.goForward()
+  await section('Configuration').click()
+  await expect(instances).toHaveValue('3')
+  await expect(question).toHaveCount(0)
+  await page.getByRole('button', { name: 'Discard changes' }).click()
+  await expect(question).toBeVisible()
+  expect(api.requestsTo('PUT', /postgres/)).toHaveLength(0)
+})
