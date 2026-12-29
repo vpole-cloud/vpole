@@ -167,12 +167,18 @@ changes take their union. For behavioral changes the draft profile runs restore/
 snapshot, the PR shell tests, every Fast project and every Fast or Services test project under a
 touched `src/features/<Feature>/`, without coverage. It adds frontend Vitest, lint and build only when
 `src/api/frontend` changed, and generates the feature template only when template inputs changed
-(the `Generated feature example` CI job covers every behavioral PR). Central `Pole.Tests.Integration`, Kubernetes, E2E and browser UI tests
-stay in PR CI; when a change edits those tests, run the affected classes with the `pole-test-runner`
-skill while developing. `--profile pr` runs the complete PR profile locally, for example to reproduce
+(the `Generated feature example` CI job covers every behavioral PR). Central `Pole.Tests.Integration`, E2E on stub clusters and browser UI
+tests stay in PR CI. When a change edits those tests, run the affected classes with the `pole-test-runner`
+skill before opening the pull request; that they compile proves nothing about them. PR CI does not run Kubernetes
+tests and data-plane scenarios. When a change edits those, they need a successful run on the lab, local or in a full
+CI run, before the merge. This does not replace the local full profile for broad and infrastructure changes.
+`--profile pr` runs the complete PR profile locally, for example to reproduce
 a CI failure. `--profile full` explicitly forces every lane, including Kubernetes and
 Aspire E2E on the lab, after `bash infrastructure/kubernetes-lab/lab.sh up`. CI uses the same selection for
 PRs/master pushes; manual workflow_dispatch and the nightly schedule on `master` force full.
+Start a manual full run for a pull request when its head has the bot's approval and green PR CI. The full run
+repeats the same suites and takes hours, so a failure that PR CI shows as well costs the whole run. Start it earlier
+only to test something that needs the lab before the work can go on.
 A newer push cancels the running verification of an earlier one, so a master push is compared with the
 last master commit whose `Test` run succeeded (`scripts/verified_base.py`), not with the commit before
 it. Without such a commit it selects all behavioral suites.

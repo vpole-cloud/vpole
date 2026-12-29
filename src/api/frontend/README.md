@@ -324,8 +324,8 @@ Writes use uncached `useScopedMutation` with an immutable submitted command and 
 before each continuation. Git creation uses `creationWorkflow.ts`; accepted service/config/job
 IDs survive recoverable failures. An unknown initial create is inspect-only because the API has
 no authoritative idempotency/correlation contract; it cannot safely repeat or adopt a matching
-resource automatically. Recipe updates explicitly review an observed baseline; deployment and
-recipe APIs do not currently expose browser expectedRevision fencing.
+resource automatically. Recipe updates explicitly review an observed baseline and send
+its revision; so do redeploy, rollback and retry of a deployment.
 
 A form keeps its state when its request is late, refused or interrupted. Prove the cases that it can meet with UI
 tests:
