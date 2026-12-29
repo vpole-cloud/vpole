@@ -409,6 +409,11 @@ again for 15 seconds.
 When MongoDB does not start, the failure names up to eight of its own errors with their event, code and known
 cause, never a log line. The fixture waits at most two seconds for the first one.
 
+When a source build or a release fails, or a source repository cannot be linked, the failure ends with the failure
+code and up to eight of the last different errors in the API's log: level, logger, exception types and the
+first location in `src/`, never a message or a line. The scenarios share the API, so an error can come from an
+earlier one. A scenario that reaches its time limit shows none.
+
 ## CI
 
 The [Test workflow](../.github/workflows/kubernetes-lab.yml) runs the full lab and the complete

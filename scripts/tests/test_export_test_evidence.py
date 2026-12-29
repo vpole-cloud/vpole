@@ -130,6 +130,123 @@ secret-stack-canary</StackTrace></ErrorInfo></Output></UnitTestResult>
         self.assertEqual({"category": "unknown", "locations": []},
                          evidence.safe_failure(f"{canary}\n{start}{states} {first}{inner}", "stack-canary"))
 
+    def test_api_failure_exports_only_names_that_the_source_proves(self):
+        source = "src/features/SourceBuilds/SourceBuilds.Application/Jobs/SourceBuildJobExecutor.cs"
+        text = ("Xunit.Sdk.XunitException : Expected build 'id-canary' to succeed, but it failed. "
+                "Message: password=canary at mongodb://user:canary@192.0.2.1")
+        error = ("API error: level=fail, logger=SourceBuildJobExecutor, "
+                 f"exceptions=HttpOperationException+TimeoutException, at={source}:12")
+        proven = {"level": "fail", "logger": "SourceBuildJobExecutor",
+                  "exceptions": ["HttpOperationException", "TimeoutException"], "file": source, "line": 12}
+        bare = "API error: level=crit, logger=SourceBuildJobExecutor, exceptions=none, at=none"
+        forged = "API failure: code=KubernetesRequestFailed\n" + error.replace("fail,", "crit,")
+        cleanup = "\n---- System.AggregateException : Cleanup for 'canary' failed."
+        code = "API failure: code=BuildKitBuildRejected"
+        for message, expected in (
+                (f"{text}\n{code}\n{error}", {"code": "BuildKitBuildRejected", "errors": [proven]}),
+                (f"{text}\r\n{code}\r\n{error}", {"code": "BuildKitBuildRejected", "errors": [proven]}),
+                (f"{text}\n{code}", {"code": "BuildKitBuildRejected", "errors": []}),
+                (f"{text}\nAPI failure: code=none\n{bare}",
+                 {"errors": [{"level": "crit", "logger": "SourceBuildJobExecutor", "exceptions": []}]}),
+                # A source repository that could not be linked has no failure code, but more free text.
+                ("System.Net.Http.HttpRequestException : Pole could not link the analyzed source repository: 500.\n"
+                 f"API detail: message=canary, details=canary\n{forged}\n"
+                 f"GitHub stub requests:\nGET /canary/42\nAPI failure: code=none\n{error}", {"errors": [proven]}),
+                # The scenario and its cleanup both failed.
+                (f"System.AggregateException : Both failed. ({text}\n{code}\n{error}) (canary)"
+                 f"\n---- {text}\n{code}\n{error}{cleanup}",
+                 {"code": "BuildKitBuildRejected", "errors": [proven]}),
+                # The text of the API imitates the lines.
+                (f"{text} {forged}\n{forged}\n{code}\n{error}",
+                 {"code": "BuildKitBuildRejected", "errors": [proven]})):
+            with self.subTest(message=message):
+                failure = evidence.safe_failure(message, "stack-canary")
+                self.assertEqual(expected, failure["api"])
+                self.assertNotIn("canary", json.dumps(failure))
+                self.assertNotIn("192.0.2.1", json.dumps(failure))
+
+    def test_api_failure_names_a_value_without_proof_unlisted(self):
+        def export(code="BuildKitBuildRejected", logger="SourceBuildJobExecutor", exceptions="none", at="none"):
+            return evidence.safe_failure(
+                f"Xunit.Sdk.XunitException : text\nAPI failure: code={code}\n"
+                f"API error: level=fail, logger={logger}, exceptions={exceptions}, at={at}", "")["api"]
+
+        # Words that the source contains, but not as a declaration, an exception or a code.
+        for name in ("vpole", "admin", "Pole", "Admin", "ConfigureAwait", "canary", "unlisted"):
+            with self.subTest(name=name):
+                self.assertEqual("unlisted", export(code=name)["code"])
+                self.assertEqual("unlisted", export(logger=name)["errors"][0]["logger"])
+                self.assertEqual(["unlisted"], export(exceptions=name)["errors"][0]["exceptions"])
+        # Each kind of name has its own proof.
+        self.assertEqual("unlisted", export(code="SourceBuildJobExecutor")["code"])
+        self.assertEqual("unlisted", export(logger="BuildKitBuildFailed")["errors"][0]["logger"])
+        self.assertEqual(["unlisted", "TimeoutException"],
+                         export(exceptions="CanaryException+TimeoutException")["errors"][0]["exceptions"])
+        source = "src/api/Pole.Server/Program.cs"
+        for location in (f"{source}:9999999", "src/canary.cs:1", "src/../canary.cs:1"):
+            with self.subTest(location=location):
+                error = export(at=location)["errors"][0]
+                self.assertEqual("unlisted", error["file"])
+                self.assertNotIn("line", error)
+
+    def test_api_failure_ignores_text_that_is_not_the_end_of_the_message(self):
+        code = "API failure: code=BuildKitBuildRejected"
+        error = "API error: level=fail, logger=SourceBuildJobExecutor, exceptions=none, at=none"
+        for message in (
+                f"text\n{code}\n{error}\ncanary",
+                f"text\n{code}\n{error} canary",
+                f"text {code}\n{error}",
+                f"text\n{error}",
+                f"text\n{code}\n{error.replace('fail', 'canary')}",
+                "\n".join([f"text\n{code}", *[error] * 9])):
+            with self.subTest(message=message):
+                self.assertNotIn("api", evidence.safe_failure(message, ""))
+
+    def test_second_api_process_exports_only_its_state_and_exit_code(self):
+        def snapshot(state, code):
+            return ("pole-server-replica: instance=pole-server-replica-canary, sameLogicalResource=True, "
+                    f"state={state}, health=Healthy, startUtc=2026-12-29T08:00:00.0000000Z, "
+                    f"stopUtc=none, exit={code}, started=True, verifiedStop=False")
+
+        start = ("System.AggregateException : The test body and resource cleanup both failed. "
+                 "(The realtime API replica stop was not verified: commandSucceeded=True. Before: ")
+        for state, code, expected in (
+                ("Exited", "134", {"state": "Exited", "exit": 134}),
+                ("Finished", "-1", {"state": "Finished", "exit": -1}),
+                ("Running", "none", {"state": "Running"}),
+                ("Canary", "134", {"state": "unlisted", "exit": 134})):
+            with self.subTest(state=state, code=code):
+                failure = evidence.safe_failure(
+                    f"{start}{snapshot('Running', 'none')}. Current: {snapshot(state, code)}) (canary)", "")
+                self.assertEqual({"category": "aggregate", "locations": [], "replica": expected}, failure)
+        for code in ("canary", "1234567890"):
+            with self.subTest(code=code):
+                self.assertNotIn("replica", evidence.safe_failure(f"{start}{snapshot('Exited', code)}", ""))
+        fixture = (evidence.REPOSITORY_ROOT / "tests/Pole.Tests.E2E/Infrastructure/PoleE2EFixture.cs").read_text()
+        method = fixture.split("public string GetRealtimeReplicaLifecycleSnapshot()")[1].split("public async Task")[0]
+        states = set(re.findall(r'"([A-Z][A-Za-z]+)"', method))
+        self.assertIn("Exited", states)
+        self.assertEqual(states, evidence.REPLICA_STATES)
+        self.assertIn("state={state}, health=", method)
+
+    def test_container_start_names_the_pull_errors_that_the_browser_container_retries(self):
+        browser = (evidence.REPOSITORY_ROOT
+                   / "tests/Pole.Tests.E2E/Infrastructure/PlaywrightBrowserContainer.cs").read_text()
+        errors = re.findall(r'exception\.Message\.Contains\("([^"]+)"', browser)
+        self.assertEqual(4, len(errors))
+        registry = "https://mcr.microsoft.com/v2/"
+        self.assertIn('$"mcr.microsoft.com/playwright:', browser)
+        for text, cause in (
+                *((f"Get {registry}: {text}", {"cause": "image-pull"}) for text in (*errors, *map(str.upper, errors))),
+                (f"Get {registry}: canary", {"cause": "image-registry"}),
+                ("Get https://canary/v2/: canary", {})):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    {"category": "container.api", "status": 500, "locations": [], **cause},
+                    evidence.safe_failure(
+                        "Docker.DotNet.DockerApiException : Docker API responded with status "
+                        f"code='InternalServerError', response='{text}'", ""))
+
     def test_exports_the_attempts_of_a_container_start(self):
         taken = {"phase": "ContainerPortTaken", "attempt": 1}
         self.assertEqual(taken, evidence.safe_phase({**taken, "port": 40001, "container": "name-canary"}))

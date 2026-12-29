@@ -688,20 +688,20 @@ public sealed class SourceBuildE2ETests(
         using var linkResponse = await fixture.Api.SendAsync(link, cancellationToken);
         if (!linkResponse.IsSuccessStatusCode)
         {
-            var diagnostics = await fixture.GetServerErrorDiagnosticsAsync(cancellationToken);
+            var errors = await fixture.DescribeServerErrorsAsync(cancellationToken);
             var stubRequests = await fixture.GetGitHubStubRequestDiagnosticsAsync(cancellationToken);
             var responseDetails = await ReadSafeErrorDetailsAsync(linkResponse, cancellationToken);
             throw new HttpRequestException(
-                $"Pole could not link the analyzed source repository: {(int)linkResponse.StatusCode}." +
-                (string.IsNullOrWhiteSpace(responseDetails)
-                    ? ""
-                    : $"{Environment.NewLine}API detail: {responseDetails}") +
-                (string.IsNullOrWhiteSpace(diagnostics)
-                    ? ""
-                    : $"{Environment.NewLine}Server diagnostic: {diagnostics}") +
-                (string.IsNullOrWhiteSpace(stubRequests)
-                    ? ""
-                    : $"{Environment.NewLine}GitHub stub requests:{Environment.NewLine}{stubRequests}"),
+                ApiErrors.AppendTo(
+                    $"Pole could not link the analyzed source repository: {(int)linkResponse.StatusCode}." +
+                    (string.IsNullOrWhiteSpace(responseDetails)
+                        ? ""
+                        : $"{Environment.NewLine}API detail: {responseDetails}") +
+                    (string.IsNullOrWhiteSpace(stubRequests)
+                        ? ""
+                        : $"{Environment.NewLine}GitHub stub requests:{Environment.NewLine}{stubRequests}"),
+                    code: null,
+                    errors),
                 null,
                 linkResponse.StatusCode);
         }
@@ -783,13 +783,12 @@ public sealed class SourceBuildE2ETests(
                 var failedState = job.GetProperty("state");
                 var failureCode = failedState.GetProperty("failureCode").GetString();
                 var failureMessage = failedState.GetProperty("failureMessage").GetString();
-                var diagnostics = await fixture.GetServerErrorDiagnosticsAsync(cancellationToken);
                 throw new XunitException(
-                    $"Expected build '{buildJobId}' to succeed, but it failed. " +
-                    $"Code: {failureCode ?? "<none>"}. " + $"Message: {SanitizeDiagnostic(failureMessage)}" +
-                    (string.IsNullOrWhiteSpace(diagnostics)
-                        ? ""
-                        : $"{Environment.NewLine}Server diagnostic: {diagnostics}"));
+                    ApiErrors.AppendTo(
+                        $"Expected build '{buildJobId}' to succeed, but it failed. " +
+                        $"Message: {SanitizeDiagnostic(failureMessage)}",
+                        failureCode,
+                        await fixture.DescribeServerErrorsAsync(cancellationToken)));
             }
 
             await Task.Delay(PollInterval, cancellationToken);
@@ -820,12 +819,11 @@ public sealed class SourceBuildE2ETests(
                 if (outcome == "Failed")
                 {
                     var failureMessage = release.GetProperty("failureMessage").GetString();
-                    var diagnostics = await fixture.GetWebServiceDeploymentDiagnosticsAsync(cancellationToken);
                     throw new XunitException(
-                        $"Web service release failed before it reached {expectedOutcome}: {SanitizeDiagnostic(failureMessage)}" +
-                        (string.IsNullOrWhiteSpace(diagnostics)
-                            ? ""
-                            : $"{Environment.NewLine}Server diagnostic: {diagnostics}"));
+                        ApiErrors.AppendTo(
+                            $"Web service release failed before it reached {expectedOutcome}: {SanitizeDiagnostic(failureMessage)}",
+                            release.GetProperty("deployment").GetProperty("failureCode").GetString(),
+                            await fixture.DescribeServerErrorsAsync(cancellationToken)));
                 }
             }
 
