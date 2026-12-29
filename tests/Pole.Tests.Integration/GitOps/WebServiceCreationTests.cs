@@ -5,6 +5,7 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.Quotas.Contracts;
@@ -179,6 +180,26 @@ public sealed class WebServiceCreationTests(
 
         await AssertNothingAddedAsync();
         Assert.Equal(usage, await UsageAsync());
+    }
+
+    [Fact]
+    public async Task A_public_service_needs_a_cluster_with_public_access()
+    {
+        await PrepareAsync();
+        var usage = await UsageAsync();
+        var open = Creation() with { Exposure = WebServiceExposureMode.Public };
+
+        Assert.IsType<DeploymentTargetPublicIngressAdmissionError>(Refused(await SendAsync(open)));
+        Assert.Equal(
+            RepositoryPipelineStatus.Blocked,
+            (await Apply(WithoutSecret(Declaration(exposure: nameof(WebServiceExposureMode.Public))))).Status);
+
+        await AssertNothingAddedAsync();
+        Assert.Equal(usage, await UsageAsync());
+        // The same request is accepted as private, and as public when the cluster has public access.
+        Saved(await SendAsync(open with { Exposure = WebServiceExposureMode.Private }));
+        await EnablePublicWebTargetAsync();
+        Saved(await SendAsync(open with { Name = "opened" }));
     }
 
     [Fact]

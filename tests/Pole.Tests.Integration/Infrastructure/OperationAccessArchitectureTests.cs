@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Features.WebServices.Application;
 using System.Text.Json;
 using Pole.Features.Functions.Application;
 using Pole.Features.Core.Multitenancy;
@@ -102,6 +103,8 @@ public sealed class OperationAccessArchitectureTests
     [Theory]
     [InlineData(FunctionsPermissions.Write)]
     [InlineData(FunctionsPermissions.Read)]
+    [InlineData(WebServicesPermissions.Write)]
+    [InlineData(WebServicesPermissions.Read)]
     public void Every_role_of_a_secret_consumer_reads_secrets(string permission)
     {
         var granted = Enum.GetValues<TenantRole>().Where(role => Find(permission).IsGrantedTo(role)).ToArray();

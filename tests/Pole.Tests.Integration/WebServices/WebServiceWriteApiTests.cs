@@ -99,7 +99,7 @@ public sealed class WebServiceWriteApiTests(
     }
 
     [Fact]
-    public async Task A_change_without_connections_keeps_them_and_cannot_reuse_their_variables()
+    public async Task A_change_without_connections_cannot_reuse_their_variables()
     {
         var id = await CreateAsync();
         await UpdateServiceAsync(

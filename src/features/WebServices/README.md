@@ -235,12 +235,11 @@ Rotation must retain those keys; removing references releases the pins. A rotati
 value [restarts the pods](#pod-restarts) at the next periodic verification, within about five minutes. Redeploy
 applies it at once.
 
-Dependency configuration updates can send `ExpectedRevision`; a stale revision returns a conflict
-without writes. References are retained in events and release specifications and through source-build
-image updates. Apply mutations revalidate current authority; deployment cleanup may retain unchanged
-references after independent revocation. Removing network access or a binding does not rewrite saved
-configuration, and later applies fail with a typed dependency error until unavailable references are
-removed or authorization is restored.
+References are retained in events and release specifications and through source-build image updates.
+Apply mutations revalidate current authority; deployment cleanup may retain unchanged references after
+independent revocation. Removing network access or a binding does not rewrite saved configuration, and
+later applies fail with a typed dependency error until unavailable references are removed or
+authorization is restored.
 
 The additive `WebServiceDependencyReferencesSchemaMigration` accepts legacy documents without the
 maps and validates new logical reference shapes. Domain reads normalize absent maps to empty maps.
@@ -417,8 +416,8 @@ replacement that moves it.
   service's group with `WebServiceGroupLocator`: a service outside the scope returns 404
   `web-services.not-found`, and a role without the permission in that group returns the standard
   403 permission problem. Handlers load by tenant and ID with `LoadWebServiceById`.
-- `CreateWebServiceRequest` declares `ITenantResourceGroupTarget`: `pole/web-services.write` is
-  required in the requested group before the handler runs.
+- `CreateWebService` declares `ITenantResourceGroupByNameTarget`: `pole/web-services.write` is
+  required in the group with the requested name before the handler runs.
 - `GetWebServicesRequest` declares `ITenantReadScopedOperation`.
 - `AddWebServicesAuthorization` registers the permission set and the locator together.
 - The image-tag update is a credential operation. A deployment token authorizes it for its own
