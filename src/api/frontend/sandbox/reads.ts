@@ -794,6 +794,13 @@ export const tenantReads = (
     '/backups',
   )
 
+  // Members
+  // Their requests name the tenant in the path and send no tenant header.
+  api.json('GET', `${v1}/tenants/${alpha.id}/members`, listed.members)
+  api.json('GET', `${v1}/tenants/${alpha.id}/invitations`, listed.invitations)
+  api.json('GET', `${v1}/tenants/${beta.id}/members`, betaMembers)
+  api.json('GET', `${v1}/private-access/grants/manage`, [])
+
   // Telemetry
   const telemetry = `${v1}/telemetry/destinations`
   api.on('GET', telemetry, (request) => ({
@@ -810,13 +817,6 @@ export const tenantReads = (
     }),
     '/users',
   )
-
-  // Members
-  // Their requests name the tenant in the path and send no tenant header.
-  api.json('GET', `${v1}/tenants/${alpha.id}/members`, listed.members)
-  api.json('GET', `${v1}/tenants/${alpha.id}/invitations`, listed.invitations)
-  api.json('GET', `${v1}/tenants/${beta.id}/members`, betaMembers)
-  api.json('GET', `${v1}/private-access/grants/manage`, [])
 
   // Choices in create forms
   api.json('GET', `${v1}/compute-profiles/available`, [
