@@ -1,7 +1,11 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Pole.Features.Functions.Application;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Domain;
 using Xunit;
@@ -42,20 +46,46 @@ public sealed class FunctionPublicAddressTests
     [InlineData("https://example.com/gateway/", "https://example.com/gateway/functions/shop-jobs")]
     public void Address_joins_the_setting_and_the_route_of_the_app(string publicUrl, string? expected)
     {
-        var app = FunctionAppFactory.CreatePrepared(
-            "tenant",
-            "group",
-            new FunctionPlacementIdentity("deployment", "cell", "target"),
-            "shop-jobs",
-            "shop-jobs",
-            DateTimeOffset.UtcNow,
-            FunctionAppFactory.DefaultCreateOptions);
-
         var address = new FunctionPublicAddress(
-            Options.Create(new FunctionPublicAddressOptions { PublicUrl = publicUrl })).Of(app);
+            Options.Create(new FunctionPublicAddressOptions { PublicUrl = publicUrl })).Of(App());
 
         Assert.Equal(expected, address);
     }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("https://functions.example.com", "https://functions.example.com/functions/shop-jobs")]
+    public void Feature_reads_the_address_from_the_configuration(string? publicUrl, string? expected)
+    {
+        using var host = BuildHost(publicUrl);
+
+        Assert.Equal(expected, host.Services.GetRequiredService<FunctionPublicAddress>().Of(App()));
+    }
+
+    [Fact]
+    public async Task Invalid_address_prevents_startup()
+    {
+        using var host = BuildHost("functions.example.com");
+
+        var error = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
+
+        Assert.Contains("Functions:PublicUrl", error.Message, StringComparison.Ordinal);
+    }
+
+    private static IHost BuildHost(string? publicUrl) => new HostBuilder()
+        .ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(
+            new Dictionary<string, string?> { ["Functions:PublicUrl"] = publicUrl }))
+        .ConfigureServices(services => services.AddFunctionAppsFeature())
+        .Build();
+
+    private static FunctionApp App() => FunctionAppFactory.CreatePrepared(
+        "tenant",
+        "group",
+        new FunctionPlacementIdentity("deployment", "cell", "target"),
+        "shop-jobs",
+        "shop-jobs",
+        DateTimeOffset.UtcNow,
+        FunctionAppFactory.DefaultCreateOptions);
 
     private static ValidateOptionsResult Validate(string publicUrl) =>
         new FunctionPublicAddressOptionsValidator().Validate(

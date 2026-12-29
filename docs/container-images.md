@@ -50,7 +50,7 @@ vPole uses. Settings that depend on the console's public origin:
   the console with `VPOLE_REALTIME_ENABLED=false`.
 
 Set `Functions__PublicUrl` to the address under which callers reach port 8081, for example
-`https://functions.example.com`. vPole only shows it, so that people can see the full address of a public function; the
+`https://functions.example.com`, without `/functions`, which vPole adds. vPole only shows it, so that people can see the full address of a public function; the
 Ingress is yours. Without it the API returns no address. The server does not start with a value that is not an
 absolute HTTP(S) URL, or that has user info, a query or a fragment.
 
