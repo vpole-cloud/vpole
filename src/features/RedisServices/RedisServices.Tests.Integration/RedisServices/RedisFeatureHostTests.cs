@@ -4,6 +4,7 @@
 using System.Net;
 using System.Runtime.Loader;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
@@ -89,13 +90,22 @@ public sealed class RedisFeatureHostTests(
             name = "redis-main",
             resourceGroup,
             storage = new { sizeGb = 5, profile = RedisTestData.DefaultStorageProfileName },
-            // Requests no longer name the cluster. The API ignores the field like every unknown one.
-            placement = new { deploymentTarget = "unknown" },
             tags = Array.Empty<string>(),
         };
 
         using var hiddenGroup = await client.PostAsJsonAsync(route, Creation("missing"));
         Assert.Equal(HttpStatusCode.NotFound, hiddenGroup.StatusCode);
+        // The same creation with one field that the server does not know, such as the cluster, which no request names.
+        foreach (var (section, field) in new[]
+                     { (null, "deploymentTarget"), ("placement", "deploymentTarget"), ("storage", "size") })
+            await AssertUnknownFieldRefusedAsync(
+                Creation(group.Name),
+                section,
+                field,
+                body => client.PostAsJsonAsync(route, body));
+        Assert.Equal(
+            0,
+            await fixture.Database.GetCollection<BsonDocument>("RedisServices").CountDocumentsAsync(_ => true));
         using var created = await client.PostAsJsonAsync(route, Creation(group.Name));
         Assert.True(created.StatusCode == HttpStatusCode.Accepted, await created.Content.ReadAsStringAsync());
         var creation = await created.Content.ReadFromJsonAsync<JsonElement>();
@@ -128,6 +138,18 @@ public sealed class RedisFeatureHostTests(
             Assert.Equal(HttpStatusCode.PreconditionFailed, refused.StatusCode);
             Assert.Contains("redis-services.revision-changed", await refused.Content.ReadAsStringAsync());
         }
+
+        foreach (var (section, field) in new[] { (null, "name"), ("placement", "isolationScope"), ("storage", "size") })
+            await AssertUnknownFieldRefusedAsync(
+                new
+                {
+                    tags = new[] { "refused" },
+                    placement = new { computeProfile = (string?)null },
+                    storage = new { sizeGb = 5, profile = RedisTestData.DefaultStorageProfileName },
+                },
+                section,
+                field,
+                body => UpdateAsync(currentTag, body));
 
         using var unchanged = await client.GetAsync(route + creation.GetProperty("redisId").GetString());
         var unchangedMetadata = await unchanged.Content.ReadFromJsonAsync<JsonElement>();
@@ -193,6 +215,23 @@ public sealed class RedisFeatureHostTests(
         Assert.Equal(
             ["pole.redis/6a700001b213917a38c38001", "pole.redis/6a700002b213917a38c38001"],
             history.Select(item => item["_id"].AsString).Order(StringComparer.Ordinal));
+
+        static async Task AssertUnknownFieldRefusedAsync(
+            object valid,
+            string? section,
+            string field,
+            Func<JsonObject, Task<HttpResponseMessage>> send)
+        {
+            var body = JsonSerializer.SerializeToNode(valid)!.AsObject();
+            var target = section is null ? body : body[section]?.AsObject() ?? [];
+            target.Add(field, "unknown");
+            if (section is not null && target.Parent is null)
+                body[section] = target;
+            using var refused = await send(body);
+            Assert.True(
+                refused.StatusCode == HttpStatusCode.BadRequest,
+                $"{section}.{field}: {refused.StatusCode} {await refused.Content.ReadAsStringAsync()}");
+        }
 
         Task<HttpResponseMessage> UpdateAsync(string? ifMatch, object body) => SendAsync(
             HttpMethod.Put,

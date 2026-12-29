@@ -4,6 +4,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -297,6 +298,59 @@ public sealed class SecretWriteApiTests(
         var stored = Assert.Single((await StoredAsync()).Bindings);
         Assert.Equal("access", stored.Name);
         Assert.Equal("APP_PASSWORD", Assert.Single(stored.KeyMappings).Value);
+    }
+
+    /// <summary>A value next to <c>values</c> instead of in it is refused too, and appears in no answer or log.</summary>
+    [Fact]
+    public async Task An_unknown_field_refuses_a_change_that_is_valid_without_it()
+    {
+        var secret = await InsertAsync();
+        var tag = $"\"{secret.Id}.{secret.Revision}\"";
+        var consumer = new { kind = "WebService", name = await InsertConsumerAsync(secret.ResourceGroupId) };
+        (HttpMethod Method, string Route, object Body, string? Section, HttpStatusCode Accepted)[] requests =
+        [
+            (HttpMethod.Post, "", NewSecret("created", "apps", Key, "first"), null, HttpStatusCode.Created),
+            (HttpMethod.Post, $"/{Name}/bindings", new { name = "access", consumer }, "consumer", HttpStatusCode.OK),
+            (HttpMethod.Put, $"/{Name}", new { purpose = "changed", keys = new[] { Key } }, null, HttpStatusCode.OK),
+            (HttpMethod.Put, $"/{Name}/values", new { values = new { password = "second" } }, null, HttpStatusCode.OK),
+        ];
+        var answers = new List<string>();
+        foreach (var request in requests)
+        foreach (var section in new[] { null, request.Section }.Distinct())
+        {
+            var body = JsonSerializer.SerializeToNode(request.Body)!.AsObject();
+            (section is null ? body : body[section]!.AsObject()).Add("token", Marker);
+            using var refused = await RequestAsync(request.Method, request.Route, body);
+            Assert.Equal((request.Route, HttpStatusCode.BadRequest), (request.Route, refused.StatusCode));
+            answers.Add(await refused.Content.ReadAsStringAsync());
+        }
+
+        Assert.Equal(secret.Revision, (await StoredAsync()).Revision);
+        Assert.Equal(1, await Secrets.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
+        await _leaks.AssertNoneAsync(Fixture.Database, answers, "log");
+
+        foreach (var request in requests)
+        {
+            var stored = await StoredAsync();
+            tag = $"\"{stored.Id}.{stored.Revision}\"";
+            using var accepted = await RequestAsync(
+                request.Method,
+                request.Route,
+                JsonSerializer.SerializeToNode(request.Body)!.AsObject());
+            Assert.Equal((request.Route, request.Accepted), (request.Route, accepted.StatusCode));
+        }
+
+        async Task<HttpResponseMessage> RequestAsync(
+            HttpMethod method,
+            string route,
+            JsonObject body)
+        {
+            using var message = new HttpRequestMessage(method, Route + route);
+            message.Content = System.Net.Http.Json.JsonContent.Create(body);
+            if (route.Length > 0)
+                message.Headers.TryAddWithoutValidation(ResourceETag.IfMatch, tag);
+            return await Client.SendAsync(message);
+        }
     }
 
     /// <summary>So whoever reads the Secret may read each resource that the name of a binding mentions.</summary>

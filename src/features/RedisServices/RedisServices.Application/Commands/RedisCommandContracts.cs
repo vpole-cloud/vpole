@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Text.Json.Serialization;
 using Pole.Actors;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
@@ -14,11 +15,13 @@ using Pole.Features.StorageProfiles.Contracts;
 namespace Pole.Features.RedisServices.Application.Commands;
 
 /// <summary>Where a new service runs, by name. What is left out gets the platform's or the group's default.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RedisPlacementSpec(
     string? ComputeProfile = null,
     string? IsolationScope = null
 );
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RedisStorageSpec(
     int SizeGb,
     string Profile

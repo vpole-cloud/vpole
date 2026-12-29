@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -64,12 +65,14 @@ public sealed record UpdateRedisServiceRequest(
 }
 
 /// <summary>Without a compute profile or storage, the service keeps the current one.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record UpdateRedisServiceRequestBody(
     ImmutableHashSet<string> Tags,
     UpdateRedisServicePlacement? Placement = null,
     RedisStorageSpec? Storage = null
 );
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record UpdateRedisServicePlacement(
     string? ComputeProfile = null
 );

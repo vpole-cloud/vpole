@@ -4,6 +4,8 @@
 using System.Collections.Immutable;
 using System.Net;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Core.Multitenancy;
@@ -88,6 +90,25 @@ public sealed class ResourceConnectionCreateApiTests(
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
         Assert.Equal(1, await Connections.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
         Assert.Equal(1, await Fixture.DbContext.CountOutboxMessagesAsync(Data.TenantId, CreatedEventType));
+    }
+
+    /// <summary>The body no longer names the resources by type and ID, so such a field must not look accepted.</summary>
+    [Fact]
+    public async Task Create_RefusesAnUnknownFieldInABodyThatIsValidWithoutIt()
+    {
+        await SeedConnectableAsync();
+        foreach (var section in new[] { null, "source", "destination" })
+        {
+            var body = JsonSerializer.SerializeToNode(Body(), JsonSerializerOptions.Web)!.AsObject();
+            (section is null ? body : body[section]!.AsObject()).Add("resourceId", Id());
+            using var refused = await Client.PostAsJsonAsync("/api/v1/resource-connections", body);
+            Assert.Equal((section, HttpStatusCode.BadRequest), (section, refused.StatusCode));
+        }
+
+        Assert.Equal(0, await Connections.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
+        Assert.Equal(0, await Fixture.DbContext.CountOutboxMessagesAsync(Data.TenantId, CreatedEventType));
+        using var created = await Client.PostAsJsonAsync("/api/v1/resource-connections", Body());
+        Assert.Equal(HttpStatusCode.Accepted, created.StatusCode);
     }
 
     [Fact]

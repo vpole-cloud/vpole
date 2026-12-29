@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Reflection;
+using System.Text.Json.Serialization;
 using Pole.Actors;
 using Pole.Multitenancy.Primitives;
 
@@ -64,6 +65,7 @@ public interface ITenantNamedResourceOperation : ITenantOperation
 ///     A resource as a request or a manifest names it: its manifest kind, such as <c>WebService</c>, and its
 ///     tenant-unique name.
 /// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ResourceReference(
     string Kind,
     string Name

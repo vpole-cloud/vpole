@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.SeaweedFS.Application.Endpoints.Services;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.SeaweedFS.Tests.Integration.Infrastructure;
 using Xunit;
@@ -121,6 +124,59 @@ public sealed class SeaweedFSChangeEndpointTests(
         Assert.Equal(Tags(), (await Case.LoadInstanceAsync(instance.Id)).Tags);
 
         static string[] Tags() => ["changed"];
+    }
+
+    [Fact]
+    public async Task An_unknown_field_refuses_a_creation_or_a_change_that_is_valid_without_it()
+    {
+        using var client = Case.CreateClient();
+        var storage = new { sizeGb = 5, profile = SeaweedFSTestData.StorageProfileName };
+        var creation = JsonSerializer.SerializeToNode(
+            new
+            {
+                name = Name,
+                resourceGroup = Case.Group.Name,
+                mode = "SingleNode",
+                storage,
+                tags = Array.Empty<string>(),
+                placement = new { computeProfile = SeaweedFSTestData.ComputeProfileName },
+                metadata = new { },
+            })!.AsObject();
+        var before = await Case.CountCreatedDocumentsAsync();
+        await AssertUnknownFieldsRefusedAsync(creation, body => client.PostAsJsonAsync(Route, body));
+        Assert.Equal(before, await Case.CountCreatedDocumentsAsync());
+        using var created = await client.PostAsJsonAsync(Route, creation);
+        var id = (await ReadAsync<CreateSeaweedFSServiceResponse>(created, HttpStatusCode.Accepted)).SeaweedFSId;
+
+        var instance = await Case.LoadInstanceAsync(id);
+        var change = JsonSerializer.SerializeToNode(
+            new
+            {
+                tags = new[] { "blue" },
+                storage,
+                placement = new { computeProfile = SeaweedFSTestData.ComputeProfileName },
+                metadata = new { },
+            })!.AsObject();
+        await AssertUnknownFieldsRefusedAsync(change, body => ChangeAsync(client, Name, body));
+        Assert.Equal(instance.Revision, (await Case.LoadInstanceAsync(id)).Revision);
+        Assert.Equal(0, await Case.CountChangesAsync());
+        await AssertAcceptedAsync(ChangeAsync(client, Name, change), id);
+    }
+
+    /// <summary>Sends the body with a field that no request has, once at the top and once in each object of it.</summary>
+    private static async Task AssertUnknownFieldsRefusedAsync(
+        JsonObject valid,
+        Func<JsonObject, Task<HttpResponseMessage>> send)
+    {
+        var sections = valid.Where(item => item.Value is JsonObject).Select(item => item.Key).ToArray();
+        Assert.Equal(["storage", "placement", "metadata"], sections);
+        foreach (var section in sections.Prepend(null))
+        {
+            var body = valid.DeepClone().AsObject();
+            (section is null ? body : body[section]!.AsObject()).Add("deploymentTarget", "unknown");
+            using var refused = await send(body);
+            Assert.Equal((section, HttpStatusCode.BadRequest), (section, refused.StatusCode));
+        }
     }
 
     [Fact]
