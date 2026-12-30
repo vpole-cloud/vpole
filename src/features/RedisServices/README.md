@@ -26,10 +26,12 @@ unless the cluster needs no wait. A StatefulSet does not replace a pod that neve
 `RedisKubernetesResourceManager` deletes a pod that an outdated wait holds.
 
 The pod restarts only when its template changes, for example with another compute profile. Redis writes a snapshot before
-it ends; [some cases lose changes](../../../docs/deployment-targets.md#upgrade-to-a-version-whose-redis-waits-for-its-network-policy).
+it ends, but [some cases lose changes][redis-restart].
 The generation and the placement of a release stand on the StatefulSet itself (`RedisInKubernetes.BuildReleaseAnnotations`), so a release that
 leaves the pod alone does not interrupt the single replica. `KubernetesWorkloadObservation` reports a rollout as current
 when the StatefulSet carries the wanted generation and its pod has the current controller revision.
+
+[redis-restart]: ../../../docs/deployment-targets.md#upgrade-to-a-version-whose-redis-waits-for-its-network-policy
 
 The pod also runs `redis_exporter` (`RedisMetricsExporter`), which serves the metrics of Redis on port 9121 at `/metrics`.
 Only the [telemetry collector](../../../docs/deployment-targets.md#telemetry-collector) can reach this port. The exporter has fixed requests of 10m CPU and 32 MiB, which the quota counts on top of

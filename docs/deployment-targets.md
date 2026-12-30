@@ -357,6 +357,11 @@ groups. vPole deletes a Redis pod only while an outdated wait holds it, because 
 
 Every other Redis works without this right.
 
+If something in your cluster rewrites the images of pods, for example to use a mirror, every pod held by the wait looks
+outdated. vPole then replaces it at each regular check while the wait holds it. Without `delete`, the deployment can fail
+with `KubernetesPodDeletionForbidden` during a normal wait; the next attempt after the wait succeeds. To avoid both, set
+`Kubernetes:NetworkPolicyWait:Image` to the rewritten name.
+
 ## Platform API
 
 All deployment-target endpoints require the platform-admin role:
