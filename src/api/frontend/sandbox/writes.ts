@@ -250,6 +250,21 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
     ],
     ['POST', '/function-apps/*/handlers/*:run', 202, () => ({ invocationId: 'run-by-hand' })],
     [
+      'POST',
+      '/function-apps/*/redeploy',
+      202,
+      (r) => {
+        const { app } = at(known.functions, r)
+        const revisionNumber = app.revision + 1
+        return {
+          functionAppId: app.id,
+          revisionId: `${app.id}-release-${revisionNumber}`,
+          revisionNumber,
+          placement: pending(app.id),
+        }
+      },
+    ],
+    [
       'PUT',
       '/function-apps/*',
       202,

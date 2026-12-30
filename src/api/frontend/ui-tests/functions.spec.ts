@@ -862,6 +862,8 @@ test('a function is deleted by keyboard on a phone, at the release and with the 
   const actions = page.getByRole('button', { name: 'More actions' })
   await actions.focus()
   await page.keyboard.press('Enter')
+  await expect(page.getByRole('menuitem', { name: 'Deploy again' })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
   await expect(page.getByRole('menuitem', { name: 'Delete function' })).toBeFocused()
   await page.keyboard.press('Enter')
   const dialog = page.getByRole('dialog', { name: 'Delete shop-jobs?' })
@@ -971,7 +973,7 @@ test('without its connections a function cannot be deleted, and they can be read
   await expect(dialog.getByRole('button', { name: 'Delete function' })).toBeEnabled()
 })
 
-test('a function that Git manages offers no deletion', async ({ page, api }) => {
+test('a function that Git manages can be deployed again and not deleted', async ({ page, api }) => {
   memberOf(api, alpha)
   const gitOps = {
     sourceId: 'source-1',
@@ -984,6 +986,10 @@ test('a function that Git manages offers no deletion', async ({ page, api }) => 
     app: functionApp(id, group, [live], { name: 'shop-jobs', gitOps }),
   })
   await page.goto(address)
-  await expect(page.getByRole('region', { name: 'Handlers' })).toContainText('create-order')
-  await expect(page.getByRole('button', { name: 'More actions' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'More actions' }).click()
+  await expect(page.getByRole('menuitem')).toHaveText(['Deploy again'])
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog')).toContainText(
+    'A Git plan that includes this function and waits for approval becomes outdated',
+  )
 })

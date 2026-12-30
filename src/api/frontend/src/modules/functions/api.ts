@@ -178,6 +178,20 @@ export const updateFunction = (
     signal,
   })
 
+/** Runs the newest configuration again as a new release. Also for a function that Git manages. */
+export const redeployFunction = (
+  base: string,
+  app: ReadFunction,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) =>
+  sendJson<{ revisionNumber: number }>(`${one(base, app.name)}/redeploy`, {
+    method: 'POST',
+    headers: { ...buildHeaders(token, tenantId), ...ifUnchanged(app) },
+    signal,
+  })
+
 /** What the user must confirm before the function is deleted. */
 export const fetchFunctionDeletion = (
   base: string,
