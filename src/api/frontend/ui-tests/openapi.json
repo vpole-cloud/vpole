@@ -6922,6 +6922,50 @@
         }
       }
     },
+    "/api/v1/function-apps/{Name}/redeploy": {
+      "post": {
+        "tags": ["FunctionApps"],
+        "description": "Runs the newest configuration of a Function App again as a new revision, for example after a Secret was rotated. This also works for an app that a Git repository manages. With If-Match, only the version that a read returned as its ETag is redeployed; otherwise the answer is 412.",
+        "operationId": "RedeployFunctionApp",
+        "parameters": [
+          {
+            "name": "Name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RedeployFunctionAppResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/function-apps/{Name}/deletion": {
       "get": {
         "tags": ["FunctionApps"],
@@ -18498,6 +18542,26 @@
           },
           "reason": {
             "type": "string"
+          }
+        }
+      },
+      "RedeployFunctionAppResponse": {
+        "required": ["functionAppId", "revisionId", "revisionNumber", "placement"],
+        "type": "object",
+        "properties": {
+          "functionAppId": {
+            "type": "string"
+          },
+          "revisionId": {
+            "type": "string"
+          },
+          "revisionNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/PlacementSummaryDto"
           }
         }
       },

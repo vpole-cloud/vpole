@@ -20,6 +20,7 @@ internal static class FunctionAudit
     public const string Namespace = "pole/function-app";
     public const string Created = Namespace + ".created";
     public const string Updated = Namespace + ".updated";
+    public const string Redeployed = Namespace + ".redeployed";
     public const string DeletionRequested = Namespace + ".deletion-requested";
     public const string InvocationRetried = Namespace + ".invocation-retried";
     public const string InvocationStarted = Namespace + ".run-started";
@@ -48,6 +49,7 @@ internal static class FunctionAudit
         [
             new TenantAuditAction(Created, AuditVisibility.ResourceReaders, ValueFields),
             new TenantAuditAction(Updated, AuditVisibility.ResourceReaders, ValueFields),
+            new TenantAuditAction(Redeployed, AuditVisibility.ResourceReaders, []),
             new TenantAuditAction(DeletionRequested, AuditVisibility.ResourceReaders, []),
             new TenantAuditAction(InvocationRetried, AuditVisibility.ResourceReaders, []),
             new TenantAuditAction(InvocationStarted, AuditVisibility.ResourceReaders, []),

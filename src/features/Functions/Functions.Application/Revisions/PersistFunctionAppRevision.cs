@@ -20,12 +20,17 @@ public union PersistFunctionAppRevisionOutcome(
     FunctionAppRevisionChanged,
     FunctionAppGitOwnedConfiguration);
 
+/// <param name="RepeatsConfiguration">
+///     The candidate has the stored newest configuration, so a user may start it also for an app from Git: Git finds no
+///     difference afterwards. Everything else that a user writes to such an app is refused.
+/// </param>
 public sealed record PersistFunctionAppRevisionRequest(
     FunctionApp Current,
     FunctionRevision Candidate,
     FunctionQuotaAllocation AdmittedQuota,
     ImmutableHashSet<string> Tags,
-    DateTimeOffset UpdatedAtUtc
+    DateTimeOffset UpdatedAtUtc,
+    bool RepeatsConfiguration = false
 );
 
 public delegate Task<PersistFunctionAppRevisionOutcome> PersistFunctionAppRevision(
@@ -45,11 +50,11 @@ internal sealed class MongoPersistFunctionAppRevision(
         IClientSessionHandle session,
         CancellationToken cancellationToken)
     {
-        var (current, candidate, admittedQuota, tags, updatedAtUtc) = request;
+        var (current, candidate, admittedQuota, tags, updatedAtUtc, repeatsConfiguration) = request;
         if (!session.IsInTransaction)
             throw new InvalidOperationException("Function revision persistence requires an active transaction.");
 
-        if (!await git.AllowsApplyAsync(
+        if (!repeatsConfiguration && !await git.AllowsApplyAsync(
                 new GitOwnedResourceRequest(current.TenantId, FunctionDeclarations.Kind, current.Id),
                 session,
                 cancellationToken))
