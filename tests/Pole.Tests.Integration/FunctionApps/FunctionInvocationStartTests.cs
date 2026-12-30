@@ -280,6 +280,21 @@ public sealed class FunctionInvocationStartTests(
     }
 
     [Fact]
+    public async Task Faster_deletion_stops_a_start()
+    {
+        var (appId, _, _) = await CreatePromotedAppAsync(TimerConcurrencyPolicy.Allow);
+
+        var outcome = await StartAfterAsync(
+            appId,
+            "key-1",
+            async () => (await Mediator.Send(new DeleteFunctionApp(Data.TenantId, "timer-functions")))
+                .RequireSuccess());
+
+        Assert.IsType<FunctionTimerNotActive>(Refusal(outcome));
+        Assert.Empty(await RunsAsync(appId));
+    }
+
+    [Fact]
     public async Task Many_starts_and_a_planned_run_at_once_leave_one_unfinished_run_when_overlaps_are_forbidden()
     {
         var (appId, _, timer) = await CreatePromotedAppAsync(TimerConcurrencyPolicy.Forbid);

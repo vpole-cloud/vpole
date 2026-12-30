@@ -139,13 +139,17 @@ public sealed class MongoStartFunctionInvocation(
         if (timer is null)
             return Reject(transaction, new FunctionTimerNotActive(handlerName));
 
-        var unfinished = await functionInvocations.Find(
+        // Planned invocations of an app that cannot start add up without a limit, so they are not all read.
+        var started = await functionInvocations.Find(
                 transaction.Session,
-                FunctionTimerOccurrenceFilters.ActiveSiblingInvocation(timer, invocationId))
-            .ToListAsync(cancellationToken);
-        if (unfinished.FirstOrDefault(invocation => invocation.StartedBy is not null) is { } started)
+                FunctionInvocationStartFilters.UnfinishedStartOfPerson(timer, invocationId))
+            .FirstOrDefaultAsync(cancellationToken);
+        if (started is not null)
             return Reject(transaction, new FunctionInvocationAlreadyStarted(started.Id));
-        if (timer.ConcurrencyPolicy == TimerConcurrencyPolicy.Forbid && unfinished.Count > 0)
+        if (timer.ConcurrencyPolicy == TimerConcurrencyPolicy.Forbid && await functionInvocations.Find(
+                    transaction.Session,
+                    FunctionTimerOccurrenceFilters.ActiveSiblingInvocation(timer, invocationId))
+                .AnyAsync(cancellationToken))
             return Reject(transaction, new FunctionTimerOverlapForbidden(handlerName));
 
         // Also for a timer that allows overlaps. Another start, a planned occurrence, a promotion and a deletion all

@@ -186,6 +186,11 @@ internal static class FunctionInvocationStartFilters
         FunctionTimerFilters.EnabledByFunctionApp(app),
         Builders<FunctionTimerState>.Filter.Eq(timer => timer.RevisionId, revisionId),
         Builders<FunctionTimerState>.Filter.Eq(timer => timer.TriggerId, triggerId));
+
+    public static FilterDefinition<FunctionInvocation>
+        UnfinishedStartOfPerson(FunctionTimerState timer, string invocationId) =>
+        FunctionTimerOccurrenceFilters.ActiveSiblingInvocation(timer, invocationId) &
+        Builders<FunctionInvocation>.Filter.Ne(invocation => invocation.StartedBy, null);
 }
 
 internal static class FunctionInvocationFilters
