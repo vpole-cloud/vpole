@@ -5,6 +5,8 @@ using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
+using Pole.Features.Audit.Domain;
 using Pole.Features.Functions.Application.Commands;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Invocations;
@@ -206,6 +208,59 @@ public sealed class FunctionInvocationStartTests(
     }
 
     [Fact]
+    public async Task Faster_retry_stops_a_start_when_the_timer_forbids_overlaps()
+    {
+        var (appId, _, _) = await CreatePromotedAppAsync(TimerConcurrencyPolicy.Forbid);
+        var failed = Started(await StartAsync(appId, "key-1"));
+        await FailAsync(failed);
+
+        var outcome = await StartAfterAsync(
+            appId,
+            "key-2",
+            async () => Assert.Null(RetryRefusal(await RetryAsync(appId, failed))));
+
+        Assert.Equal(failed, Assert.IsType<FunctionInvocationAlreadyStarted>(Refusal(outcome)).InvocationId);
+        Assert.Equal(FunctionInvocationState.RetryScheduled, Assert.Single(await RunsAsync(appId)).State);
+    }
+
+    [Fact]
+    public async Task Faster_start_stops_a_retry_when_the_timer_forbids_overlaps()
+    {
+        var (appId, _, _) = await CreatePromotedAppAsync(TimerConcurrencyPolicy.Forbid);
+        var failed = Started(await StartAsync(appId, "key-1"));
+        await FailAsync(failed);
+        string? started = null;
+
+        var outcome = await RetryAfterAsync(
+            appId,
+            failed,
+            async () => started = Started(await StartAsync(appId, "key-2", _now.AddMinutes(1))));
+
+        Assert.IsType<FunctionInvocationConcurrencyForbidden>(RetryRefusal(outcome));
+        Assert.Equal(started, Assert.Single(await RunsAsync(appId), run => run.State.IsNonTerminal()).Id);
+    }
+
+    [Fact]
+    public async Task Audit_names_the_person_the_function_and_the_run_once()
+    {
+        var (appId, _, _) = await CreatePromotedAppAsync(TimerConcurrencyPolicy.Allow);
+        var id = Started(await StartAsync(appId, "key-1"));
+
+        Started(await StartAsync(appId, "key-1"));
+        Refusal(await StartAsync(appId, "key-2"));
+
+        var record = Assert.Single(
+            await Fixture.Database.AuditRecordsForAsync(Data.TenantId, appId),
+            item => item.ActionId == "pole/function-app.run-started");
+        Assert.Equal(
+            [("pole/function-app", appId), ("pole/function-invocation", id)],
+            record.Subjects.Select(subject => (subject.Type, subject.Id)));
+        var actor = Assert.IsType<UserAuditActorRecord>(record.Actor);
+        Assert.Equal((Ada.UserId, Ada.Email), (actor.UserId, actor.Email));
+        Assert.Empty(record.Changes);
+    }
+
+    [Fact]
     public async Task Revision_that_becomes_active_meanwhile_gets_the_run()
     {
         var (appId, first, _) = await CreatePromotedAppAsync(TimerConcurrencyPolicy.Allow);
@@ -252,36 +307,56 @@ public sealed class FunctionInvocationStartTests(
         Ada,
         nowUtc ?? _now);
 
-    /// <summary>Lets <paramref name="faster" /> commit after the first attempt of this start has its snapshot.</summary>
     private async Task<StartFunctionInvocationOutcome> StartAfterAsync(
         string appId,
         string key,
         Func<Task> faster)
     {
-        var run = Services.GetRequiredService<RunMongoOutcomeTransaction<StartFunctionInvocationOutcome>>();
-        var attempts = 0;
-        var start = new MongoStartFunctionInvocation(
+        var race = new Race<StartFunctionInvocationOutcome>(this, appId, faster);
+        var outcome = await new MongoStartFunctionInvocation(
             DbContext.FunctionApps,
             DbContext.FunctionRevisions,
             DbContext.FunctionInvocations,
             DbContext.FunctionTimerStates,
             DbContext.FunctionMeterEvents,
-            (operation, cancellationToken) => run(
-                async (transaction, ct) =>
-                {
-                    if (++attempts == 1)
-                    {
-                        await DbContext.FunctionApps.Find(transaction.Session, app => app.Id == appId).SingleAsync(ct);
-                        await faster();
-                    }
+            race.RunAsync,
+            Services.GetRequiredService<AppendTenantAuditRecord>()).InvokeAsync(
+            Data.TenantId,
+            appId,
+            "cleanup",
+            key,
+            Ada,
+            _now);
+        Assert.Equal(2, race.Attempts);
+        return outcome;
+    }
 
-                    return await operation(transaction, ct);
-                },
-                cancellationToken));
+    private Task<PersistRetriedFunctionInvocationOutcome> RetryAsync(string appId, string invocationId) =>
+        Services.GetRequiredService<RetryFunctionInvocation>()(
+            Data.TenantId,
+            appId,
+            invocationId,
+            new AuditUserActor(Ada.UserId, Ada.Email),
+            _now.AddSeconds(2));
 
-        var outcome = await start.InvokeAsync(Data.TenantId, appId, "cleanup", key, Ada, _now);
-
-        Assert.Equal(2, attempts);
+    private async Task<PersistRetriedFunctionInvocationOutcome> RetryAfterAsync(
+        string appId,
+        string invocationId,
+        Func<Task> faster)
+    {
+        var race = new Race<PersistRetriedFunctionInvocationOutcome>(this, appId, faster);
+        var outcome = await new MongoRetryFunctionInvocation(
+            DbContext.FunctionApps,
+            DbContext.FunctionInvocations,
+            DbContext.FunctionTimerStates,
+            race.RunAsync,
+            Services.GetRequiredService<AppendTenantAuditRecord>()).InvokeAsync(
+            Data.TenantId,
+            appId,
+            invocationId,
+            new AuditUserActor(Ada.UserId, Ada.Email),
+            _now.AddSeconds(2));
+        Assert.Equal(2, race.Attempts);
         return outcome;
     }
 
@@ -300,6 +375,18 @@ public sealed class FunctionInvocationStartTests(
             DbContext.FunctionInvocations,
             DbContext.FunctionMeterEvents,
             new FixedTimeProvider(dueAtUtc)).InvokeAsync(claimed);
+    }
+
+    private async Task FailAsync(string invocationId)
+    {
+        var run = await DbContext.FunctionInvocations.Find(candidate => candidate.Id == invocationId).SingleAsync();
+        await DbContext.FunctionInvocations.ReplaceOneAsync(
+            candidate => candidate.Id == invocationId,
+            run.AcquireDispatchLease("dispatcher", "lease", _now, _now.AddMinutes(5))
+                .Fail(
+                    "lease",
+                    FunctionInvocationError.Create("failed", "Failed.", retryable: false),
+                    _now.AddSeconds(1)));
     }
 
     private async Task FinishAsync(string invocationId)
@@ -373,11 +460,48 @@ public sealed class FunctionInvocationStartTests(
         StartFunctionInvocationError error => throw new InvalidOperationException($"The start was refused: {error}"),
     };
 
+    private static object? RetryRefusal(PersistRetriedFunctionInvocationOutcome outcome) => outcome switch
+    {
+        FunctionInvocationManualRetry => null,
+        RetryFunctionInvocationError error => error.Value,
+    };
+
     private static object Refusal(StartFunctionInvocationOutcome outcome) => outcome switch
     {
         StartFunctionInvocationError error => error.Value!,
         StartedFunctionInvocation started => throw new InvalidOperationException($"{started.InvocationId} started."),
     };
+
+    /// <summary>Lets something faster commit after the first attempt of a transaction has its snapshot.</summary>
+    private sealed class Race<TOutcome>(
+        FunctionInvocationStartTests test,
+        string appId,
+        Func<Task> faster
+    )
+        where TOutcome : notnull
+    {
+        public int Attempts { get; private set; }
+
+        public Task<TOutcome> RunAsync(
+            Func<MongoTransactionContext<TOutcome>, CancellationToken, Task<MongoTransactionDecision<TOutcome>>>
+                operation,
+            CancellationToken cancellationToken = default) =>
+            new MongoRunTransaction(test.Fixture.Client).InvokeOutcomeAsync<TOutcome>(
+                async (transaction, ct) =>
+                {
+                    if (++Attempts == 1)
+                    {
+                        await test.DbContext
+                            .FunctionApps
+                            .Find(transaction.Session, app => app.Id == appId)
+                            .SingleAsync(ct);
+                        await faster();
+                    }
+
+                    return await operation(transaction, ct);
+                },
+                cancellationToken);
+    }
 
     private sealed class FixedTimeProvider(
         DateTimeOffset now

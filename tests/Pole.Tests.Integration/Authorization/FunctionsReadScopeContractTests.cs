@@ -77,6 +77,13 @@ public sealed class FunctionsReadScopeContractTests(
             $"{Route}/{resourceId}/invocations/{GuardedAction.NewId()}:retry",
             FunctionsPermissions.Write,
             TenantRole.Member),
+        new GuardedAction(
+            "run timer",
+            "POST",
+            $"{Route}/{_names[resourceId]}/handlers/cleanup:run",
+            FunctionsPermissions.Write,
+            TenantRole.Member,
+            Json(new RunFunctionTimerBody("key-1"))),
     ];
 
     // An unknown compute profile is refused once the caller is authorized; it changes nothing.

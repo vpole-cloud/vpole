@@ -7038,7 +7038,7 @@
     "/api/v1/function-apps/{Id}/invocations": {
       "get": {
         "tags": ["FunctionApps"],
-        "description": "Lists the timer runs that vPole keeps, newest first. With failedOnly=true it returns only runs that finally failed. A run that waits for its next attempt or was skipped is not included, and a run that a person retries leaves the list.",
+        "description": "Lists the timer runs that vPole keeps, newest first. With failedOnly=true it returns only runs that finally failed. A run that waits for its next attempt or was skipped is not included, and a run that a person retries leaves the list. startedBy names the person who started a run by hand and is null for a planned one.",
         "operationId": "GetFunctionInvocations",
         "parameters": [
           {
@@ -7130,6 +7130,68 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RetryFunctionInvocationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/function-apps/{Name}/handlers/{HandlerName}:run": {
+      "post": {
+        "tags": ["FunctionApps"],
+        "description": "Runs a timer of the active revision now, once. The schedule does not change. The same idempotencyKey always answers with the same run, so a repeated request starts nothing new. If the function cannot start, the run waits. With If-Match, only the Function App that the ETag was read from is run and another one with its name is a 412; a newer revision of the same app is not refused.",
+        "operationId": "RunFunctionTimer",
+        "parameters": [
+          {
+            "name": "Name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "HandlerName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunFunctionTimerBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunFunctionTimerResponse"
                 }
               }
             }
@@ -15061,7 +15123,8 @@
           "attemptStartedAtUtc",
           "completedAtUtc",
           "nextAttemptAtUtc",
-          "error"
+          "error",
+          "startedBy"
         ],
         "type": "object",
         "properties": {
@@ -15131,6 +15194,16 @@
                 "$ref": "#/components/schemas/FunctionInvocationError"
               }
             ]
+          },
+          "startedBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FunctionInvocationStarter"
+              }
+            ]
           }
         }
       },
@@ -15146,6 +15219,18 @@
           },
           "retryable": {
             "type": "boolean"
+          }
+        }
+      },
+      "FunctionInvocationStarter": {
+        "required": ["userId", "email"],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "email": {
+            "type": ["null", "string"]
           }
         }
       },
@@ -20290,6 +20375,24 @@
         "type": "object",
         "properties": {
           "idempotencyKey": {
+            "type": "string"
+          }
+        }
+      },
+      "RunFunctionTimerBody": {
+        "required": ["idempotencyKey"],
+        "type": "object",
+        "properties": {
+          "idempotencyKey": {
+            "type": "string"
+          }
+        }
+      },
+      "RunFunctionTimerResponse": {
+        "required": ["invocationId"],
+        "type": "object",
+        "properties": {
+          "invocationId": {
             "type": "string"
           }
         }

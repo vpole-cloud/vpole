@@ -3,6 +3,8 @@
 
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
+using Pole.Features.Functions.Application.Auditing;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Mongo;
 using Pole.Features.Functions.Domain;
@@ -66,7 +68,8 @@ public sealed class MongoStartFunctionInvocation(
     IMongoCollection<FunctionInvocation> functionInvocations,
     IMongoCollection<FunctionTimerState> functionTimerStates,
     IMongoCollection<FunctionMeterEvent> functionMeterEvents,
-    RunMongoOutcomeTransaction<StartFunctionInvocationOutcome> runTransaction
+    RunMongoOutcomeTransaction<StartFunctionInvocationOutcome> runTransaction,
+    AppendTenantAuditRecord appendAuditRecord
 )
 {
     public Task<StartFunctionInvocationOutcome> InvokeAsync(
@@ -163,6 +166,14 @@ public sealed class MongoStartFunctionInvocation(
             transaction.Session,
             FunctionMeterEvent.Admitted(invocation, nowUtc),
             cancellationToken: cancellationToken);
+        await appendAuditRecord(
+            FunctionAudit.InvocationRecord(
+                app,
+                FunctionAudit.InvocationStarted,
+                invocation.Id,
+                new AuditUserActor(startedBy.UserId, startedBy.Email)),
+            transaction.Session,
+            cancellationToken);
         return transaction.Commit(new StartedFunctionInvocation(invocation.Id));
     }
 

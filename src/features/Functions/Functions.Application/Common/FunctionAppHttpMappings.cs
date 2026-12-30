@@ -203,6 +203,39 @@ public static class FunctionAppHttpMappings
             rejected.InvocationId),
     };
 
+    public static HttpProblem MapStartError(StartFunctionInvocationError error) => error switch
+    {
+        FunctionAppNotFound notFound => MapNotFound(notFound),
+        FunctionHasNoActiveRevision rejected => Conflict(
+            "function-apps.run.no-active-revision",
+            "The Function App has no active revision",
+            rejected.FunctionAppId),
+        FunctionHandlerNotFound notFound => Problem(
+            HttpStatusCode.NotFound,
+            "function-apps.handler.not-found",
+            "The active Function revision has no handler with this name",
+            ("handlerName", notFound.HandlerName)),
+        FunctionHandlerIsNotTimer rejected => Problem(
+            HttpStatusCode.Conflict,
+            "function-apps.run.not-a-timer",
+            "Only a handler with a timer can be run",
+            ("handlerName", rejected.HandlerName)),
+        FunctionTimerNotActive rejected => Problem(
+            HttpStatusCode.Conflict,
+            "function-apps.run.timer-not-active",
+            "The timer is not active",
+            ("handlerName", rejected.HandlerName)),
+        FunctionTimerOverlapForbidden rejected => Problem(
+            HttpStatusCode.Conflict,
+            "function-apps.run.concurrency-forbidden",
+            "The timer forbids overlapping runs, and one is not finished",
+            ("handlerName", rejected.HandlerName)),
+        FunctionInvocationAlreadyStarted rejected => InvocationConflict(
+            "function-apps.run.already-requested",
+            "A run that a person started is not finished",
+            rejected.InvocationId),
+    };
+
     private static HttpProblem InvocationConflict(
         string code,
         string title,

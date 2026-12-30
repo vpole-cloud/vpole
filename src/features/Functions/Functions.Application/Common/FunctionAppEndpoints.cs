@@ -25,6 +25,7 @@ public static class FunctionAppEndpoints
             .MapGetFunctionRevisionsEndpoint()
             .MapGetFunctionInvocationsEndpoint()
             .MapRetryFunctionInvocationEndpoint()
+            .MapRunFunctionTimerEndpoint()
             .MapGetFunctionUsageEndpoint();
         return app;
     }
