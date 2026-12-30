@@ -549,16 +549,45 @@ def draft_matches(receipt, selection):
             and (not template_inputs(selection) or receipt.get("validated", {}).get("template", False)))
 
 
+def review_base(base):
+    """Where the change starts. New commits on the target alone move neither this point nor the diff."""
+    try:
+        base_sha = git("rev-parse", "--verify", "--quiet", f"{base}^{{commit}}")
+    except subprocess.CalledProcessError as error:
+        raise GateError(f"The target {base} does not exist; fetch it, or run the gate with --base and another target") from error
+    starts = git("merge-base", "--all", base_sha, "HEAD").splitlines()
+    if len(starts) != 1:
+        raise GateError(f"The branch and {base} have {len(starts)} merge bases, so the change has no single start; rebase the branch")
+    # A bare commit has no branch name. It can be verified, but no pull request can target it.
+    return {"target": git("rev-parse", "--symbolic-full-name", base) or base_sha, "base_sha": base_sha, "diff_base_sha": starts[0]}
+
+
+def target_notice(receipt):
+    """Say that the target moved since the run, so that nobody takes the evidence for a test of the combination."""
+    current = review_base(receipt["base"])
+    if current["base_sha"] == receipt["base_sha"]:
+        return None
+    count = int(git("rev-list", "--count", f"{receipt['base_sha']}..{current['base_sha']}"))
+    return (f"{receipt['base']} moved since this evidence ({count} new commit{'' if count == 1 else 's'}). "
+            f"The branch still starts at {receipt['diff_base_sha'][:9]}, so its files and diff are the same and "
+            "the evidence stays valid. Pull request CI tests the combination.")
+
+
 def require_current_receipt():
     if not RECEIPT.exists():
         raise GateError("No current test evidence; run scripts/quality_gate.py run with the required profile")
     receipt = json.loads(RECEIPT.read_text())
     if receipt.get("status") != "passed":
         raise GateError(receipt.get("failure", "The selected local gate has not passed"))
+    if not receipt.get("target") or not receipt.get("diff_base_sha"):
+        raise GateError("The evidence comes from an older version of the gate; run the gate again")
+    # Before the sources: a rebase usually changes them too, and its message should name the rebase.
+    start = review_base(receipt["base"])["diff_base_sha"]
+    if start != receipt["diff_base_sha"]:
+        raise GateError(f"The merge base with {receipt['base']} changed from {receipt['diff_base_sha'][:9]} to {start[:9]} "
+                        "(rebase, merge or rewritten target); run the gate again")
     if receipt.get("fingerprint") != source_fingerprint():
         raise GateError("Sources changed; run the gate to validate the delta or rerun the selected suites")
-    if receipt.get("base_sha") != git("rev-parse", receipt["base"]):
-        raise GateError("Review base changed; rerun the full local gate")
     if receipt.get("mode", "all") in ("reduced", "draft"):
         required = scope.plan(receipt["base"], ROOT)
         validated = receipt.get("validated", {})
@@ -573,9 +602,10 @@ def require_current_receipt():
 
 
 def require_publication_base(receipt, branch):
-    target = git("rev-parse", "--verify", f"refs/remotes/origin/{branch}")
-    if target != receipt["base_sha"]:
-        raise GateError("PR target differs from the tested base; use open-pr --base with the tested target, or rerun the full gate against its origin ref")
+    # Two branches can share a merge base, so the evidence must name the target itself.
+    if receipt["target"] != f"refs/remotes/origin/{branch}":
+        raise GateError(f"The evidence is for {receipt['base']}, not for the pull request target {branch}; "
+                        f"use open-pr --base with the tested target, or run the gate with run --base origin/{branch}")
 
 
 def capture_headroom(directory, phase, include_lab=True):
@@ -783,7 +813,7 @@ def run_full(base, profile="full", config=None):
     ARTIFACTS.mkdir(parents=True, exist_ok=True)
     directory = ARTIFACTS / time.strftime("%Y%m%d-%H%M%S")
     directory.mkdir()
-    receipt = {"status": "running", "profile": profile, "base": base, "base_sha": git("rev-parse", base), "fingerprint": source_fingerprint(), "steps": [], "tests": {}}
+    receipt = {"status": "running", "profile": profile, "base": base, **review_base(base), "fingerprint": source_fingerprint(), "steps": [], "tests": {}}
     receipt.update(version=2, mode="all", tested_head=git("rev-parse", "HEAD"),
                    committed=git("status", "--porcelain") == "",
                    validated={"behavioral": True, "template": True})
@@ -806,7 +836,7 @@ def run_full(base, profile="full", config=None):
             execute("build", ["dotnet", "build", "Pole.slnx", "--no-restore", *build_options(settings["buildMaxCpuCount"])], directory, steps)
             execute("dotnet-tools-restore", ["dotnet", "tool", "restore"], directory, steps)
             execute("openapi-snapshot", [sys.executable, "scripts/openapi_snapshot.py", "--check"], directory, steps)
-        diff_base = git("merge-base", receipt["base_sha"], "HEAD")
+        diff_base = receipt["diff_base_sha"]
         execute("documents", [sys.executable, "scripts/check_change_documents.py", "--base", diff_base], directory, steps)
         execute("format", [sys.executable, "scripts/format_changed.py", "--base", diff_base, "--check"], directory, steps)
         template_directory = ROOT / ".artifacts/feature-template" / directory.name
@@ -832,7 +862,7 @@ def run_full(base, profile="full", config=None):
             execute("frontend-lint", ["npm", "run", "lint", "--prefix", "src/api/frontend"], directory, steps)
         if profile == "full":
             execute("resource-audit", ["bash", "infrastructure/kubernetes-lab/lab.sh", "audit-tests"], directory, steps)
-        execute("diff-check", ["git", "diff", "--check", receipt["base_sha"]], directory, steps)
+        execute("diff-check", ["git", "diff", "--check", diff_base], directory, steps)
         if receipt["fingerprint"] != source_fingerprint():
             raise GateError("Sources changed while tests ran; full evidence is stale")
         receipt["status"] = "passed"
@@ -889,7 +919,7 @@ def run_structural_checks(selection, directory, steps):
 
 def reusable_receipt(previous, selection, profile="pr"):
     if (not previous or previous.get("status") != "passed" or not previous.get("committed")
-            or previous.get("base_sha") != selection["base_sha"]):
+            or any(not previous.get(key) or previous[key] != selection[key] for key in ("target", "diff_base_sha"))):
         return None
     if selection["behavioral"] and PROFILE_RANK.get(previous.get("profile"), -1) < PROFILE_RANK[profile]:
         return None
@@ -919,7 +949,7 @@ def reusable_receipt(previous, selection, profile="pr"):
 def run_selected(base, profile="pr", config=None):
     previous = json.loads(RECEIPT.read_text()) if RECEIPT.exists() else None
     save_receipt({"status": "running", "base": base})
-    selection = scope.plan(base, ROOT, force_full=profile == "full")
+    selection = {**scope.plan(base, ROOT, force_full=profile == "full"), **review_base(base)}
     reuse = None if profile == "full" else reusable_receipt(previous, selection, profile)
     if selection["behavioral"] and reuse is None and profile != "draft":
         run_full(base, profile, config)
@@ -930,7 +960,8 @@ def run_selected(base, profile="pr", config=None):
     directory.mkdir()
     reused_mode = previous.get("mode", "all") if reuse is not None and selection["behavioral"] else None
     receipt = {"version": 2, "mode": "draft" if draft or reused_mode == "draft" else "all" if reused_mode else "reduced",
-               "profile": profile, "selection": selection, "base": base, "base_sha": selection["base_sha"],
+               "profile": profile, "selection": selection, "base": base,
+               **{key: selection[key] for key in ("target", "base_sha", "diff_base_sha")},
                "fingerprint": selection["fingerprint"], "status": "running", "steps": [], "tests": {},
                "projects": [], "tested_head": git("rev-parse", "HEAD"),
                "committed": git("status", "--porcelain") == "", "validated": {}}
@@ -1104,6 +1135,8 @@ def main():
             print(read_ui_junit(args.report))
         else:
             receipt = require_current_receipt()
+            if notice := target_notice(receipt):
+                print(notice)
             if args.command == "open-pr":
                 require_publication_base(receipt, args.base)
                 if git("status", "--porcelain"):

@@ -258,8 +258,8 @@ Use `python3 scripts/quality_gate.py format` to apply C# formatting before the f
 so files that only the base changed are not selected. Formatting
 only changed files avoids unrelated repository-wide rewrites; each selected behavioral suite remains complete rather than filtered by changed files. For a stacked PR tested with
 `run --base origin/parent`, publish with `open-pr --base parent`. The publication
-command defaults to `master` and rejects a target whose origin ref differs from
-the recorded review base.
+command defaults to `master` and rejects evidence of a run against anything other than the origin branch of the
+pull request, such as another branch with the same commits, a bare commit or the local `master`.
 
 `check-format` formats temporary copies and fails if any selected C# file differs; it never
 rewrites sources or the Git index. `format` applies the resulting diff only after a successful
@@ -371,14 +371,25 @@ review target is unchanged and the entire additional diff is documentation or pr
 The receipt records the previous tested SHA/fingerprint, current SHA and exact delta proofs; new
 structural/generated-format checks still run. Evidence is never reused for a stronger profile than it
 proved: a `draft` receipt cannot seed `pr` or `full`. No reuse is allowed
-from failed/interrupted evidence, dirty tested inputs, insufficient selected lanes, changed base,
+from failed/interrupted evidence, dirty tested inputs, insufficient selected lanes, another target or merge base,
 semantic/template changes or changed project inventory. Test and gate source changes receive no
 special exemption. Explicit `--profile full` always runs freshly. Uncommitted runs can be verified
-unchanged but cannot seed reuse. A rebase changing the review base requires fresh evidence.
+unchanged but cannot seed reuse.
+
+New commits on the target alone do not invalidate the evidence. `verify` and `open-pr` compare the merge base of the
+branch and its target, not the newest commit of the target, and print a notice when the target moved. The gate
+runs on the files of the branch, with the gate, the selection rules and the project list of that branch, so a second
+run without a rebase would test the same again. This is also true when the new commits change the gate itself. A
+rebase, a merge of the target into the branch and a rewritten target move the merge base and require a fresh run, also
+when the files stay the same.
+
+The evidence says nothing about the combination with the new commits. PR CI tests that: it checks out the merge of the
+branch and its target, with the gate and the projects of that merge. It proves the combination with the target at the
+time of that run only. Later commits on the target do not start it again.
 
 The receipt is local evidence, not a substitute for PR CI or the required independent review. Do not
 fabricate one or bypass the wrapper with direct PR creation. Publication still requires a clean
-task branch, matching pushed HEAD and matching target base; no gate grants permission to merge.
+task branch, matching pushed HEAD and evidence for the same target branch; no gate grants permission to merge.
 
 ## Diagnose before retrying a failed run
 
@@ -405,7 +416,9 @@ being investigated. When a suite cannot run, lead with that suite and its blocki
 prerequisite. This applies to handoffs, progress summaries, PR descriptions and
 final answers. Do not bury failures after a positive implementation summary.
 After fixes, report the rerun evidence accurately; old failed results are not
-current failures, and a partial rerun is not a full-suite pass.
+current failures, and a partial rerun is not a full-suite pass. A green attempt of `gh run rerun <run> --failed` is
+not such a partial rerun: it counts as the run of its commit, because `Backend report` checks the receipts of all
+jobs again.
 
 For a repeated mistake, leave a durable safeguard at the smallest useful boundary:
 a regression test, semantic diagnostic, formatter rule, or correction to the

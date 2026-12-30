@@ -203,13 +203,14 @@ class ScopeTests(unittest.TestCase):
 
     def test_reuse_requires_success_committed_identity_same_base_and_sufficient_evidence(self):
         tree = {"docs/a.md": self.item("old")}
-        previous = {"status": "passed", "committed": True, "base_sha": "base", "tested_head": "tested", "profile": "pr",
+        previous = {"status": "passed", "committed": True, "target": "target", "diff_base_sha": "base",
+                    "tested_head": "tested", "profile": "pr",
                     "fingerprint": scope.fingerprint(tree), "validated": {"behavioral": True, "template": True}}
-        selection = {"base_sha": "base", "behavioral": True, "template": True}
+        selection = {"target": "target", "diff_base_sha": "base", "behavioral": True, "template": True}
         with patch.object(gate, "ROOT", Path('/unused')), patch.object(scope, "committed_tree", return_value=tree), \
                 patch.object(scope, "working_tree", return_value={"docs/a.md": self.item("new")}):
             self.assertIsNotNone(gate.reusable_receipt(previous, selection))
-            for changes in [{"status": "failed"}, {"committed": False}, {"base_sha": "different"},
+            for changes in [{"status": "failed"}, {"committed": False}, {"diff_base_sha": "different"}, {"target": "different"},
                             {"fingerprint": "unrelated"}, {"validated": {}}]:
                 self.assertIsNone(gate.reusable_receipt({**previous, **changes}, selection))
         with patch.object(scope, "committed_tree", return_value=tree), \
@@ -330,7 +331,8 @@ class ReducedReceiptTests(unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "-qm", "behavioral change")
         tested = self.git("rev-parse", "HEAD")
-        previous = {"status": "passed", "committed": True, "base_sha": self.base, "base": self.base,
+        previous = {"status": "passed", "committed": True, "base": self.base, "base_sha": self.base,
+                    "target": self.base, "diff_base_sha": self.base,
                     "tested_head": tested, "fingerprint": scope.fingerprint(scope.committed_tree(self.root, tested)),
                     "validated": {"behavioral": True, "template": True}, "profile": "pr", "projects": [],
                     "tests": {"behavior": {"passed": 1}}, "review": {"agent": "old reviewer"}}
