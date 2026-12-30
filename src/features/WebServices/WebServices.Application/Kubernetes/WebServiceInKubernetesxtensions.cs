@@ -4,7 +4,6 @@
 using k8s.Models;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.ResourceDeployments.Contracts;
-using Pole.Features.Shared.Models;
 using Pole.Features.WebServices.Domain;
 
 namespace Pole.Features.WebServices.Application.Kubernetes;
@@ -31,11 +30,13 @@ public static class WebServiceInKubernetesxtensions
     {
         public V1Probe ToV1Probe() => new()
         {
-            HttpGet = new V1HTTPGetAction
-            {
-                Path = probeConfig.Path,
-                Port = probeConfig.Port,
-            },
+            HttpGet = probeConfig.Action is HttpProbe http
+                ? new V1HTTPGetAction { Path = http.Path, Port = http.Port }
+                : null,
+            TcpSocket = probeConfig.Action is TcpProbe tcp ? new V1TCPSocketAction { Port = tcp.Port } : null,
+            Exec = probeConfig.Action is CommandProbe command
+                ? new V1ExecAction { Command = command.Command.Values }
+                : null,
             InitialDelaySeconds = probeConfig.InitialDelaySeconds,
             PeriodSeconds = probeConfig.PeriodSeconds,
             TimeoutSeconds = probeConfig.TimeoutSeconds,

@@ -11,7 +11,7 @@ internal static class WebServiceKubernetesTestData
 {
     internal static WebServiceSpec Spec()
     {
-        var probe = new ProbeConfig("/health", "8080", 5, 10, 5, 3, 1);
+        var probe = new ProbeConfig(new HttpProbe("/health", "8080"), 5, 10, 5, 3, 1);
         return new WebServiceSpec(
             new ImageInfo("docker.io", "nginx", "1.27", SecretName: null),
             new WebServiceConfig

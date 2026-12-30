@@ -940,8 +940,7 @@ public sealed class SourceBuildE2ETests(
 
     private static object Probe() => new
     {
-        path = "/",
-        port = "8080",
+        http = new { path = "/", port = "8080" },
         initialDelaySeconds = 0,
         periodSeconds = 5,
         timeoutSeconds = 3,

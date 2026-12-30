@@ -31,9 +31,11 @@ public sealed record WebServiceUpdateConflict(
     WebServiceUpdateConflictReason Reason = WebServiceUpdateConflictReason.ExpectedRevisionConflict
 );
 
+/// <param name="EndpointMissing">The change removes or renames a port that a connection to this service uses.</param>
 public sealed record WebServiceConnectionConflict(
     string WebServiceId,
-    string ConnectionId
+    string ConnectionId,
+    bool EndpointMissing = false
 );
 
 public sealed record WebServicePublicExposureRequired;
@@ -180,7 +182,10 @@ internal sealed class MongoPersistUpdatedWebService(
             ResourceConnectionDestinationHasNoPlacement error => new WebServiceConnectionConflict(
                 current.Id,
                 error.ConnectionId),
-            ResourceConnectionEndpointMissing error => new WebServiceConnectionConflict(current.Id, error.ConnectionId),
+            ResourceConnectionEndpointMissing error => new WebServiceConnectionConflict(
+                current.Id,
+                error.ConnectionId,
+                EndpointMissing: true),
             ResourceConnectionDestinationDeletingConflict error => new WebServiceConnectionConflict(
                 current.Id,
                 error.ConnectionId),

@@ -1258,9 +1258,9 @@ public sealed class WebServiceResourceDeploymentAdapterTests
                 },
                 Autoscaling: null,
                 Probes: new ProbeSpec(
-                    new ProbeConfig("/health", "8080"),
-                    new ProbeConfig("/health", "8080"),
-                    new ProbeConfig("/health", "8080")),
+                    WebServiceTestData.HttpCheck("/health", "8080"),
+                    WebServiceTestData.HttpCheck("/health", "8080"),
+                    WebServiceTestData.HttpCheck("/health", "8080")),
                 InternetAccess: false,
                 Metrics: null),
             exposure: WebServiceExposure.Create(WebServiceExposureMode.Public),

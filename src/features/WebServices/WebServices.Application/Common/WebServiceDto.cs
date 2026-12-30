@@ -140,22 +140,42 @@ public sealed record AutoscalingMetricDto(
     int TargetAverageUtilization
 );
 
+/// <summary>The checks of an instance. A check that is missing does not run.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public record ProbeSpecDto(
-    ProbeConfigDto Startup,
-    ProbeConfigDto Liveness,
-    ProbeConfigDto Readiness
+public sealed record ProbeSpecDto(
+    ProbeConfigDto? Startup = null,
+    ProbeConfigDto? Liveness = null,
+    ProbeConfigDto? Readiness = null
 );
 
+/// <summary>
+///     One check, with exactly one of <paramref name="Http" />, <paramref name="Tcp" /> and <paramref name="Command" />.
+///     They are fields and not subtypes, so that a refusal can name the check.
+/// </summary>
+/// <param name="Http">Succeeds when the application answers this request.</param>
+/// <param name="Tcp">Succeeds when the application accepts a connection.</param>
+/// <param name="Command">A program with its arguments that runs in the container, without a shell.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public record ProbeConfigDto(
-    string Path,
-    string Port,
+public sealed record ProbeConfigDto(
     int InitialDelaySeconds,
     int PeriodSeconds,
     int TimeoutSeconds,
     int FailureThreshold,
-    int SuccessThreshold
+    int SuccessThreshold,
+    HttpProbeDto? Http = null,
+    TcpProbeDto? Tcp = null,
+    ImmutableList<string>? Command = null
+);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record HttpProbeDto(
+    string Path,
+    string Port
+);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record TcpProbeDto(
+    string Port
 );
 
 public sealed record WebServiceConfigDto
@@ -345,18 +365,25 @@ public static class WebServiceDtoExtensions
         metric.TargetAverageUtilization);
 
     public static ProbeSpecDto ToDto(this ProbeSpec probes) => new(
-        probes.Startup.ToDto(),
-        probes.Liveness.ToDto(),
-        probes.Readiness.ToDto());
+        probes.Startup?.ToDto(),
+        probes.Liveness?.ToDto(),
+        probes.Readiness?.ToDto());
 
-    public static ProbeConfigDto ToDto(this ProbeConfig probe) => new(
-        probe.Path,
-        probe.Port,
-        probe.InitialDelaySeconds,
-        probe.PeriodSeconds,
-        probe.TimeoutSeconds,
-        probe.FailureThreshold,
-        probe.SuccessThreshold);
+    public static ProbeConfigDto ToDto(this ProbeConfig probe)
+    {
+        var timing = new ProbeConfigDto(
+            probe.InitialDelaySeconds,
+            probe.PeriodSeconds,
+            probe.TimeoutSeconds,
+            probe.FailureThreshold,
+            probe.SuccessThreshold);
+        return probe.Action switch
+        {
+            HttpProbe http => timing with { Http = new HttpProbeDto(http.Path, http.Port) },
+            TcpProbe tcp => timing with { Tcp = new TcpProbeDto(tcp.Port) },
+            CommandProbe command => timing with { Command = command.Command.Values },
+        };
+    }
 
     public static WebServiceConfigDto ToDto(this WebServiceConfig config, WebServiceReferenceNames? names = null) =>
         new()
@@ -394,13 +421,19 @@ public static class WebServiceDtoExtensions
         dto.TargetAverageUtilization);
 
     public static ProbeSpec ToDomain(this ProbeSpecDto dto) => new(
-        dto.Startup.ToDomain(),
-        dto.Liveness.ToDomain(),
-        dto.Readiness.ToDomain());
+        dto.Startup?.ToDomain(),
+        dto.Liveness?.ToDomain(),
+        dto.Readiness?.ToDomain());
 
+    /// <summary>For a probe that <see cref="Commands.WebServiceProbeConfigValidator" /> accepts.</summary>
     public static ProbeConfig ToDomain(this ProbeConfigDto dto) => new(
-        dto.Path,
-        dto.Port,
+        dto switch
+        {
+            { Http: { } http } => new HttpProbe(http.Path, http.Port),
+            { Tcp: { } tcp } => new TcpProbe(tcp.Port),
+            { Command: { } command } => new CommandProbe(new ProcessArguments(command)),
+            _ => throw new InvalidOperationException("A probe without a kind cannot pass its validation."),
+        },
         dto.InitialDelaySeconds,
         dto.PeriodSeconds,
         dto.TimeoutSeconds,

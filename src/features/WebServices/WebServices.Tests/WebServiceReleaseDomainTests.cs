@@ -105,7 +105,7 @@ public sealed class WebServiceReleaseDomainTests
 
     private static WebService CreateService()
     {
-        var probe = new ProbeConfig("/health", "8080");
+        var probe = WebServiceTestData.HttpCheck("/health", "8080");
         return WebServiceFactory.Create(
             "api",
             ObjectId.GenerateNewId().ToString(),

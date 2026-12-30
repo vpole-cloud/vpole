@@ -193,8 +193,7 @@ public sealed class RealtimeObservationBrowserE2ETests(
         resources.Defer("delete observation group and owned namespace", cleanup => DeleteGroupAsync(groupId, cleanup));
         var probe = new
         {
-            path = "/",
-            port = "8080",
+            http = new { path = "/", port = "8080" },
             initialDelaySeconds = 0,
             periodSeconds = 1,
             timeoutSeconds = 1,

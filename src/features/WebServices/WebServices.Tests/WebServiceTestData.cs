@@ -15,9 +15,11 @@ internal static class WebServiceTestData
 {
     internal const string TenantId = "507f1f77bcf86cd799439011";
 
+    internal static ProbeConfig HttpCheck(string path, string port) => new(new HttpProbe(path, port), 10, 10, 5, 3, 1);
+
     internal static WebServiceSpec CreateSpec()
     {
-        var probe = new ProbeConfig("/health", "8080", 5, 10, 5, 3, 1);
+        var probe = new ProbeConfig(new HttpProbe("/health", "8080"), 5, 10, 5, 3, 1);
         return new WebServiceSpec(
             new ImageInfo("docker.io", "nginx", "1.27", SecretName: null),
             new WebServiceConfig
@@ -49,16 +51,16 @@ internal static class WebServiceTestData
         },
         new AutoscalingSpec(1, 3, new AutoscalingMetric("cpu", 70)),
         new ProbeSpec(
-            new ProbeConfig("/startup", "8080", 1, 2, 3, 4, 1),
-            new ProbeConfig("/live", "8081", 5, 6, 7, 8, 1),
-            new ProbeConfig("/ready", "8082", 9, 10, 11, 12, 2)),
+            new ProbeConfig(new HttpProbe("/startup", "8080"), 1, 2, 3, 4, 1),
+            new ProbeConfig(new TcpProbe("8081"), 5, 6, 7, 8, 1),
+            new ProbeConfig(new CommandProbe(new ProcessArguments(["cat", "/tmp/ready"])), 9, 10, 11, 12, 2)),
         InternetAccess: true,
         new WebServiceMetrics(9090, "/stats"));
 
     /// <summary>The same specification as a command takes it.</summary>
     internal static WebServiceCommandSpec CommandSpec()
     {
-        var probe = new ProbeConfigDto("/health", "8080", 5, 10, 5, 3, 1);
+        var probe = new ProbeConfigDto(5, 10, 5, 3, 1, new HttpProbeDto("/health", "8080"));
         return new WebServiceCommandSpec(
             new WebServiceImageReference("docker.io", "nginx", "1.27"),
             new WebServiceConfiguration(

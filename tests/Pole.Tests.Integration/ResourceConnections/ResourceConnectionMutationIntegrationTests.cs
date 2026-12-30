@@ -426,7 +426,8 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
 
         var rejected = await persist(session, current, removed, UpdatedEvent(removed));
 
-        Assert.Equal(connection.Id, Assert.IsType<WebServiceConnectionConflict>(rejected.Value).ConnectionId);
+        var conflict = Assert.IsType<WebServiceConnectionConflict>(rejected.Value);
+        Assert.Equal((connection.Id, true), (conflict.ConnectionId, conflict.EndpointMissing));
         await session.AbortTransactionAsync();
         var unchanged = await WebServices.Find(item => item.Id == current.Id).SingleAsync();
         Assert.Equal(current.Revision, unchanged.Revision);
@@ -533,17 +534,6 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
 
     private static WebServiceUpdatedEvent UpdatedEvent(WebService service)
     {
-        var spec = service.Spec;
-
-        static WebServiceProbeConfigSnapshot Probe(ProbeConfig probe) => new(
-            probe.Path,
-            probe.Port,
-            probe.InitialDelaySeconds,
-            probe.PeriodSeconds,
-            probe.TimeoutSeconds,
-            probe.FailureThreshold,
-            probe.SuccessThreshold);
-
         return new WebServiceUpdatedEvent(
             service.Id,
             service.Name,
@@ -551,34 +541,7 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
             service.IsolationScopeId,
             service.Revision,
             WebServiceLifecycleState.Active,
-            new WebServiceSpecSnapshot(
-                new WebServiceImageInfoSnapshot(
-                    spec.Image.ResolvedImage!.Server,
-                    spec.Image.ResolvedImage!.Name,
-                    spec.Image.ResolvedImage!.Tag,
-                    spec.Image.ResolvedImage!.SecretName),
-                new WebServiceConfigSnapshot(
-                    spec.Config.EnvironmentVariables,
-                    spec.Config
-                        .PortMappings
-                        .Select(mapping => new PortMappingSnapshot(
-                            mapping.ServicePort,
-                            mapping.TargetPort,
-                            mapping.Protocol,
-                            mapping.Name))
-                        .ToImmutableList()),
-                spec.Autoscaling is null
-                    ? null
-                    : new AutoscalingSpecSnapshot(
-                        spec.Autoscaling.MinReplicas,
-                        spec.Autoscaling.MaxReplicas,
-                        new AutoscalingMetricSnapshot(
-                            spec.Autoscaling.Metric.Type,
-                            spec.Autoscaling.Metric.TargetAverageUtilization)),
-                new WebServiceProbeSpecSnapshot(
-                    Probe(spec.Probes.Startup),
-                    Probe(spec.Probes.Liveness),
-                    Probe(spec.Probes.Readiness))),
+            service.Spec.ToSnapshot(),
             new WebServiceExposureSnapshot(
                 service.Exposure.Mode.ToString(),
                 service.Exposure.GeneratedHostnameLabelPrefix),

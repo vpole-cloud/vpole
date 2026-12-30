@@ -147,7 +147,7 @@ public sealed class WebServiceImageTests
                 PortMappings = ImmutableList<PortMapping>.Empty,
             },
             null,
-            new ProbeSpec(new ProbeConfig("/", "80"), new ProbeConfig("/", "80"), new ProbeConfig("/", "80")),
+            new ProbeSpec(WebServiceTestData.HttpCheck("/", "80"), WebServiceTestData.HttpCheck("/", "80"), WebServiceTestData.HttpCheck("/", "80")),
             InternetAccess: false,
             Metrics: null),
         WebServiceExposure.Create(),

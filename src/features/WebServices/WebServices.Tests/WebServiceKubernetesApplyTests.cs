@@ -76,7 +76,7 @@ public sealed class WebServiceKubernetesApplyTests
         Assert.DoesNotContain(api.Requests.Skip(before), request => request.Verb is "delete" or "deletecollection");
     }
 
-    /// <summary>The cluster refuses a Service without ports; a service without ports and metrics waits for #427.</summary>
+    /// <summary>The cluster refuses a Service without ports, so nothing is left of it.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -97,9 +97,10 @@ public sealed class WebServiceKubernetesApplyTests
             (await WebServiceKubernetesResourceManager.ApplyAsync(client, WithMetrics(null), Metadata("release-2")))
             .Value);
 
-        var after = api.Get<V1Service>(Namespace, with.ServiceName)!;
-        Assert.DoesNotContain(PoleMetadataKeys.MetricsPath, after.Metadata.Annotations?.Keys ?? []);
-        Assert.Equal(hasPortMappings ? [80] : [], (after.Spec.Ports ?? []).Select(port => port.Port));
+        var after = api.Get<V1Service>(Namespace, with.ServiceName);
+        Assert.Equal(hasPortMappings, after is not null);
+        Assert.DoesNotContain(PoleMetadataKeys.MetricsPath, after?.Metadata.Annotations?.Keys ?? []);
+        Assert.Equal(hasPortMappings ? [80] : [], (after?.Spec.Ports ?? []).Select(port => port.Port));
         return;
 
         WebServiceInKubernetes WithMetrics(WebServiceMetrics? metrics)
@@ -176,6 +177,32 @@ public sealed class WebServiceKubernetesApplyTests
         Assert.Equal("KubernetesOwnershipConflict", rejected.FailureCode);
         Assert.Contains(kind, rejected.Message, StringComparison.Ordinal);
         AssertUnchanged(foreign, Read(api, service, kind));
+    }
+
+    /// <summary>A worker needs no Service, so the one of somebody else is not its problem.</summary>
+    [Fact]
+    public async Task Service_without_ports_starts_beside_a_Service_of_another_owner()
+    {
+        var api = CreateApi();
+        using var client = api.CreateClient();
+        var service = Subject();
+        await WebServiceKubernetesResourceManager.ApplyAsync(client, service, Metadata("release-1"));
+        var foreign = Disown(api, service, "Service");
+        var spec = service.WebService.Spec;
+        var worker = service with
+        {
+            IngressConfiguration = null,
+            WebService = service.WebService with
+            {
+                Exposure = WebServiceExposure.Create(WebServiceExposureMode.Private),
+                Spec = spec with { Config = spec.Config with { PortMappings = [] } },
+            },
+        };
+
+        var outcome = await WebServiceKubernetesResourceManager.ApplyAsync(client, worker, Metadata("release-2"));
+
+        Assert.IsType<WebServiceKubernetesApplied>(outcome.Value);
+        AssertUnchanged(foreign, Read(api, service, "Service"));
     }
 
     [Theory]

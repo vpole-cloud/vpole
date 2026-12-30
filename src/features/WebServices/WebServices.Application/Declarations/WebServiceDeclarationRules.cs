@@ -21,10 +21,4 @@ internal static class WebServiceDeclarationRules
     public const string UdpProtocol = "UDP";
     public const int MaximumEnvironmentEntries = 64;
     public const int MaximumEnvironmentNameLength = 128;
-    public const int MaximumProbePathLength = 200;
-    public const int MaximumProbeInitialDelaySeconds = 300;
-    public const int MaximumProbePeriodSeconds = 120;
-    public const int MaximumProbeTimeoutSeconds = 60;
-    public const int MaximumProbeThreshold = 10;
-    public const int RequiredLivenessSuccessThreshold = 1;
 }

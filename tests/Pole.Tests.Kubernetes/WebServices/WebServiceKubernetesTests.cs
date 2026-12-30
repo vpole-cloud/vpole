@@ -225,17 +225,107 @@ public sealed class WebServiceKubernetesTests(
         throw await CreateTimeoutExceptionAsync($"The rejected image was not reported as '{expectedReason}'.");
     }
 
-    /// <summary>A web service without port mappings, such as a worker, has a Service without ports.</summary>
+    /// <summary>
+    ///     A real API server refuses a Service without ports, and only real controllers wait for minReadySeconds. The third
+    ///     version ends right after its start, so without that wait it would replace the running one.
+    /// </summary>
     [KubernetesFact]
-    public async Task Kubernetes_refuses_the_service_of_a_web_service_without_port_mappings()
+    public async Task Worker_runs_without_a_Service_and_a_version_that_ends_does_not_replace_it()
     {
-        var service = ToKubernetes(BuildTestWebService()).ToService();
-        service.Spec.Ports = [];
+        var image = new ImageInfo("mcr.microsoft.com", "dotnet/samples", "aspnetapp-10.0", SecretName: null);
+        var worker = Worker(BuildTestWebService(image), new ProbeSpec(null, null, null));
+        await ApplyAsync(WithMetrics(worker, new WebServiceMetrics(9464, WebServiceMetrics.DefaultPath)), generation: 1);
+        await WaitForCurrentPodAsync(worker, generation: 1);
+        var metrics = await Kubernetes.CoreV1.ReadNamespacedServiceAsync(worker.ServiceName, NamespaceName);
+        Assert.Equal(9464, Assert.Single(metrics.Spec.Ports).Port);
 
-        var refusal = await Assert.ThrowsAsync<HttpOperationException>(() =>
-            Kubernetes.CoreV1.CreateNamespacedServiceAsync(service, NamespaceName, dryRun: "All"));
+        await ApplyAsync(worker, generation: 2);
+        var running = await WaitForCurrentPodAsync(worker, generation: 2);
+        await AssertResourceDeletedAsync(() =>
+            Kubernetes.CoreV1.ReadNamespacedServiceAsync(worker.ServiceName, NamespaceName));
 
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, refusal.Response.StatusCode);
+        var ends = Worker(
+            BuildTestWebService(
+                image,
+                environment: new Dictionary<string, string> { ["ASPNETCORE_URLS"] = "not-an-address" }),
+            new ProbeSpec(null, null, null));
+        await ApplyAsync(ends with { ConfigurationHash = "ends" }, generation: 3);
+        await WaitForRestartAsync(except: running);
+
+        Assert.Contains(
+            (await Kubernetes.CoreV1.ListNamespacedPodAsync(NamespaceName)).Items,
+            pod => pod.Metadata.Uid == running && pod.Metadata.DeletionTimestamp is null);
+        var observed = Assert.IsType<ObservedWorkload>(
+            await KubernetesWorkloadObservation.DeploymentAsync(
+                Kubernetes,
+                worker.DeploymentName,
+                NamespaceName,
+                worker.PlacementIdentity,
+                generation: 3,
+                CancellationToken.None));
+        Assert.False(observed.Ready);
+    }
+
+    [KubernetesFact]
+    public async Task Pod_becomes_ready_through_a_connection_and_a_command()
+    {
+        var webService = BuildTestWebService();
+        var manifest = ToKubernetes(
+            webService with
+            {
+                Spec = webService.Spec with
+                {
+                    Probes = new ProbeSpec(
+                        Startup: new ProbeConfig(new TcpProbe("8080"), 0, 2, 2, 10, 1),
+                        Liveness: new ProbeConfig(new TcpProbe("8080"), 0, 10, 2, 3, 1),
+                        Readiness: new ProbeConfig(
+                            new CommandProbe(new ProcessArguments(["test", "-f", "/etc/nginx/nginx.conf"])),
+                            0,
+                            2,
+                            5,
+                            3,
+                            1)),
+                },
+            });
+        await ApplyAsync(manifest, generation: 1);
+
+        await WaitForCurrentPodAsync(manifest, generation: 1);
+    }
+
+    private WebServiceInKubernetes Worker(WebService webService, ProbeSpec probes) => ToKubernetes(
+        webService with
+        {
+            Exposure = WebServiceExposure.Create(WebServiceExposureMode.Private),
+            Spec = webService.Spec with
+            {
+                Probes = probes,
+                Config = webService.Spec.Config with { PortMappings = [] },
+            },
+        }) with
+    {
+        IngressConfiguration = null,
+    };
+
+    private static WebServiceInKubernetes WithMetrics(WebServiceInKubernetes manifest, WebServiceMetrics metrics) =>
+        manifest with
+        {
+            WebService = manifest.WebService with { Spec = manifest.WebService.Spec with { Metrics = metrics } },
+        };
+
+    private async Task WaitForRestartAsync(string except)
+    {
+        var elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(120))
+        {
+            var pods = await Kubernetes.CoreV1.ListNamespacedPodAsync(NamespaceName);
+            if (pods.Items.Any(pod => pod.Metadata.Uid != except &&
+                    pod.Status.ContainerStatuses?.Any(container => container.RestartCount > 0) == true))
+                return;
+
+            await Task.Delay(TimeSpan.FromSeconds(1));
+        }
+
+        throw await CreateTimeoutExceptionAsync("The version that ends at its start was not restarted.");
     }
 
     private WebService BuildTestWebService() => BuildTestWebService(
@@ -260,9 +350,9 @@ public sealed class WebServiceKubernetesTests(
                 SecretEnvironmentReferences = ImmutableDictionary<string, SecretEnvironmentReference>.Empty,
             },
             Probes = new ProbeSpec(
-                Startup: new ProbeConfig("/", port),
-                Liveness: new ProbeConfig("/", port),
-                Readiness: new ProbeConfig("/", port)),
+                Startup: new ProbeConfig(new HttpProbe("/", port), 10, 10, 5, 3, 1),
+                Liveness: new ProbeConfig(new HttpProbe("/", port), 10, 10, 5, 3, 1),
+                Readiness: new ProbeConfig(new HttpProbe("/", port), 10, 10, 5, 3, 1)),
         };
 
         var options = WebServiceFactory.DefaultOptions with

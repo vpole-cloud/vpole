@@ -248,6 +248,16 @@ public sealed class HttpProblemMapperTests
     }
 
     [Fact]
+    public void Removed_port_of_a_connection_has_its_own_reason()
+    {
+        var problem = WebServiceHttpMappings.MapError(
+            new WebServiceConnectionConflict("service-1", "connection-1", EndpointMissing: true));
+
+        Assert.Equal("EndpointMissing", problem.Extensions["reasonCode"]);
+        Assert.DoesNotContain("connection-1", problem.Extensions.Values);
+    }
+
+    [Fact]
     public void WebServiceOutcomeMapsProviderOwnedResourceGroupError()
     {
         WebServiceCommandError error = new(

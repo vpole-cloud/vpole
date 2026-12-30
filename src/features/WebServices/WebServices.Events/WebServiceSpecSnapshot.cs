@@ -20,19 +20,30 @@ public sealed record WebServiceMetricsSnapshot(
 );
 
 public sealed record WebServiceProbeSpecSnapshot(
-    WebServiceProbeConfigSnapshot Startup,
-    WebServiceProbeConfigSnapshot Liveness,
-    WebServiceProbeConfigSnapshot Readiness
+    WebServiceProbeConfigSnapshot? Startup,
+    WebServiceProbeConfigSnapshot? Liveness,
+    WebServiceProbeConfigSnapshot? Readiness
 );
 
+/// <summary>Has exactly one of the three kinds.</summary>
 public sealed record WebServiceProbeConfigSnapshot(
+    int InitialDelaySeconds,
+    int PeriodSeconds,
+    int TimeoutSeconds,
+    int FailureThreshold,
+    int SuccessThreshold,
+    WebServiceHttpProbeSnapshot? Http = null,
+    WebServiceTcpProbeSnapshot? Tcp = null,
+    ImmutableList<string>? Command = null
+);
+
+public sealed record WebServiceHttpProbeSnapshot(
     string Path,
-    string Port,
-    int InitialDelaySeconds = 10,
-    int PeriodSeconds = 10,
-    int TimeoutSeconds = 5,
-    int FailureThreshold = 3,
-    int SuccessThreshold = 1
+    string Port
+);
+
+public sealed record WebServiceTcpProbeSnapshot(
+    string Port
 );
 
 public sealed record AutoscalingSpecSnapshot(

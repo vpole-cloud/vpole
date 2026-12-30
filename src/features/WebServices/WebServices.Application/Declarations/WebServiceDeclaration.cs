@@ -80,6 +80,8 @@ internal static class WebServiceDeclarations
 
     private const string PortsField = "spec.ports";
 
+    private const string ProbesField = "spec.probes";
+
     private const string ReplicasField = "spec.replicas";
 
     public const string Kind = "WebService";
@@ -113,6 +115,7 @@ internal static class WebServiceDeclarations
             WebServiceDeclarationError.ResourceRegistrationUnavailable => "ResourceRegistrationUnavailable",
             WebServiceDeclarationError.PlacementUnavailable => "PlacementUnavailable",
             WebServiceDeclarationError.PlacementChanged => "PlacementChanged",
+            WebServiceDeclarationError.ConnectedPortRemoved => "ConnectedPortRemoved",
             WebServiceDeclarationError.SecretUnavailable => "SecretUnavailable",
             WebServiceDeclarationError.PublicIngressUnavailable => "PublicIngressUnavailable",
             WebServiceDeclarationError.KeptConnectionConflict => "KeptConnectionConflict",
@@ -194,7 +197,7 @@ internal static class WebServiceDeclarations
             } && !string.IsNullOrWhiteSpace(tag)),
             ReplicasField);
         DeclarationJson.Require(
-            value.Ports is { Count: > 0 and <= MaximumPorts } && value.Ports.All(port =>
+            value.Ports is { Count: <= MaximumPorts } && value.Ports.All(port =>
                 port is not null && port.ServicePort is >= MinimumPort and <= MaximumPort &&
                 port.TargetPort is { Length: > 0 and <= MaximumPortTextLength } &&
                 int.TryParse(port.TargetPort, out var number) && number is >= MinimumPort and <= MaximumPort &&
@@ -205,15 +208,11 @@ internal static class WebServiceDeclarations
             PortsField);
         DeclarationJson.Require(
             value.Exposure != PublicExposure ||
-            value.Ports.OrderBy(port => port.Name, StringComparer.Ordinal).First().Protocol == TcpProtocol,
+            value.Ports.OrderBy(port => port.Name, StringComparer.Ordinal).FirstOrDefault()?.Protocol == TcpProtocol,
             PortsField);
-        DeclarationJson.Require(
-            value.Probes is not null && ValidProbe(value.Probes.Startup) &&
-            value.Probes.Startup.SuccessThreshold == RequiredLivenessSuccessThreshold &&
-            ValidProbe(value.Probes.Liveness) &&
-            value.Probes.Liveness.SuccessThreshold == RequiredLivenessSuccessThreshold &&
-            ValidProbe(value.Probes.Readiness),
-            "spec.probes");
+        DeclarationJson.Require(value.Probes is not null, ProbesField);
+        if (new WebServiceProbeSpecValidator().Validate(value.Probes).Errors is [var wrong, ..])
+            DeclarationJson.Require(condition: false, FieldPath(ProbesField, wrong.PropertyName));
         DeclarationJson.Require(
             value.Metrics is null || (value.Metrics.Port is >= MinimumPort and <= MaximumPort &&
                 WebServiceMetrics.IsValidPath(value.Metrics.Path)),
@@ -253,15 +252,10 @@ internal static class WebServiceDeclarations
             });
     }
 
-    private static bool ValidProbe(ProbeConfigDto? probe) => probe is not null &&
-        probe.Path is { Length: > 0 and <= MaximumProbePathLength } && probe.Path.StartsWith('/') &&
-        probe.Port is { Length: > 0 and <= MaximumPortTextLength } && int.TryParse(probe.Port, out var port) &&
-        port is >= MinimumPort and <= MaximumPort &&
-        probe.InitialDelaySeconds is >= 0 and <= MaximumProbeInitialDelaySeconds &&
-        probe.PeriodSeconds is >= 1 and <= MaximumProbePeriodSeconds &&
-        probe.TimeoutSeconds is >= 1 and <= MaximumProbeTimeoutSeconds &&
-        probe.FailureThreshold is >= 1 and <= MaximumProbeThreshold &&
-        probe.SuccessThreshold is >= 1 and <= MaximumProbeThreshold;
+    /// <summary>A property of a validator, such as <c>Readiness.Http.Path</c>, as the manifest writes it.</summary>
+    private static string FieldPath(string parent, string property) => string.Join(
+        '.',
+        property.Split('.').Select(JsonNamingPolicy.CamelCase.ConvertName).Prepend(parent));
 
     public static IReadOnlyList<DeclarationStep> Steps(ResourceAddress address, JsonElement spec)
     {

@@ -88,11 +88,11 @@ public sealed class WebServiceSpecValidationApiTests(
     }
 
     [Fact]
-    public async Task Persisted_probe_boundaries_and_named_ports_are_accepted_on_create_and_update()
+    public async Task Persisted_probe_boundaries_are_accepted_on_create_and_update()
     {
         await ApplyCurrentWebServiceSchema();
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var probe = new ProbeConfigDto("/" + new string('a', 199), "http", 300, 120, 60, 10, 1);
+        var probe = new ProbeConfigDto(300, 120, 60, 10, 1, new HttpProbeDto("/" + new string('a', 199), "65535"));
         var spec = TestData.ValidWebServiceSpec() with
         {
             Probes = new ProbeSpecDto(probe, probe, probe with { SuccessThreshold = 10 }),
@@ -113,15 +113,75 @@ public sealed class WebServiceSpecValidationApiTests(
         Assert.Equal(HttpStatusCode.Accepted, updated.StatusCode);
         var saved = await Fixture.Database.WebServices().Find(item => item.Id == created.Id).SingleAsync();
         Assert.Equal(new WebServiceMetrics(9090, "/metrics"), saved.Spec.Metrics);
-        Assert.Equal("http", saved.Spec.Probes.Startup.Port);
+        Assert.Equal(new HttpProbe("/" + new string('a', 199), "65535"), saved.Spec.Probes.Startup!.Action);
         Assert.Equal(1, saved.Spec.Probes.Startup.FailureThreshold);
-        Assert.Equal(10, saved.Spec.Probes.Readiness.SuccessThreshold);
+        Assert.Equal(10, saved.Spec.Probes.Readiness!.SuccessThreshold);
+    }
+
+    /// <summary>The console sends the whole specification back, so an unchanged one must not start a release.</summary>
+    [Fact]
+    public async Task Service_with_every_kind_of_probe_and_a_worker_are_saved_as_they_were_read()
+    {
+        await ApplyCurrentWebServiceSchema();
+        var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
+        var times = new ProbeConfigDto(0, 10, 1, 3, 1);
+        var spec = TestData.ValidWebServiceSpec() with
+        {
+            Probes = new ProbeSpecDto(
+                times with { Http = new HttpProbeDto("/health", "8080") },
+                times with { Tcp = new TcpProbeDto("1883") },
+                times with { Command = ["cat", "/tmp/ready"] }),
+        };
+        var body = Data.CreateWebServiceRequest(group.Name).Body with
+        {
+            Spec = spec.ToCommand(),
+            Exposure = WebServiceExposureMode.Private,
+        };
+        using var response = await Client.PostAsJsonAsync("/api/v1/web-services", body);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var id = (await response.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.Id;
+
+        var first = await SaveAsReadAsync();
+        Assert.Equal(spec.Probes.Readiness!.Command!, first.Spec.Probes.Readiness!.Command!);
+
+        await PutAsync(
+            first.Spec with
+            {
+                Probes = new ProbeSpecDto(),
+                Config = first.Spec.Config with { PortMappings = [] },
+            });
+        var worker = await SaveAsReadAsync();
+        Assert.Equal(new ProbeSpecDto(), worker.Spec.Probes);
+        Assert.Empty(worker.Spec.Config.PortMappings);
+        return;
+
+        async Task<WebServiceDto> SaveAsReadAsync()
+        {
+            var read = (await Client.GetFromJsonAsync<WebServiceDto>($"/api/v1/web-services/{id}"))!;
+            var before = await StateAsync();
+            await PutAsync(read.Spec);
+            Assert.Equal(before, await StateAsync());
+            return read;
+        }
+
+        async Task PutAsync(WebServiceSpecDto value)
+        {
+            using var saved = await Client.PutAsJsonAsync(
+                "/api/v1/web-services/web-api",
+                new UpdateWebServiceRequestBody(value.ToCommand(), body.Tags, body.Exposure, body.Replicas));
+            Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+        }
+
+        async Task<(long Revision, long Releases)> StateAsync() => (
+            (await Fixture.Database.WebServices().Find(item => item.Id == id).SingleAsync()).Revision,
+            await Fixture.Database.WebServiceReleases().CountDocumentsAsync(item => item.WebServiceId == id));
     }
 
     private async Task ApplyCurrentWebServiceSchema()
     {
         await new WebServiceSchemaValidationMigration().Up(Fixture.Database);
         await new WebServiceDependencyReferencesSchemaMigration().Up(Fixture.Database);
+        await new WebServiceProbeKindsSchemaMigration().Up(Fixture.Database);
     }
 
     private static async Task AssertValidationError(HttpResponseMessage response, string field)
@@ -135,9 +195,11 @@ public sealed class WebServiceSpecValidationApiTests(
     {
         foreach (var phase in new[] { "Startup", "Liveness", "Readiness" })
         {
-            foreach (var (probe, field) in InvalidProbes(spec.Probes.Startup))
+            var valid = spec.Probes.Startup!;
+            foreach (var (probe, field) in InvalidProbes(valid))
                 yield return (spec with { Probes = ChangeProbe(spec.Probes, phase, probe) }, $"Probes.{phase}.{field}");
-            yield return (spec with { Probes = ChangeProbe(spec.Probes, phase, null!) }, "Probes." + phase);
+            foreach (var probe in new[] { valid with { Http = null }, valid with { Tcp = new TcpProbeDto("8080") } })
+                yield return (spec with { Probes = ChangeProbe(spec.Probes, phase, probe) }, "Probes." + phase);
         }
 
         yield return (spec with { Metrics = new WebServiceMetricsDto(0) }, "Metrics.Port");
@@ -178,10 +240,17 @@ public sealed class WebServiceSpecValidationApiTests(
 
     private static IEnumerable<(ProbeConfigDto Probe, string Field)> InvalidProbes(ProbeConfigDto probe)
     {
-        yield return (probe with { Path = "" }, "Path");
-        yield return (probe with { Path = new string('a', 201) }, "Path");
-        yield return (probe with { Port = "" }, "Port");
-        yield return (probe with { Port = new string('a', 11) }, "Port");
+        var http = probe.Http!;
+        foreach (var path in new[] { "", "health", "/" + new string('a', 200) })
+            yield return (probe with { Http = http with { Path = path } }, "Http.Path");
+        foreach (var port in new[] { "", "http", "0", "65536" })
+        {
+            yield return (probe with { Http = http with { Port = port } }, "Http.Port");
+            yield return (probe with { Http = null, Tcp = new TcpProbeDto(port) }, "Tcp.Port");
+        }
+
+        yield return (probe with { Http = null, Command = [] }, "Command");
+        yield return (probe with { Http = null, Command = [" ", "--ready"] }, "Command");
         yield return (probe with { InitialDelaySeconds = -1 }, "InitialDelaySeconds");
         yield return (probe with { InitialDelaySeconds = 301 }, "InitialDelaySeconds");
         yield return (probe with { PeriodSeconds = 0 }, "PeriodSeconds");

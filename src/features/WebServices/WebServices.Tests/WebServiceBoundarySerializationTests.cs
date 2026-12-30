@@ -264,7 +264,13 @@ public sealed class WebServiceBoundarySerializationTests
     [Fact]
     public void EventOwnedSnapshots_PreserveThePublishedJsonShape()
     {
-        var probe = new WebServiceProbeConfigSnapshot("/health", "8080", 5);
+        var probe = new WebServiceProbeConfigSnapshot(
+            5,
+            10,
+            5,
+            3,
+            1,
+            new WebServiceHttpProbeSnapshot("/health", "8080"));
         var spec = new WebServiceSpecSnapshot(
             new WebServiceImageInfoSnapshot("docker.io", "nginx", "1.27"),
             new WebServiceConfigSnapshot(
@@ -299,16 +305,10 @@ public sealed class WebServiceBoundarySerializationTests
         Assert.Equal("api.example.com", root.GetProperty("deployment").GetProperty("hostnames")[0].GetString());
         Assert.Equal("Public", root.GetProperty("exposure").GetProperty("mode").GetString());
         var startup = root.GetProperty("spec").GetProperty("probes").GetProperty("startup");
-        Assert.Equal("/health", startup.GetProperty("path").GetString());
-        Assert.Equal("8080", startup.GetProperty("port").GetString());
+        Assert.Equal("/health", startup.GetProperty("http").GetProperty("path").GetString());
+        Assert.Equal("8080", startup.GetProperty("http").GetProperty("port").GetString());
         Assert.Equal(5, startup.GetProperty("initialDelaySeconds").GetInt32());
         Assert.Equal(3, startup.GetProperty("failureThreshold").GetInt32());
-
-        var eventOwnedProbeShape = JsonSerializer.SerializeToNode(spec.Probes, EventExtensions.SerializerOptions);
-        var previousSharedProbeShape = JsonSerializer.SerializeToNode(
-            WebServiceTestData.CreateSpec().Probes,
-            EventExtensions.SerializerOptions);
-        Assert.True(JsonNode.DeepEquals(previousSharedProbeShape, eventOwnedProbeShape));
     }
 
     [Fact]
@@ -347,8 +347,9 @@ public sealed class WebServiceBoundarySerializationTests
 
         Assert.Equal("docker.io", image["Server"].AsString);
         Assert.False(spec.Contains("Replicas"));
-        Assert.Equal("/health", startup["Path"].AsString);
-        Assert.Equal("8080", startup["Port"].AsString);
+        Assert.Equal(new BsonArray { "ProbeAction", "HttpProbe" }, startup["Action"]["_t"]);
+        Assert.Equal("/health", startup["Action"]["Path"].AsString);
+        Assert.Equal("8080", startup["Action"]["Port"].AsString);
         Assert.Equal(5, startup["InitialDelaySeconds"].AsInt32);
         Assert.Equal(3, startup["FailureThreshold"].AsInt32);
     }

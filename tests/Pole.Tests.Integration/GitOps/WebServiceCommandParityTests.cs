@@ -18,8 +18,10 @@ using Pole.Features.WebServices.Application.Commands;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Configuration;
 using Pole.Features.WebServices.Domain;
+using Pole.Features.Core.Multitenancy;
 using Pole.Tests.Integration.DeploymentTargets;
 using Pole.Tests.Integration.Infrastructure;
+using Pole.Tests.Integration.ResourceConnections;
 using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
@@ -184,6 +186,32 @@ public sealed class WebServiceCommandParityTests(
                     Content = file.Content.Replace("APP_MODE: production", "APP_MODE: production, CACHE: own"),
                 }),
         ];
+    }
+
+    /// <summary>The console refuses the same change and names the same reason.</summary>
+    [Fact]
+    public async Task A_manifest_cannot_remove_a_port_that_another_service_uses()
+    {
+        await PrepareAsync();
+        await ApplyFilesAsync(Declaration(), "created");
+        await CreateAsync();
+        var worker = Declaration()
+            .Select(file => file with
+            {
+                Content = file.Content.Replace(
+                    "ports: [{ name: http, servicePort: 80, targetPort: \"8080\", protocol: TCP }]",
+                    "ports: []"),
+            })
+            .ToArray();
+        await Services.ConnectAsync(
+            Data,
+            "caller",
+            new ResourceReference("WebService", Requested),
+            new ResourceReference("WebService", Declared),
+            "http");
+
+        await AssertBlockedAsync(await Apply(worker, commit: "worker"), "ConnectedPortRemoved");
+        Assert.Single((await ServiceAsync(Declared)).Spec.Config.PortMappings);
     }
 
     /// <summary>
