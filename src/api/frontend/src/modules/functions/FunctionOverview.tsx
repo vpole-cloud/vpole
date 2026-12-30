@@ -78,8 +78,8 @@ export function FunctionOverview({
   useVisibleRefresh(items.some(isUnfinished), runs.refresh, 5000)
   const starter = useRunStarters(items)
   const [accepted, setAccepted] = useState<{ id: string; handler: string }>()
-  const [refused, setRefused] = useState<{ handler: string; reason: string }>()
-  // The question is gone together with its handler, so the reason stays here.
+  const [refused, setRefused] = useState<{ handler: string; answerLost: boolean }>()
+  // An open question goes together with its handler, so what happened stays here.
   const refusedAndGone =
     refused &&
     shown &&
@@ -125,7 +125,10 @@ export function FunctionOverview({
         )}
         {refusedAndGone && (
           <Notice tone="error">
-            {refusedAndGone.handler} was not started. {refusedAndGone.reason}
+            {refusedAndGone.answerLost
+              ? `vPole did not answer, so the run of ${refusedAndGone.handler} may have started.`
+              : `${refusedAndGone.handler} was not started.`}{' '}
+            The function does not have this timer any more.
           </Notice>
         )}
         {accepted && (
@@ -160,8 +163,9 @@ export function FunctionOverview({
                           invalidate([['audit-records']]),
                         ])
                       }}
-                      onRefused={(reason) => {
-                        setRefused({ handler, reason })
+                      onClose={() => setRefused(undefined)}
+                      onRefused={(answerLost) => {
+                        setRefused({ handler, answerLost })
                         return Promise.all([runs.refreshAfterWrite(), onRefresh()])
                       }}
                     />
