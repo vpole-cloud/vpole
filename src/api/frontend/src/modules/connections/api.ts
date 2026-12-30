@@ -3,19 +3,19 @@
 
 import { buildHeaders, fetchJson, sendJson } from '../../api/transport'
 import type { PaginatedResponse } from '../../types'
-import type { ResourceConnection } from './connectionTypes'
+import type { ResourceConnection } from './types'
 
 export function fetchResourceConnections(
   base: string,
-  sourceResourceId: string,
+  { type, id }: { type: string; id: string },
   pageNumber: number,
   token?: string,
   tenantId?: string,
   signal?: AbortSignal,
 ) {
   const query = new URLSearchParams({
-    sourceResourceType: 'pole/web-service',
-    sourceResourceId,
+    sourceResourceType: type,
+    sourceResourceId: id,
     pageNumber: String(pageNumber),
     pageSize: '100',
   })
@@ -25,17 +25,17 @@ export function fetchResourceConnections(
   )
 }
 
-/** Every network connection that starts at one service. */
-export async function fetchServiceNetworks(
+/** Every network connection that starts at one application. */
+export async function fetchNetworksFrom(
   base: string,
-  serviceId: string,
+  source: { type: string; id: string },
   token?: string,
   tenantId?: string,
   signal?: AbortSignal,
 ) {
   const items: ResourceConnection[] = []
   for (let page = 1; ; page++) {
-    const next = await fetchResourceConnections(base, serviceId, page, token, tenantId, signal)
+    const next = await fetchResourceConnections(base, source, page, token, tenantId, signal)
     items.push(...next.items)
     if (items.length >= next.totalCount || !next.items.length) return items
   }

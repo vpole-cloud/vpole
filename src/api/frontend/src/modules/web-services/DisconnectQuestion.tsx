@@ -3,17 +3,12 @@
 
 import { useAppServices } from '../../shell/AppContext'
 import { ConfirmationDialog, Notice } from '../../ui/components'
-import type { ConsumerSecretBinding } from '../secrets/types'
-import {
-  brokenConsequence,
-  secretType,
-  type BoundVariable,
-  type ServiceConnection,
-} from './connections'
-import type { ResourceConnection } from './connectionTypes'
+import { Names } from '../connections/ConnectionsSection'
+import { secretType, type BoundVariable, type ConnectedResource } from '../connections/model'
+import type { RemovableParts } from '../connections/removable'
+import { brokenConsequence } from './connections'
 import type { WebService } from './types'
 import { connectionRefusal, useConnectionWrites } from './useConnectionWrites'
-import { Names } from './WebServiceConnections'
 
 /**
  * Removes the access of a service. It is also a safety action, so a reader who may not change the service, or whose
@@ -30,9 +25,8 @@ export function DisconnectQuestion({
   onClose,
 }: {
   service: WebService
-  connection: ServiceConnection
-  /** What this reader can remove; the rest belongs to Git or needs another permission. */
-  parts: { networks: ResourceConnection[]; secrets: ConsumerSecretBinding[] }
+  connection: ConnectedResource
+  parts: RemovableParts
   broken: readonly BoundVariable[]
   /** Whether the variables can be removed too. */
   canConfigure: boolean

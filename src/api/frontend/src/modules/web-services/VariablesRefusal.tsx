@@ -3,14 +3,17 @@
 
 import { ApiError } from '../../api/transport'
 import { useAppServices } from '../../shell/AppContext'
+import { useConnectionReads } from '../connections/useConnectionReads'
+import { serviceConnections, sourceOf } from './connections'
 import type { WebService } from './types'
 import { connectionRefusal } from './useConnectionWrites'
-import { useServiceConnections } from './useServiceConnections'
 
 /** A refusal because of a variable, on a page that shows no connections: it names the variables and leads to them. */
 export function VariablesRefusal({ service, error }: { service: WebService; error: unknown }) {
   const { navigation } = useAppServices()
-  const { known } = useServiceConnections(service, true)
+  const { known } = useConnectionReads(sourceOf(service), true, (reads) =>
+    serviceConnections(service, reads),
+  )
   const { broken = [], unknown = [] } = known ?? {}
   // A connection that the reader may not see can be fine, so it is named only when the server misses a connection.
   const missing = error instanceof ApiError && error.problem?.reasonCode === 'ConnectionUnavailable'

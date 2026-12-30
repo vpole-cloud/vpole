@@ -808,6 +808,15 @@ test('a secret that only its resource may use, or of another scope, is not offer
   ).toBeDisabled()
 })
 
+test('a database of another scope is connected without its password', async ({ page, api }) => {
+  world(api, { secrets: [{ ...reportsPassword, isolationScopeId: 'scope-2' }], bound: [] })
+  await page.goto(`${list}/new?type=pole%2Fpostgresql&resource=${reports.id}`)
+  await expect(form(page)).toContainText(
+    'The password of reports-db works only inside its own group and isolation scope, so the service gets the address alone.',
+  )
+  await expect(form(page).getByLabel('Password')).toHaveCount(0)
+})
+
 test('two resources with long names are connected without naming the connections', async ({
   page,
   api,

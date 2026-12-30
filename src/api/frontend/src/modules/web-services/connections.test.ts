@@ -2,22 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, it } from 'vitest'
+import { rowsOf, sameVariables, secretType } from '../connections/model'
+import type { ResourceConnection } from '../connections/types'
 import type { ConsumerSecretBinding } from '../secrets/types'
-import {
-  brokenConsequence,
-  connectionNameOf,
-  connectionState,
-  offeredValues,
-  rowProblems,
-  rowsOf,
-  sameVariables,
-  secretType,
-  serviceConnections,
-  variablePrefix,
-  withVariables,
-  type ServiceConnection,
-} from './connections'
-import type { ResourceConnection } from './connectionTypes'
+import { brokenConsequence, rowProblems, serviceConnections, withVariables } from './connections'
 import type { WebService } from './types'
 
 const host = (connectionId: string) => ({
@@ -91,51 +79,6 @@ it('tells a variable without a connection from one whose connection can be hidde
   ])
 })
 
-const target = { phase: 'Apply' as const, status: 'Applied', host: 'h', port: 1, failureCode: null }
-const connection = (changes: Partial<ServiceConnection> = {}): ServiceConnection => ({
-  id: 'pg-1',
-  type: 'pole/postgresql',
-  name: 'orders',
-  networks: [network()],
-  secrets: [secret()],
-  variables: [],
-  ...changes,
-})
-it.each<[string, Partial<ServiceConnection>]>([
-  ['Connected', {}],
-  ['Connected', { type: 'pole/redis', secrets: [] }],
-  ['Disconnecting', { networks: [network({ status: 'Deleting' })] }],
-  ['Not complete', { networks: [] }],
-  ['Not complete', { secrets: [] }],
-  ['Connecting', { networks: [network({ targets: [] })] }],
-  ['Connecting', { networks: [network({ targets: [{ ...target, status: 'Pending' }] })] }],
-  ['Not connected', { networks: [network({ targets: [{ ...target, status: 'Failed' }] })] }],
-  ['Connecting', { secrets: [secret({}, {}, null)] }],
-  ['Connecting', { secrets: [secret({}, {}, { appliedVersion: 1 })] }],
-  ['Not connected', { secrets: [secret({}, {}, { health: 'Failed' })] }],
-  ['Waits for values', { secrets: [secret({ missingValueKeys: ['password'] })] }],
-])('is "%s" for %j', (label, changes) => {
-  expect(connectionState(connection(changes)).label).toBe(label)
-})
-
-it('suggests short names, and the name of the resource when they are taken', () => {
-  const endpoint = {
-    id: 'postgres',
-    configuration: [{ key: 'database', displayName: 'Database', value: 'postgres' }],
-  } as Parameters<typeof offeredValues>[1]
-  const credentials = [{ id: 'sec-1', name: 'orders-app', keyNames: ['password', 'username'] }]
-  const resource = { type: 'pole/postgresql', name: '2nd orders' }
-  const names = (prefix?: string) =>
-    offeredValues(resource, endpoint, credentials, prefix).map(({ name }) => name)
-  expect(names()).toEqual(['DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASSWORD'])
-  expect(names(variablePrefix(resource.name))[0]).toBe('_2ND_ORDERS_HOST')
-  expect(
-    offeredValues({ type: secretType, name: 'keys' }, undefined, [
-      { id: 's', name: 'keys', keyNames: ['API_KEY'] },
-    ]).map(({ name }) => name),
-  ).toEqual(['API_KEY'])
-})
-
 it('refuses names that the server would refuse', () => {
   const problems = (...names: string[]) =>
     rowProblems(
@@ -169,20 +112,6 @@ it('replaces only the variables of one connection', () => {
   expect(config.secretEnvironmentReferences).toEqual(
     service.spec.config.secretEnvironmentReferences,
   )
-})
-
-it('names a connection after both ends', () => {
-  expect(connectionNameOf('Shop', 'orders.db')).toBe('shop-orders-db')
-  // Both names have 30 characters, and so has the limit of the server.
-  const long = 'payments-gateway-of-the-region'
-  const names = ['orders-database-of-the-shop-eu', 'orders-database-of-the-shop-us'].map((name) =>
-    connectionNameOf(long, name),
-  )
-  expect(names[0]).toMatch(/^payments-gat-orders-datab-[a-z0-9]{4}$/)
-  expect(names[1]).toMatch(/^payments-gat-orders-datab-[a-z0-9]{4}$/)
-  expect(names[0]).not.toBe(names[1])
-  expect(names.every((name) => name.length <= 30)).toBe(true)
-  expect(connectionNameOf('1', '2')).toBe('connection')
 })
 
 it('says where the variables of a service that Git owns are removed', () => {

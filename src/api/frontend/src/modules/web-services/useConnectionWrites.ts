@@ -6,61 +6,27 @@ import { fetchWebService, updateWebService } from '../../api'
 import { ApiError } from '../../api/transport'
 import { useApiScope } from '../../data/useApiScope'
 import { useAppServices } from '../../shell/AppContext'
-import { bindSecret, fetchConsumerSecretBindings, removeSecretBinding } from '../secrets/api'
 import {
-  createResourceConnection,
-  deleteResourceConnection,
-  fetchServiceNetworks,
-} from './connectionApi'
-import {
-  connectableKinds,
-  rowProblems,
-  rowsOf,
-  sameVariables,
-  serviceConnections,
-  withVariables,
-  type BoundVariable,
-  type VariableRow,
-} from './connections'
+  accessRefusal,
+  closeAccess,
+  openAccess,
+  readBindings,
+  readNetworks,
+  VariablesChanged,
+  type CommandScope,
+  type ConnectCommand,
+  type ConnectStep,
+} from '../connections/commands'
+import { rowsOf, sameVariables, type BoundVariable } from '../connections/model'
+import { rowProblems, serviceConnections, sourceOf, withVariables } from './connections'
 import { invalidateWebServiceState } from './invalidate'
-import { webServiceType } from './pages'
 import type { WebService } from './types'
 import { useWebServiceMutation } from './useWebServiceMutation'
 
-export interface ConnectCommand {
-  resource: { type: string; id: string; name: string }
-  /** The endpoint that the service has to reach, or null for a Secret. */
-  endpointId: string | null
-  connectionName: string
-  /** The Secrets that the service has to be able to read, with the name of its access to each. */
-  secrets: readonly { id: string; name: string; accessName: string }[]
-  /** The variables when the form was opened. */
-  before: readonly VariableRow[]
-  rows: readonly VariableRow[]
-}
-export type ConnectStep = 'network' | 'secret' | 'variables'
-
-/** Somebody else changed the same variables while the form was open. */
-export class VariablesChanged extends Error {}
-
 const noNames = new Map<string, string | null>()
 
-/** What a command answered, in the words of the page. */
+/** What a change of the service answered, in the words of the page. */
 const refusals: Record<string, string> = {
-  'resource-connections.name-exists':
-    'Another connection has this name. Give this one another name under More settings.',
-  'resource-connections.source-has-no-placement':
-    'The service does not run yet, so it cannot connect.',
-  'resource-connections.destination-has-no-placement':
-    'The resource does not run yet. Try again when it does.',
-  'resource-connections.deployment-deleting': 'One of the two is being deleted.',
-  'resource-connections.version-changed':
-    'The connection was changed at the same moment. Try again.',
-  'resource-connections.deletion-conflict':
-    'The connection was changed at the same moment. Try again.',
-  'secrets.binding-name-taken':
-    'Another access has this name. Give this one another name under More settings.',
-  'secrets.version-changed': 'The secret was changed at the same moment. Try again.',
   'web-services.revision-changed': 'The service was changed at the same moment. Try again.',
   'web-services.update.concurrent-change': 'The service was changed at the same moment. Try again.',
 }
@@ -75,6 +41,8 @@ const missingParts: Record<string, string> = {
 }
 export function connectionRefusal(error: unknown) {
   if (error instanceof ApiError) {
+    const access = accessRefusal(error.code, { noun: 'service' })
+    if (access) return access
     if (error.code && Object.hasOwn(refusals, error.code)) return refusals[error.code]
     if (error.code === 'web-services.dependency-unavailable') {
       const reason = String(error.problem?.reasonCode ?? '')
@@ -84,10 +52,7 @@ export function connectionRefusal(error: unknown) {
   return error instanceof Error ? error.message : ''
 }
 
-/**
- * The commands behind one connection. No transaction covers them, so each press reads first what exists and does
- * only the rest. That is also how a request without an answer is never sent twice.
- */
+/** The commands behind one connection of a service, with the step that only a service has: its variables. */
 export function useConnectionWrites(
   service: WebService,
   { allowed, seesAll }: { allowed: boolean; seesAll: boolean },
@@ -99,20 +64,16 @@ export function useConnectionWrites(
   const mutation = useWebServiceMutation(`connections:${service.id}`, allowed)
   const [done, setDone] = useState<readonly ConnectStep[]>([])
   const { id } = service
-  const read = {
-    service: (signal: AbortSignal) =>
-      fetchWebService(api.baseUrl, id, credential(), api.tenantId, signal),
-    networks: (signal: AbortSignal) =>
-      fetchServiceNetworks(api.baseUrl, id, credential(), api.tenantId, signal),
-    secrets: (signal: AbortSignal) =>
-      fetchConsumerSecretBindings(
-        api.baseUrl,
-        { type: webServiceType, id },
-        credential(),
-        api.tenantId,
-        signal,
-      ),
-  }
+  const readService = (signal: AbortSignal) =>
+    fetchWebService(api.baseUrl, id, credential(), api.tenantId, signal)
+  const commandScope = (signal: AbortSignal): CommandScope => ({
+    base: api.baseUrl,
+    tenantId: api.tenantId,
+    credential,
+    signal,
+    source: sourceOf(service),
+  })
+  const step = (next: ConnectStep) => setDone((steps) => [...steps, next])
   const save = (current: WebService, config: WebService['spec']['config'], signal: AbortSignal) =>
     updateWebService(
       api.baseUrl,
@@ -140,55 +101,10 @@ export function useConnectionWrites(
 
   const connect = (command: ConnectCommand, accepted: () => void) => {
     setDone([])
-    const { resource, endpointId, connectionName, before, rows } = command
+    const { resource, before, rows } = command
     return run(async (signal) => {
-      const networks = await read.networks(signal)
-      let created: { id: string; name: string } | undefined
-      const toResource = networks.filter(
-        ({ destinationResourceId }) => destinationResourceId === resource.id,
-      )
-      if (
-        endpointId !== null &&
-        !toResource.some((item) => item.endpointId === endpointId && item.status !== 'Deleting')
-      ) {
-        if (toResource.some((item) => item.endpointId === endpointId))
-          throw new Error(
-            `${resource.name} is still being disconnected. Try again when it has left the list.`,
-          )
-        const { id: connectionId } = await createResourceConnection(
-          api.baseUrl,
-          {
-            name: connectionName,
-            source: { kind: 'WebService', name: service.name },
-            destination: { kind: connectableKinds[resource.type].kind, name: resource.name },
-            endpoint: endpointId,
-          },
-          credential(),
-          api.tenantId,
-          signal,
-        )
-        created = { id: connectionId, name: connectionName }
-        setDone((steps) => [...steps, 'network'])
-      }
-      const secrets = await read.secrets(signal)
-      const absent = command.secrets.filter(
-        ({ id: secretId }) => !secrets.some(({ secret }) => secret.id === secretId),
-      )
-      for (const { name, accessName } of absent)
-        await bindSecret(
-          api.baseUrl,
-          name,
-          {
-            name: accessName,
-            consumer: { kind: 'WebService', name: service.name },
-            keyMappings: {},
-          },
-          credential(),
-          api.tenantId,
-          signal,
-        )
-      if (absent.length) setDone((steps) => [...steps, 'secret'])
-      const current = await read.service(signal)
+      const { networks, secrets, created } = await openAccess(commandScope(signal), command, step)
+      const current = await readService(signal)
       const saved = rowsOf(
         serviceConnections(current, {
           networks,
@@ -237,7 +153,7 @@ export function useConnectionWrites(
   const forget = (variables: readonly BoundVariable[], accepted: () => void) => {
     setDone([])
     return run(async (signal) => {
-      const current = await read.service(signal)
+      const current = await readService(signal)
       const { connectionEnvironmentReferences, secretEnvironmentReferences } = current.spec.config
       // Only those that still name the same thing: somebody can have given a name to something else.
       const left = variables.filter(
@@ -265,9 +181,13 @@ export function useConnectionWrites(
   ) => {
     setDone([])
     return run(async (signal) => {
-      const [networks, secrets] = await Promise.all([read.networks(signal), read.secrets(signal)])
+      const commands = commandScope(signal)
+      const [networks, secrets] = await Promise.all([
+        readNetworks(commands),
+        readBindings(commands),
+      ])
       if (!keepVariables) {
-        const current = await read.service(signal)
+        const current = await readService(signal)
         const { connections, broken } = serviceConnections(current, {
           networks,
           secrets,
@@ -288,23 +208,10 @@ export function useConnectionWrites(
           )
         if (variables.length) {
           await save(current, without(current, variables), signal)
-          setDone((steps) => [...steps, 'variables'])
+          step('variables')
         }
       }
-      for (const { secret, binding } of secrets)
-        if (parts.secretIds.includes(secret.id))
-          await removeSecretBinding(
-            api.baseUrl,
-            secret,
-            binding.name,
-            credential(),
-            api.tenantId,
-            signal,
-          )
-      if (parts.secretIds.length) setDone((steps) => [...steps, 'secret'])
-      for (const network of networks)
-        if (parts.networkIds.includes(network.id) && network.status !== 'Deleting')
-          await deleteResourceConnection(api.baseUrl, network, credential(), api.tenantId, signal)
+      await closeAccess(commands, { networks, secrets }, parts, step)
     }, accepted)
   }
   return {

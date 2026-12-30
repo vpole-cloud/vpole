@@ -4,15 +4,19 @@
 import { useId, useState } from 'react'
 import { fetchResourceGroupResources } from '../../api'
 import { useApiScope } from '../../data/useApiScope'
+import { useScopedQuery } from '../../data/useScopedQuery'
 import { useResourceGroupChoices } from '../../hooks/useResourceGroupChoices'
 import { groupInterests } from '../../realtime/resourceInterests'
 import { useAppServices } from '../../shell/AppContext'
 import { Button, Field, Notice } from '../../ui/components'
 import { postgresPermissions } from '../postgres/permissions'
-import { connectableKinds, secretType, type ServiceConnection } from './connections'
+import {
+  connectableKinds,
+  secretType,
+  type ConnectedResource,
+  type ConnectionSource,
+} from './model'
 import { resourceConnectionPermissions } from '../operations/permissions'
-import type { WebService } from './types'
-import { useWebServiceQuery } from './useWebServiceQuery'
 
 export interface PickedResource {
   type: string
@@ -25,24 +29,24 @@ const pageSize = 20
 
 /** Finds a resource or a Secret by its name. It reads one page at a time, also in a large group. */
 export function ResourcePicker({
-  service,
+  source,
   active,
   picked,
   connected,
   disabled,
   onPick,
 }: {
-  service: WebService
+  source: ConnectionSource
   active: boolean
   picked: PickedResource | null
-  connected: readonly ServiceConnection[]
+  connected: readonly ConnectedResource[]
   /** While a connection is saved. */
   disabled: boolean
   onPick: (resource: PickedResource) => void
 }) {
   const { api, tenant, navigation } = useAppServices()
   const { credential } = useApiScope(api)
-  const [groupId, setGroupId] = useState(service.resourceGroupId)
+  const [groupId, setGroupId] = useState(source.resourceGroupId)
   const [type, setType] = useState('')
   const [search, setSearch] = useState('')
   const [pageNumber, setPageNumber] = useState(1)
@@ -55,9 +59,10 @@ export function ResourcePicker({
     permits: (resourceGroupId) =>
       tenant.can(resourceConnectionPermissions.write, { resourceGroupId }),
   })
-  const read = useWebServiceQuery(
-    ['resource-groups', 'inventory', groupId, 'connectable', type, search.trim(), pageNumber],
-    (signal) =>
+  const read = useScopedQuery({
+    scope: [api.baseUrl, api.tenantId],
+    key: ['resource-groups', 'inventory', groupId, 'connectable', type, search.trim(), pageNumber],
+    load: (signal) =>
       fetchResourceGroupResources(
         api.baseUrl,
         groupId,
@@ -68,10 +73,12 @@ export function ResourcePicker({
         signal,
         { search, ...(type && { resourceType: type }) },
       ),
-    { active, realtime: groupInterests(api.tenantId, groupId), resourceGroupId: groupId },
-  )
+    active,
+    realtime: groupInterests(api.tenantId, groupId),
+    resourceGroupId: groupId,
+  })
   const radio = useId()
-  const inOwnGroup = groupId === service.resourceGroupId
+  const inOwnGroup = groupId === source.resourceGroupId
   const kinds = [
     ...Object.entries(connectableKinds).map(([value, { label }]) => ({ value, label })),
     ...(inOwnGroup ? [{ value: secretType, label: 'Secret' }] : []),
@@ -79,7 +86,7 @@ export function ResourcePicker({
   const page = read.resource
   const offered = (page?.items ?? []).filter(
     ({ resourceId, resourceTypeId }) =>
-      resourceId !== service.id && kinds.some(({ value }) => value === resourceTypeId),
+      resourceId !== source.id && kinds.some(({ value }) => value === resourceTypeId),
   )
   const pages = page ? Math.max(1, Math.ceil(page.totalCount / pageSize)) : 1
   // The way back leads here, so only a page that knows it may create.
@@ -128,8 +135,8 @@ export function ResourcePicker({
             }
           >
             {/* Its Secrets need no permission for connections. */}
-            {!groups.items.some(({ id }) => id === service.resourceGroupId) && (
-              <option value={service.resourceGroupId}>The group of the service</option>
+            {!groups.items.some(({ id }) => id === source.resourceGroupId) && (
+              <option value={source.resourceGroupId}>The group of the {source.noun}</option>
             )}
             {groups.items.map(({ id, name }) => (
               <option key={id} value={id}>
@@ -147,7 +154,7 @@ export function ResourcePicker({
       <div className="choice-cards" role="radiogroup" aria-label="Resource">
         {offered.map(({ resourceId, resourceTypeId, displayName }) => {
           const chosen = picked?.id === resourceId
-          // Only the Secrets of the service are read here, so the others cannot say whose they are.
+          // Only the Secrets of the application are read here, so the others cannot say whose they are.
           const owner = connected.find(
             ({ id, secrets }) =>
               id !== resourceId && secrets.some(({ secret }) => secret.id === resourceId),
@@ -206,7 +213,7 @@ export function ResourcePicker({
               resourceTypeId: 'pole/postgresql',
               resourceId: 'new',
               group: groupId,
-              query: { connectTo: service.id },
+              query: { connectTo: source.id },
             })}
           >
             Create a new database
