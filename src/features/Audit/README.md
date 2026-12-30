@@ -41,7 +41,7 @@ Managed services record their accepted changes the same way:
 | ----------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
 | `pole/redis`            | `created`, `updated`, `deletion-requested`                                                       | `storage.sizeGb`, `storage.profile`, `computeProfile`                                            |
 | `pole/postgresql`       | `created`, `updated`, `deletion-requested`, `password-changed`, `connection-string-read`         | `instances`, `storage.sizeGb`, `storage.profile`, `computeProfile`, `version`, `replicationMode` |
-| `pole/function-app`     | `created`, `updated`, `deletion-requested`, `invocation-retried`                                 | `image.tag`, `computeProfile`, `scaling.minInstances`, `scaling.maxInstances`                    |
+| `pole/function-app`     | `created`, `updated`, `deletion-requested`, `invocation-retried`, `run-started`                  | `image.tag`, `computeProfile`, `scaling.minInstances`, `scaling.maxInstances`                    |
 | `pole/seaweedfs`        | `created`, `updated`, `deletion-requested`, `restored`, `purged`, `credentials-read`             | `mode`, `storage.sizeGb`, `storage.profile`, `computeProfile`, `metadata`                        |
 | `pole/seaweedfs-bucket` | `created`, `deletion-requested`, `restored`, `purged`, `credentials-rotated`, `credentials-read` | `version`                                                                                        |
 

@@ -39,7 +39,8 @@ public static class GetFunctionInvocations
             .WithDescription(
                 "Lists the timer runs that vPole keeps, newest first. With failedOnly=true it returns only runs that " +
                 "finally failed. A run that waits for its next attempt or was skipped is not included, and a run that " +
-                "a person retries leaves the list.")
+                "a person retries leaves the list. startedBy names the person who started a run by hand and is null for a " +
+                "planned one.")
             .Produces<IReadOnlyList<FunctionInvocationDto>>();
         return app;
     }
@@ -61,7 +62,8 @@ public sealed record FunctionInvocationDto(
     DateTimeOffset? AttemptStartedAtUtc,
     DateTimeOffset? CompletedAtUtc,
     DateTimeOffset? NextAttemptAtUtc,
-    FunctionInvocationError? Error
+    FunctionInvocationError? Error,
+    FunctionInvocationStarter? StartedBy
 );
 
 [RequiresTenantPermission(FunctionsPermissions.LogsRead)]
@@ -119,5 +121,6 @@ file static class FunctionInvocationDtoFactory
         invocation.AttemptStartedAtUtc,
         invocation.CompletedAtUtc,
         invocation.NextAttemptAtUtc,
-        invocation.Error);
+        invocation.Error,
+        invocation.StartedBy);
 }

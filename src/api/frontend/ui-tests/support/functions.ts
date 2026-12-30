@@ -288,6 +288,7 @@ export const functionRun = (
     ...changes,
     nextAttemptAtUtc,
     error: changes.error ? { retryable: state === 'RetryScheduled', ...changes.error } : null,
+    startedBy: null,
   }
 }
 export type RunFixture = ReturnType<typeof functionRun>

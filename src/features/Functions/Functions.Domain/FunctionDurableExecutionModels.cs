@@ -260,6 +260,12 @@ public sealed record FunctionInvocationError(
         retryable);
 }
 
+/// <summary>The person who started an invocation. The schedule starts the others.</summary>
+public sealed record FunctionInvocationStarter(
+    string UserId,
+    string? Email
+);
+
 public sealed record FunctionInvocation(
     [property: BsonId] string Id,
     string TenantId,
@@ -281,7 +287,8 @@ public sealed record FunctionInvocation(
     DateTimeOffset? CompletedAtUtc,
     DateTimeOffset? NextAttemptAtUtc,
     FunctionInvocationError? Error,
-    DateTime? ExpiresAtUtc
+    DateTime? ExpiresAtUtc,
+    FunctionInvocationStarter? StartedBy
 ) : ITenantOwned
 {
     /// <summary>
@@ -331,7 +338,47 @@ public sealed record FunctionInvocation(
         CompletedAtUtc: null,
         NextAttemptAtUtc: null,
         Error: null,
-        ExpiresAtUtc: null);
+        ExpiresAtUtc: null,
+        StartedBy: null);
+
+    /// <summary>
+    ///     An invocation that a person starts now. The timer keeps its position in the schedule, and the handler gets
+    ///     the time of the start as the scheduled time.
+    /// </summary>
+    public static FunctionInvocation Start(
+        FunctionTimerState timer,
+        string idempotencyKey,
+        FunctionInvocationStarter startedBy,
+        DateTimeOffset nowUtc) => CreateTimer(
+            timer.TenantId,
+            timer.FunctionAppId,
+            timer.RevisionId,
+            timer.TriggerId,
+            timer.HandlerName,
+            timer.ScheduleVersion,
+            // One invocation per timer and scheduled time is stored, and the schedule has all full minutes.
+            nowUtc.Ticks % TimeSpan.TicksPerMinute == 0 ? nowUtc.AddTicks(1) : nowUtc,
+            timer.Retry,
+            nowUtc) with
+        {
+            Id = StartedId(timer.TenantId, timer.FunctionAppId, timer.HandlerName, idempotencyKey),
+            StartedBy = startedBy,
+        };
+
+    /// <summary>
+    ///     The same request always means the same invocation. The name of the handler is part of it and not the trigger,
+    ///     because a repeated request must find its invocation also when the active revision has no such trigger.
+    /// </summary>
+    public static string StartedId(
+        string tenantId,
+        string functionAppId,
+        string handlerName,
+        string idempotencyKey) => FunctionDurableIdentity.Create(
+        "started-invocation",
+        tenantId,
+        functionAppId,
+        handlerName,
+        FunctionDurableModelGuard.NotBlank(idempotencyKey, nameof(idempotencyKey)));
 
     public FunctionInvocation AcquireDispatchLease(
         string ownerId,

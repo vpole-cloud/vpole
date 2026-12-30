@@ -177,6 +177,22 @@ internal static class FunctionInvocationRetryFilters
             Builders<FunctionInvocation>.Filter.Eq(candidate => candidate.UpdatedAtUtc, invocation.UpdatedAtUtc));
 }
 
+internal static class FunctionInvocationStartFilters
+{
+    public static FilterDefinition<FunctionTimerState> ActiveTimer(
+        FunctionApp app,
+        string revisionId,
+        string triggerId) => Builders<FunctionTimerState>.Filter.And(
+        FunctionTimerFilters.EnabledByFunctionApp(app),
+        Builders<FunctionTimerState>.Filter.Eq(timer => timer.RevisionId, revisionId),
+        Builders<FunctionTimerState>.Filter.Eq(timer => timer.TriggerId, triggerId));
+
+    public static FilterDefinition<FunctionInvocation>
+        UnfinishedStartOfPerson(FunctionTimerState timer, string invocationId) =>
+        FunctionTimerOccurrenceFilters.ActiveSiblingInvocation(timer, invocationId) &
+        Builders<FunctionInvocation>.Filter.Ne(invocation => invocation.StartedBy, null);
+}
+
 internal static class FunctionInvocationFilters
 {
     public static FilterDefinition<FunctionInvocation> ByFunctionApp(string tenantId, string functionAppId) =>

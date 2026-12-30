@@ -154,6 +154,7 @@ All endpoints require authentication and are tenant-scoped. Normal tenant client
 | `GET`    | `/api/v1/function-apps/{id}/revisions`                        | List immutable revisions                  |
 | `GET`    | `/api/v1/function-apps/{id}/invocations`                      | List timer runs, or only the failed ones  |
 | `POST`   | `/api/v1/function-apps/{id}/invocations/{invocationId}:retry` | Retry an eligible failed timer invocation |
+| `POST`   | `/api/v1/function-apps/{name}/handlers/{handlerName}:run`     | Run a timer now, once                     |
 | `GET`    | `/api/v1/function-apps/{id}/usage`                            | Read hourly usage buckets                 |
 
 A change and a deletion take the version that a read returned as its `ETag` in `If-Match`. A change replaces the whole `spec`
@@ -163,7 +164,7 @@ of an answer at once and check no permission for them: every role that reads or 
 too, which `OperationAccessArchitectureTests` keeps true.
 
 Reads require `pole/functions.read` (Viewer) and invocation history requires
-`pole/functions.logs.read` (Viewer). Create, update and invocation retry require
+`pole/functions.logs.read` (Viewer). Create, update, invocation retry and running a timer require
 `pole/functions.write`; delete requires `pole/functions.delete` (both Member).
 
 Every permission applies in the app's resource group, following the
@@ -198,10 +199,32 @@ through the outbox and a MassTransit consumer. Delete also returns `202 Accepted
 the deletion intent and event. The app's `ResourceDeployment` then removes the Kubernetes objects, and
 the stored documents of the app are deleted after that.
 
-Accepted creation, updates, deletion requests and invocation retries, from the API or GitOps,
+Accepted creation, updates, deletion requests, invocation retries and runs of a timer by hand, from the API or GitOps,
 append one `pole/function-app` audit record in the same transaction. Image tag, compute profile
 and instance bounds are stored with values; environment variables, Secret references and
 handlers (including their triggers) are recorded by name only. See the [Audit README](../Audit/README.md).
+
+### Running a timer by hand
+
+`POST /{name}/handlers/{handlerName}:run` with `{ "idempotencyKey": "..." }` starts a timer of the active revision now and
+answers `202` with its `invocationId`. The invocation is a normal one: the same payload, attempts, retries and metering.
+`ScheduledForUtc` is the time of the request. The schedule keeps its position, so the next planned invocation comes at its
+time. When the function cannot start, the invocation waits; there is no time limit for that, as for a planned one.
+
+- **The same key gives the same invocation.** This check comes first, so a repeat after a lost answer finds its invocation also
+  when it has finished, another revision is active or the timer is off. It works for as long as the invocation is kept.
+- **Overlaps.** With `Forbid`, any unfinished invocation of the timer refuses the request, and planned invocations are skipped
+  while the one started by hand is not finished. With `Allow` it starts beside a planned one. With both, a timer
+  has at most one unfinished invocation that was started by hand, no matter by whom, so nobody fills the queue. A retry
+  is the exception: with `Allow`, a failed invocation started by hand can be retried while a newer one is not finished.
+- **`If-Match` compares only the ID of the app in the `ETag`.** Another app that has got the name answers `412`. A newer
+  revision does not, unlike in a change or a deletion: the invocation belongs to the active revision in any case, and the
+  request replaces nothing.
+- **`startedBy`** in the list of invocations is the user who started it, with the ID and email of the audit record, and null for
+  a planned one. Everybody with `pole/functions.logs.read` (Viewer) can read it. It is removed with the invocation.
+
+The transaction always updates the timer, also with `Allow`. Every start, planned invocation, promotion and deletion does
+that, so MongoDB lets one of them commit and the others look again.
 
 ### Finding failed timer invocations
 

@@ -22,6 +22,7 @@ internal static class FunctionAudit
     public const string Updated = Namespace + ".updated";
     public const string DeletionRequested = Namespace + ".deletion-requested";
     public const string InvocationRetried = Namespace + ".invocation-retried";
+    public const string InvocationStarted = Namespace + ".run-started";
 
     public const string ImageTagField = "image.tag";
     public const string ImageField = "image";
@@ -49,6 +50,7 @@ internal static class FunctionAudit
             new TenantAuditAction(Updated, AuditVisibility.ResourceReaders, ValueFields),
             new TenantAuditAction(DeletionRequested, AuditVisibility.ResourceReaders, []),
             new TenantAuditAction(InvocationRetried, AuditVisibility.ResourceReaders, []),
+            new TenantAuditAction(InvocationStarted, AuditVisibility.ResourceReaders, []),
         ]);
 
     public static AuditActor User(CurrentUser user) => new AuditUserActor(user.UserId, user.Email);
@@ -74,10 +76,11 @@ internal static class FunctionAudit
 
     public static AppendTenantAuditRecordRequest InvocationRecord(
         FunctionApp app,
+        string actionId,
         string invocationId,
         AuditActor actor) => new(
         app.TenantId,
-        InvocationRetried,
+        actionId,
         actor,
         [Subject(app), new AuditSubject(InvocationSubjectType, invocationId, invocationId, app.ResourceGroupId)],
         []);

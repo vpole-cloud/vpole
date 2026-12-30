@@ -67,7 +67,7 @@ public delegate Task<PersistRetriedFunctionInvocationOutcome> RetryFunctionInvoc
     DateTimeOffset nowUtc,
     CancellationToken cancellationToken = default);
 
-internal sealed class MongoRetryFunctionInvocation(
+public sealed class MongoRetryFunctionInvocation(
     IMongoCollection<FunctionApp> functionApps,
     IMongoCollection<FunctionInvocation> functionInvocations,
     IMongoCollection<FunctionTimerState> functionTimerStates,
@@ -156,7 +156,7 @@ internal sealed class MongoRetryFunctionInvocation(
             return Reject(transaction, new FunctionInvocationChanged(invocationId));
 
         await appendAuditRecord(
-            FunctionAudit.InvocationRecord(app, invocation.Id, actor),
+            FunctionAudit.InvocationRecord(app, FunctionAudit.InvocationRetried, invocation.Id, actor),
             transaction.Session,
             cancellationToken);
         PersistRetriedFunctionInvocationOutcome accepted = new FunctionInvocationManualRetry(

@@ -771,6 +771,39 @@ public sealed class FunctionInvocationDispatcherTests(
         Assert.Equal(FunctionInvocationState.Pending, (await LoadAsync(newRun)).State);
     }
 
+    [Fact]
+    public async Task Run_that_a_person_started_is_executed_and_repeated_after_a_failure_like_a_planned_one()
+    {
+        var subject = CreateSubject();
+        var ada = new FunctionInvocationStarter("ada-id", "ada@example.test");
+        var run = FunctionInvocation.Start(CreateTimer(subject), "key-1", ada, Now);
+        await InsertAsync(subject, run);
+        var clock = new FixedTimeProvider(Now);
+        var failing = CreateFailingAgent(Now);
+        var succeeding = CreateSucceedingAgent(Now.AddSeconds(5), Now.AddSeconds(5));
+
+        await CreateDispatcher(failing, timeProvider: clock).RunOnceAsync(CancellationToken.None);
+        var failed = await LoadAsync(run);
+        clock.Advance(TimeSpan.FromSeconds(5));
+        await CreateDispatcher(succeeding, timeProvider: clock).RunOnceAsync(CancellationToken.None);
+        var repeated = await LoadAsync(run);
+
+        Assert.Equal(FunctionInvocationState.RetryScheduled, failed.State);
+        Assert.Equal(Now.AddSeconds(5), failed.NextAttemptAtUtc);
+        Assert.Equal(FunctionInvocationState.Succeeded, repeated.State);
+        Assert.Equal(2, repeated.AttemptNumber);
+        Assert.Equal(ada, repeated.StartedBy);
+        // Both attempts are the same occurrence for the handler, planned for the time of the start.
+        foreach (var agent in new[] { failing, succeeding })
+        {
+            var payload = Assert.IsType<TimerFunctionInvocationPayload>(Assert.Single(agent.ExecuteRequests).Payload);
+            Assert.Equal(run.Id, payload.OccurrenceId);
+            Assert.Equal(Now, payload.ScheduledForUtc);
+            Assert.False(payload.IsPastDue);
+            Assert.Equal(0, payload.MissedOccurrenceCount);
+        }
+    }
+
     [Theory]
     [InlineData(-30 * 86_400)]
     [InlineData(170)]
@@ -1475,6 +1508,20 @@ public sealed class FunctionInvocationDispatcherTests(
         Now.AddMinutes(-1),
         isPastDue: true,
         missedOccurrenceCount: 1);
+
+    private static FunctionTimerState CreateTimer(FunctionSubject subject) => FunctionTimerState.Create(
+        subject.App.TenantId,
+        subject.App.Id,
+        subject.Revision.Id,
+        subject.Trigger.TriggerId,
+        "cleanup",
+        subject.Trigger.Cron,
+        subject.Trigger.ScheduleVersion,
+        subject.Trigger.ConcurrencyPolicy,
+        subject.Trigger.MisfirePolicy,
+        subject.Trigger.Retry,
+        Now.AddMinutes(1),
+        Now.AddMinutes(-1));
 
     private FunctionSubject CreateSubject()
     {
