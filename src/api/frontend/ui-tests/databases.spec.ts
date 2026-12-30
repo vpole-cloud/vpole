@@ -74,6 +74,18 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
     reasons: phase === 'Failed' ? ['CreateContainerConfigError'] : [],
   }))
   const redis = redisService('rd-sessions', group, { name: 'sessions-'.repeat(5) + 'cache' })
+  const stopping = redisService('rd-retired', group, {
+    name: 'retired-'.repeat(5) + 'cache',
+    revision: 3,
+    lifecycle: 'Deleting',
+    deletionRequestedAtUtc: '2098-12-25T00:00:00Z',
+    deletionDeadlineUtc: '2099-01-01T00:00:00Z',
+    placement: placement('rd-retired', group, {
+      status: 'Reconciling',
+      desiredGeneration: 2,
+      observedGeneration: 1,
+    }),
+  })
   const postgresActivity = auditRecord(
     { id: postgres.id, name: postgres.name, resourceGroupId: group.id },
     {
@@ -192,6 +204,16 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
         await expect(page.getByText('and 3 connections in groups you cannot see.')).toBeVisible()
       },
     },
+    'redis stopping after its deletion': {
+      url: workspace('redis', stopping.id, 'overview'),
+      heading: stopping.name,
+      open: (page) => expect(page.getByText('Redis is still stopping.')).toBeVisible(),
+    },
+    'redis erasure': {
+      url: workspace('redis', stopping.id, 'overview'),
+      heading: `Erase ${stopping.name} now?`,
+      open: (page) => page.getByRole('button', { name: 'Erase now' }).click(),
+    },
   }
 
   const world = (api: FakePoleApi) => {
@@ -204,8 +226,11 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
       availableComputeProfile,
       largerComputeProfile,
     ])
-    api.on('GET', '/api/v1/redis-services', (request) => ({ body: pageOf(request, [redis]) }))
+    api.on('GET', '/api/v1/redis-services', (request) => ({
+      body: pageOf(request, [redis, stopping]),
+    }))
     api.json('GET', `/api/v1/redis-services/${redis.id}`, redis)
+    api.json('GET', `/api/v1/redis-services/${stopping.id}`, stopping)
     for (const [route, type, item] of [
       ['postgres', 'pole/postgresql', postgres],
       ['redis-services', 'pole/redis', redis],
@@ -229,6 +254,7 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
       [endpoint('postgresql', 5432)],
     )
     running(api, 'pole/redis', redis, group.id, [redis.placement], [endpoint('redis', 6379)])
+    running(api, 'pole/redis', stopping, group.id, [stopping.placement], [])
     api.on(
       'GET',
       `/api/v1/resource-deployments/${postgres.placement.deploymentId}/observation`,
@@ -346,6 +372,47 @@ test('the Redis list shows its services', async ({ page, api }) => {
 
   await expect(page.getByRole('main').getByText('sessions-cache')).toBeVisible()
   await expect(page.getByText('Page 1 of 1').first()).toBeVisible()
+})
+
+test('a deleted Redis is restored and erased by its name, at the version the console showed', async ({
+  page,
+  api,
+}) => {
+  const group = resourceGroup('group-data', { name: 'Customer data' })
+  const redis = redisService('rd-retired', group, {
+    name: 'retired-cache',
+    revision: 3,
+    lifecycle: 'Deleting',
+    deletionRequestedAtUtc: '2098-12-25T00:00:00Z',
+    deletionDeadlineUtc: '2099-01-01T00:00:00Z',
+  })
+  memberOf(api, alpha)
+  serviceWorkspace(api, group, [])
+  api.on('GET', '/api/v1/redis-services', (request) => ({ body: pageOf(request, [redis]) }))
+  api.json('GET', `/api/v1/redis-services/${redis.id}`, redis)
+  api.json('GET', '/api/v1/storage-profiles', [availableStorageProfile])
+  running(api, 'pole/redis', redis, group.id, [redis.placement])
+  for (const operation of ['restore', 'erase'])
+    api.on('POST', `/api/v1/redis-services/${redis.name}/${operation}`, () => ({
+      status: 202,
+      body: {
+        id: redis.id,
+        placement: redis.placement,
+        ...(operation === 'restore' && { lostConnections: { visible: [], hiddenCount: 0 } }),
+      },
+    }))
+  const sent = (operation: string) =>
+    api.requestsTo('POST', `/api/v1/redis-services/${redis.name}/${operation}`)
+
+  await page.goto(`/redis/${redis.id}`)
+  await page.getByRole('button', { name: 'Restore service' }).click()
+  await expect.poll(() => sent('restore').length).toBe(1)
+  await page.getByRole('button', { name: 'Erase now' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Erase for good' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  for (const [request] of [sent('restore'), sent('erase')])
+    expect(request.headers['if-match']).toBe(`"${redis.id}.3"`)
 })
 
 test.describe('Redis runtime logs fit desktop and phone', () => {

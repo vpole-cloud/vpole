@@ -16,7 +16,7 @@ import { listState, mayCreate, showsListTools, type ListKind } from '../../ui/li
 import { ResourceStatus } from '../../ui/PlacementSummary'
 import { ResourceList } from '../../ui/ResourceList'
 import { PageHeader } from '../../ui/ResourcePage'
-import { lifecycleLabel } from './deletion'
+import { lifecycleLabel } from '../../ui/deletion/retention'
 import { diskText, modeLabels, seaweedFSList } from './pages'
 import { seaweedFSPermissions } from './permissions'
 import { seaweedFSType } from './types'

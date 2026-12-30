@@ -10,14 +10,14 @@ import { useAppServices } from '../../shell/AppContext'
 import { Button, ConfirmationDialog, EmptyState, Notice, StatusBadge } from '../../ui/components'
 import { CopyFact } from '../../ui/CopyButton'
 import { EraseQuestion } from '../../ui/deletion/KeptResource'
-import { lifecycleLabel } from './deletion'
+import { lifecycleLabel } from '../../ui/deletion/retention'
 import { KeyButton, KeyFacts, KeyNote } from './KeyValues'
 import { isOutdated } from './outdated'
 import { s3Address } from './s3Address'
 import type { SeaweedFSBucket, SeaweedFSInstance } from './types'
 import { useBuckets } from './useBuckets'
 import { useRevealedKey } from './useRevealedKey'
-import { WaitingForDeletion } from './WaitingForDeletion'
+import { WaitingForDeletion } from '../../ui/deletion/WaitingForDeletion'
 
 export interface BucketAccess {
   write: boolean

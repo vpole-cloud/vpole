@@ -69,10 +69,18 @@ export function RedisDeletionDialog({
           })
       }}
     >
-      <p>
-        This removes the Redis workload and its storage. Applications using it will lose access.
-      </p>
-      <DeletionConnectionsState connections={connections} />
+      {redis.lifecycle === 'Prepared' ? (
+        <p>This service never ran. It is removed at once and cannot be restored.</p>
+      ) : (
+        <p>
+          Redis stops, and applications lose access. Its data is kept until the scheduled deletion
+          time, and the service can be restored until then.
+        </p>
+      )}
+      <DeletionConnectionsState
+        connections={connections}
+        restorable={redis.lifecycle !== 'Prepared'}
+      />
       {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
     </ConfirmationDialog>
   )

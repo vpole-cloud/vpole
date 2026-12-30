@@ -88,10 +88,13 @@ export function ResourceStatus({
   lifecycle,
   placement,
   observed,
+  stopsWhenDeleted = false,
 }: {
   lifecycle: string
   placement: ResourcePlacement | null
   observed?: ObservedPods['current']
+  /** A deleted resource of this kind ends its pods and keeps only its data. */
+  stopsWhenDeleted?: boolean
 }) {
   const settled =
     placement && ['done', 'success'].includes(observedStatus(placement, observed ?? null).tone)
@@ -103,7 +106,15 @@ export function ResourceStatus({
           <StatusBadge>{lifecycle}</StatusBadge>
         )}
       {placement ? (
-        !(deleted && settled) && <PlacementStatus placement={placement} observed={observed} />
+        stopsWhenDeleted &&
+        lifecycle === 'Deleted' &&
+        deploymentStatus(placement).label === 'Updating' ? (
+          <StatusBadge data-testid="deployment-status" tone="info">
+            Stopping
+          </StatusBadge>
+        ) : (
+          !(deleted && settled) && <PlacementStatus placement={placement} observed={observed} />
+        )
       ) : (
         <StatusBadge>Deployment unavailable</StatusBadge>
       )}

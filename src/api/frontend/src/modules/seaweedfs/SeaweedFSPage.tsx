@@ -38,7 +38,7 @@ import { useDeploymentRetry } from '../operations/useDeploymentRetry'
 import { useObservedPods, type ObservedPods } from '../operations/useObservedPods'
 import { BucketList } from './BucketList'
 import { BucketPage } from './BucketPage'
-import { lifecycleLabel } from './deletion'
+import { lifecycleLabel } from '../../ui/deletion/retention'
 import { MetadataCluster } from './MetadataCluster'
 import { NewBucketForm } from './NewBucketForm'
 import { isOutdated } from './outdated'
@@ -49,7 +49,7 @@ import { SeaweedFSConnect } from './SeaweedFSConnect'
 import { SeaweedFSCredentials } from './SeaweedFSCredentials'
 import { SeaweedFSDeletionDialog } from './SeaweedFSDeletionDialog'
 import { seaweedFSType, type SeaweedFSInstance } from './types'
-import { WaitingForDeletion } from './WaitingForDeletion'
+import { WaitingForDeletion } from '../../ui/deletion/WaitingForDeletion'
 
 type EndRetention = (
   ...sent: Parameters<typeof restoreSeaweedFS>

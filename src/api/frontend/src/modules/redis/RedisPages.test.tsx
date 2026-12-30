@@ -85,6 +85,11 @@ const initial: RedisService = {
     endpoints: [{ kind: 'Redis', host: 'orders.internal', port: 6379, scheme: 'redis' }],
   },
 }
+const kept = {
+  lifecycle: 'Deleting',
+  deletionRequestedAtUtc: '2026-01-01T00:00:00Z',
+  deletionDeadlineUtc: '2099-01-01T00:00:00Z',
+} as const
 const small = {
   requests: { cpuMillis: 100, memoryMi: 128 },
   limits: { cpuMillis: 200, memoryMi: 256 },
@@ -99,6 +104,8 @@ let container: HTMLDivElement
 let redis: RedisService
 let deletion: ResourceDeletionConnections
 let deletionRefusal: { status: number; code: string; title: string } | undefined
+/** What the server answers to a restore or an erasure. */
+let endRetention: (operation: string) => Promise<Response>
 let creationRefusal: Record<string, unknown> | undefined
 let failUpdate: boolean
 let failList: boolean
@@ -134,6 +141,17 @@ beforeEach(() => {
   redis = structuredClone(initial)
   deletion = { confirmation: null, visible: [], hiddenCount: 0 }
   deletionRefusal = undefined
+  endRetention = (operation) => {
+    redis =
+      operation === 'restore'
+        ? { ...structuredClone(initial), revision: redis.revision + 1 }
+        : { ...redis, revision: redis.revision + 1, deletionDeadlineUtc: new Date().toISOString() }
+    return json({
+      id: redis.id,
+      placement: redis.placement,
+      ...(operation === 'restore' && { lostConnections: { visible: [], hiddenCount: 0 } }),
+    })
+  }
   creationRefusal = undefined
   offered = tiny
   failUpdate = false
@@ -222,9 +240,11 @@ beforeEach(() => {
         return Promise.resolve(
           new Response(JSON.stringify(deletionRefusal), { status: deletionRefusal.status }),
         )
-      redis = { ...redis, lifecycle: 'Deleting', revision: redis.revision + 1 }
+      redis = { ...redis, ...kept, revision: redis.revision + 1 }
       return json({ id: redis.id, placement: redis.placement })
     }
+    const operation = /\/redis-services\/orders\/(restore|erase)$/.exec(url.pathname)?.[1]
+    if (operation && init?.method === 'POST') return endRetention(operation)
     if (url.pathname.endsWith('/redis-services/database')) return pendingDetails ?? json(redis)
     if (url.pathname.endsWith('/resource-deployments/operations'))
       return json({
@@ -607,7 +627,7 @@ it('retries only failed deployment, including failed deletion, and confirms dele
     retryable: true,
   }
   Object.assign(redis.placement!, retried)
-  redis.lifecycle = 'Deleting'
+  Object.assign(redis, kept)
   await open()
   await click('Retry now')
   expect(
@@ -631,7 +651,7 @@ it('retries only failed deployment, including failed deletion, and confirms dele
   expect(sent.headers).toEqual(
     expect.objectContaining({ 'X-Pole-Tenant-ID': 'alpha', 'If-Match': '"database.1"' }),
   )
-  expect(text()).toContain('This service is deleted.')
+  expect(text()).toContain('orders was deleted on')
 })
 
 const deletions = () =>
@@ -881,4 +901,149 @@ it('keeps Git-owned configuration read-only while allowing deployment retry', as
   expect(
     fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT' || init?.method === 'DELETE'),
   ).toBe(false)
+})
+
+const sentTo = (operation: string) =>
+  fetchMock.mock.calls
+    .filter(([url]) => String(url).endsWith(`/redis-services/orders/${operation}`))
+    .map(([, init]) => [init?.method, new Headers(init?.headers).get('If-Match')])
+const offers = (name: string) =>
+  [...container.querySelectorAll('button')].some((button) => button.textContent === name)
+
+it('keeps a deleted service with its data and restores it at the version on the screen', async () => {
+  Object.assign(redis, kept, { revision: 2 })
+  await open()
+  expect(text()).toContain('A restore brings back the same data and address')
+  expect(container.querySelector('.resource-status')?.textContent).toBe('Deleted')
+  expect(text()).toContain('What is kept')
+  expect(text()).not.toContain('Running now')
+  expect(text()).not.toContain('orders.internal')
+  expect(text()).not.toContain('still stopping')
+
+  await click('Restore service')
+  expect(sentTo('restore')).toEqual([['POST', '"database.2"']])
+  expect(offers('Restore service')).toBe(false)
+  expect(text()).toContain('orders.internal')
+  expect(text()).not.toContain('It is restored without')
+})
+
+it('names the connections that a restore could not bring back', async () => {
+  Object.assign(redis, kept)
+  endRetention = () => {
+    redis = { ...structuredClone(initial), revision: 2 }
+    return json({
+      id: redis.id,
+      placement: redis.placement,
+      lostConnections: { visible: [connection('sessions')], hiddenCount: 1 },
+    })
+  }
+  await open()
+  await click('Restore service')
+  expect(text()).toContain('It is restored without these connections')
+  expect(text()).toContain('sessions')
+  expect(text()).toContain('and 1 connection in groups you cannot see.')
+  await click('Hide')
+  expect(text()).not.toContain('It is restored without')
+})
+
+it('says that Redis can still run until the cluster has confirmed the stop', async () => {
+  Object.assign(redis, kept)
+  Object.assign(redis.placement!, { status: 'Pending', desiredGeneration: 2 })
+  await render()
+  expect(container.querySelector('.resource-status')?.textContent).toBe('DeletedStopping')
+  await click('orders')
+  expect(container.querySelector('.resource-status')?.textContent).toBe('DeletedStopping')
+  expect(text()).toContain(
+    'Redis is still stopping. While its cluster is disabled or cannot be reached, it can go on running.',
+  )
+  expect(text()).not.toContain('Nobody can reach it.')
+  expect(offers('Restore service')).toBe(true)
+  expect(offers('Erase now')).toBe(true)
+
+  // The regular check of a stopped service repeats its last operation.
+  Object.assign(redis.placement!, { status: 'Reconciling', observedGeneration: 2 })
+  await reread()
+  expect(text()).not.toContain('still stopping')
+  expect(text()).toContain('Nobody can reach it. After the date above')
+})
+
+it('leaves a service restorable when the quota has no room for it', async () => {
+  Object.assign(redis, kept)
+  endRetention = () =>
+    Promise.resolve(
+      Response.json({ title: 'The CPU quota of the tenant is used up' }, { status: 409 }),
+    )
+  await open()
+  await click('Restore service')
+  expect(text()).toContain('The CPU quota of the tenant is used up')
+  expect(offers('Restore service')).toBe(true)
+})
+
+it('erases a service only after a question, and then offers nothing more', async () => {
+  Object.assign(redis, kept)
+  await open()
+  await click('Erase now')
+  expect(dialog().textContent).toContain('Erase orders now?')
+  expect(sentTo('erase')).toEqual([])
+  await click('Cancel')
+  await click('Erase now')
+  await click('Erase for good')
+  expect(sentTo('erase')).toEqual([['POST', '"database.1"']])
+  expect(dialog()).toBeNull()
+  expect(text()).toContain('The time to restore this service is over.')
+  expect(offers('Restore service')).toBe(false)
+})
+
+it('shows the newer version when somebody else was faster', async () => {
+  Object.assign(redis, kept)
+  endRetention = () => {
+    redis = { ...structuredClone(initial), revision: 2 }
+    return Promise.resolve(Response.json({ title: 'Redis changed' }, { status: 412 }))
+  }
+  await open()
+  await click('Erase now')
+  await click('Erase for good')
+  expect(dialog()).toBeNull()
+  expect(text()).toContain('The service changed after this page loaded it, so nothing was done.')
+  expect(text()).toContain('orders.internal')
+})
+
+it('offers a restore and an erasure only to those who may do it', async () => {
+  Object.assign(redis, kept)
+  await render('Viewer')
+  await click('orders')
+  expect(text()).toContain('Kept until')
+  expect(offers('Restore service')).toBe(false)
+  expect(offers('Erase now')).toBe(false)
+})
+
+it('lets a user erase a service that Git removed, but not restore it', async () => {
+  Object.assign(redis, kept, {
+    gitOps: {
+      sourceId: 'source',
+      sourceUrl: 'https://github.com/example/infra',
+      blocker: null,
+      pendingRemoval: true,
+      configurationApplied: true,
+    },
+  })
+  await open()
+  expect(offers('Restore service')).toBe(false)
+  expect(offers('Erase now')).toBe(true)
+})
+
+it('says in the question what a deletion keeps', async () => {
+  deletion = { confirmation: 'first', visible: [connection('sessions')], hiddenCount: 0 }
+  await open()
+  await chooseDeletion()
+  expect(dialog().textContent).toContain('Its data is kept until the scheduled deletion time')
+  expect(dialog().textContent).toContain('This also closes these connections:')
+  expect(dialog().textContent).toContain('A restore opens it again.')
+  await click('Cancel')
+
+  redis.lifecycle = 'Prepared'
+  await reread()
+  await chooseDeletion()
+  expect(dialog().textContent).toContain('It is removed at once and cannot be restored.')
+  expect(dialog().textContent).not.toContain('A restore opens it again.')
 })

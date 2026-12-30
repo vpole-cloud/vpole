@@ -2,12 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useNow } from '../../hooks/useNow'
-import { Notice } from '../../ui/components'
-import { KeptResource } from '../../ui/deletion/KeptResource'
-import { restorableUntil } from './deletion'
-import type { SeaweedFSBucket, SeaweedFSInstance } from './types'
+import { Notice } from '../components'
+import { KeptResource } from './KeptResource'
+import { isDeleted, restorableUntil, type Deletable } from './retention'
 
-/** Says how long a deleted instance or bucket is kept, and offers to restore or erase it until then. */
+/** Says how long a deleted resource is kept, and offers to restore or erase it until then. */
 export function WaitingForDeletion({
   what,
   item,
@@ -15,7 +14,9 @@ export function WaitingForDeletion({
 }: {
   /** The resource in a sentence, such as "bucket". */
   what: string
-  item: SeaweedFSInstance | SeaweedFSBucket
+  item: Deletable & { name: string; revision: number }
+  /** A sentence about something that is not finished yet. */
+  unfinished?: string
   /** What a restore brings back, as the end of a sentence. */
   comesBack: string
   busy: boolean
@@ -25,7 +26,7 @@ export function WaitingForDeletion({
   onErase?: () => void
 }) {
   const now = useNow(true, item.revision)
-  if (item.lifecycle !== 'Deleting' && item.lifecycle !== 'Purging') return null
+  if (!isDeleted(item)) return null
   const deadline = restorableUntil(item, now)
   if (!deadline)
     return (
