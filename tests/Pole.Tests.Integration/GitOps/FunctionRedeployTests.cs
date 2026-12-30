@@ -25,6 +25,7 @@ using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Secrets.Domain;
 using Pole.Mediator;
@@ -184,6 +185,28 @@ public sealed class FunctionRedeployTests(
             Saved(await SendAsync(Change("two", mode: Guid.NewGuid().ToString("N"))));
             await PromoteAsync();
         }
+    }
+
+    /// <summary>The reconciler moves the revision of a placement by itself, and that must not refuse a user.</summary>
+    [Fact]
+    public async Task Progress_of_the_platform_after_the_first_read_refuses_nobody()
+    {
+        await PrepareAsync();
+        var app = await CreateAsync();
+        await PromoteAsync();
+        var reads = 0;
+        AfterPlacementRead = async () =>
+        {
+            if (reads++ == 0)
+                await DbContext.ResourceDeployments.UpdateOneAsync(
+                    item => item.ResourceId == app.Id,
+                    Builders<ResourceDeployment>.Update.Inc(item => item.Revision, 1));
+        };
+
+        Redeployed(await SendAsync(Redeploy(await ETagAsync())));
+
+        Assert.Equal(2, reads);
+        Assert.Equal(2, (await RevisionsAsync()).Count);
     }
 
     /// <summary>Everything is written when the placement refuses, so a new revision must not stay behind.</summary>
