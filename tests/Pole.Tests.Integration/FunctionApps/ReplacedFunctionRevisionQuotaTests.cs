@@ -28,6 +28,7 @@ using Pole.Features.Quotas.Primitives;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Functions.Protocol;
 using Pole.Tests.Integration.Infrastructure;
+using Pole.Tests.Integration.ResourceDeployments;
 using Xunit;
 using static Pole.Tests.Integration.FunctionApps.FunctionDeploymentStates;
 
@@ -138,7 +139,8 @@ public sealed class ReplacedFunctionRevisionQuotaTests(
                         app.Placement.RuntimeCellId,
                         app.Placement.DeploymentTargetId,
                         "ns",
-                        "507f1f77bcf86cd799439044")),
+                        "507f1f77bcf86cd799439044",
+                        ResourceDeploymentTestData.ContractCompute(app.Placement.DeploymentTargetId))),
                 CancellationToken.None);
             Assert.IsType<FunctionRevisionProvisioningCompleted>(outcome.Value);
         }

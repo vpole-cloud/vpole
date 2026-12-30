@@ -183,7 +183,8 @@ public sealed class FunctionRevisionStartRetryTests
                 app.Placement.RuntimeCellId,
                 app.Placement.DeploymentTargetId,
                 "functions",
-                "507f1f77bcf86cd799439044"));
+                "507f1f77bcf86cd799439044",
+                DeploymentPlacements.Compute));
 
         public Task<bool> IsWaitingForNetworkPolicyAsync(
             FunctionRevisionInKubernetes revision,

@@ -7,6 +7,7 @@ using Pole.Features.Core.Kubernetes;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Runtime.Security;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Functions.Protocol;
 
 namespace Pole.Features.Functions.Runtime.Kubernetes;
@@ -47,6 +48,15 @@ public readonly record struct FunctionRevisionInKubernetes(
     {
         var selectorLabels = SelectorLabels();
         var labels = Labels();
+        // CPU and memory belong to the revision. Everything else is the profile's.
+        var resources = Revision.Spec.Resources;
+        var compute = (Placement.Compute with
+        {
+            Requests = new ResourceDeploymentComputeResourceValues(
+                resources.Requests.CpuMillis,
+                resources.Requests.MemoryMi),
+            Limits = new ResourceDeploymentComputeResourceValues(resources.Limits.CpuMillis, resources.Limits.MemoryMi),
+        }).ToKubernetesCompute();
         var container = new V1Container
         {
             Name = FunctionResourceDeployment.ContainerName,
@@ -62,19 +72,7 @@ public readonly record struct FunctionRevisionInKubernetes(
                 },
             ],
             Env = BuildEnvironment(trustBundle, secretProjections, telemetryReceiverHost),
-            Resources = new V1ResourceRequirements
-            {
-                Requests = new Dictionary<string, ResourceQuantity>
-                {
-                    ["cpu"] = new($"{Revision.Spec.Resources.Requests.CpuMillis}m"),
-                    ["memory"] = new($"{Revision.Spec.Resources.Requests.MemoryMi}Mi"),
-                },
-                Limits = new Dictionary<string, ResourceQuantity>
-                {
-                    ["cpu"] = new($"{Revision.Spec.Resources.Limits.CpuMillis}m"),
-                    ["memory"] = new($"{Revision.Spec.Resources.Limits.MemoryMi}Mi"),
-                },
-            },
+            Resources = compute.ToResourceRequirements(),
             StartupProbe = HttpProbe(PoleFunctionProtocol.LivenessPath, failureThreshold: 30),
             LivenessProbe = HttpProbe(PoleFunctionProtocol.LivenessPath, failureThreshold: 3),
             ReadinessProbe = HttpProbe(PoleFunctionProtocol.ReadinessPath, failureThreshold: 3),
@@ -87,6 +85,32 @@ public readonly record struct FunctionRevisionInKubernetes(
             },
             VolumeMounts = [new V1VolumeMount { Name = "tmp", MountPath = "/tmp" }],
         };
+
+        var pod = new V1PodSpec
+        {
+            AutomountServiceAccountToken = false,
+            EnableServiceLinks = false,
+            TerminationGracePeriodSeconds = 30,
+            SecurityContext = new V1PodSecurityContext
+            {
+                RunAsNonRoot = true,
+                SeccompProfile = new V1SeccompProfile { Type = "RuntimeDefault" },
+            },
+            ImagePullSecrets = Revision.Spec.Image.PullSecretName is null
+                ? null
+                : [new V1LocalObjectReference { Name = Revision.Spec.Image.PullSecretName }],
+            InitContainers = NetworkPolicyWait.ForWorkload(networkPolicyWaitImage),
+            Containers = [container],
+            Volumes =
+            [
+                new V1Volume
+                {
+                    Name = "tmp",
+                    EmptyDir = new V1EmptyDirVolumeSource(),
+                },
+            ],
+        };
+        compute.ApplyTo(pod);
 
         return new V1Deployment
         {
@@ -102,30 +126,7 @@ public readonly record struct FunctionRevisionInKubernetes(
                 Template = new V1PodTemplateSpec
                 {
                     Metadata = new V1ObjectMeta { Labels = labels },
-                    Spec = new V1PodSpec
-                    {
-                        AutomountServiceAccountToken = false,
-                        EnableServiceLinks = false,
-                        TerminationGracePeriodSeconds = 30,
-                        SecurityContext = new V1PodSecurityContext
-                        {
-                            RunAsNonRoot = true,
-                            SeccompProfile = new V1SeccompProfile { Type = "RuntimeDefault" },
-                        },
-                        ImagePullSecrets = Revision.Spec.Image.PullSecretName is null
-                            ? null
-                            : [new V1LocalObjectReference { Name = Revision.Spec.Image.PullSecretName }],
-                        InitContainers = NetworkPolicyWait.ForWorkload(networkPolicyWaitImage),
-                        Containers = [container],
-                        Volumes =
-                        [
-                            new V1Volume
-                            {
-                                Name = "tmp",
-                                EmptyDir = new V1EmptyDirVolumeSource(),
-                            },
-                        ],
-                    },
+                    Spec = pod,
                 },
             },
         };

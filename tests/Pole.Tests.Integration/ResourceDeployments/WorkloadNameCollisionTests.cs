@@ -260,7 +260,8 @@ public sealed class WorkloadNameCollisionTests
                 created.FunctionApp.Placement.RuntimeCellId,
                 created.FunctionApp.Placement.DeploymentTargetId,
                 Namespace,
-                "507f1f77bcf86cd799439044"));
+                "507f1f77bcf86cd799439044",
+                ResourceDeploymentTestData.ContractCompute(created.FunctionApp.Placement.DeploymentTargetId)));
     }
 
     private static FunctionRevisionKubernetesManager FunctionManager(IKubernetes client) => new(

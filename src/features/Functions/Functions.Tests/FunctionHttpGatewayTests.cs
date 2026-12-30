@@ -1038,7 +1038,8 @@ public sealed class FunctionHttpGatewayTests
                 app.Placement.RuntimeCellId,
                 app.Placement.DeploymentTargetId,
                 "pole-tenant-rg",
-                "507f1f77bcf86cd799439044"));
+                "507f1f77bcf86cd799439044",
+                DeploymentPlacements.Compute));
     }
 
     private sealed class SnapshotOrderEndpointSelector : IFunctionEndpointSelector

@@ -33,6 +33,7 @@ using Pole.Features.Secrets.Domain;
 using Pole.Functions.Protocol;
 using Pole.Testing;
 using Pole.Testing.Kubernetes;
+using Pole.Tests.Kubernetes.Infrastructure;
 using Pole.Workloads;
 using Xunit;
 
@@ -392,7 +393,8 @@ public sealed class FunctionSecretActivationKubernetesTests(
                 created.FunctionApp.Placement.RuntimeCellId,
                 TestPlatformDefaults.DeploymentTargetId,
                 NamespaceName,
-                "507f1f77bcf86cd799439044"));
+                "507f1f77bcf86cd799439044",
+                KubernetesComputeTestData.ContractCompute(TestPlatformDefaults.DeploymentTargetId)));
     }
 
     private static ResourceDeploymentRuntimePlacementDto RuntimePlacement(FunctionRevisionInKubernetes subject) => new(

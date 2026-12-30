@@ -11,6 +11,7 @@ using k8s.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Driver;
+using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.DeploymentTargets.Domain;
@@ -36,8 +37,10 @@ using Pole.Features.ResourceDeployments.Events;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Functions.Protocol;
 using Pole.Testing.Kubernetes;
+using Pole.Tests.Integration.ComputeProfiles;
 using Pole.Tests.Integration.DeploymentTargets;
 using Pole.Tests.Integration.Infrastructure;
+using Pole.Tests.Integration.ResourceDeployments;
 using Xunit;
 using static Pole.Tests.Integration.FunctionApps.FunctionDeploymentStates;
 
@@ -763,6 +766,43 @@ public sealed class FunctionRevisionCreatedConsumerTests(
     }
 
     [Fact]
+    public async Task Changed_compute_profile_reaches_the_pods_of_the_new_revision()
+    {
+        var profile = ComputeProfileTestData.CreateProfile(
+            TestData.DefaultDeploymentTargetId,
+            resourceTypes: [FunctionResourceDeployment.ResourceType],
+            technicalName: "gpu");
+        await Fixture.Database.GetCollection<ComputeProfile>("ComputeProfiles").InsertOneAsync(profile);
+        var created = await CreateAsync("moves-to-gpu");
+        await ChangeDeploymentAsync(created, Applied);
+        var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
+        var consumer = StartingConsumer(manager);
+        await consumer.HandleAppliedAsync(AppliedEvent(created));
+
+        (await Mediator.Send(Data.Change("moves-to-gpu", RevisionRequest()) with { ComputeProfile = "gpu" }))
+            .RequireSuccess();
+        var deployment = await DbContext.ResourceDeployments
+            .Find(item => item.Id == created.Placement.DeploymentId)
+            .SingleAsync();
+        await ChangeDeploymentAsync(created, Applied);
+        await consumer.HandleAppliedAsync(AppliedEvent(created) with { Generation = deployment.DesiredGeneration });
+
+        Assert.Equal([1, 2], manager.Applied.Select(revision => revision.Revision.RevisionNumber));
+        var before = manager.Applied[0].ToDeployment().Spec.Template.Spec;
+        var after = manager.Applied[1].ToDeployment().Spec.Template.Spec;
+        Assert.Null(before.RuntimeClassName);
+        Assert.Equal("runc", after.RuntimeClassName);
+        Assert.Equal("amd64", after.NodeSelector["kubernetes.io/arch"]);
+        Assert.Equal("linux", after.NodeSelector["kubernetes.io/os"]);
+        Assert.NotNull(after.Affinity.NodeAffinity);
+        Assert.Equal("workload", Assert.Single(after.Tolerations).Key);
+        var (old, current) = (before.Containers[0].Resources.Requests, after.Containers[0].Resources.Requests);
+        Assert.Equal("1", current["nvidia.com/gpu"].ToString());
+        Assert.Equal(old["cpu"], current["cpu"]);
+        Assert.Equal(old["memory"], current["memory"]);
+    }
+
+    [Fact]
     public async Task Late_handler_never_fails_or_stops_a_revision_that_became_active()
     {
         var created = await CreateAsync("late-failure");
@@ -1385,14 +1425,16 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                 app.Placement.RuntimeCellId,
                 app.Placement.DeploymentTargetId,
                 "functions",
-                "507f1f77bcf86cd799439044"));
+                "507f1f77bcf86cd799439044",
+                ResourceDeploymentTestData.ContractCompute(app.Placement.DeploymentTargetId)));
     }
 
     private sealed class RecordingKubernetesManager(
         FunctionRevisionKubernetesMutationOutcome applyResult
     ) : IFunctionRevisionKubernetesManager
     {
-        public int ApplyCalls { get; private set; }
+        public int ApplyCalls => Applied.Count;
+        public List<FunctionRevisionInKubernetes> Applied { get; } = [];
         public FunctionRevisionKubernetesMutationOutcome ApplyResult { get; set; } = applyResult;
         public Func<Task>? OnApply { get; init; }
         public Func<Task>? OnScale { get; init; }
@@ -1403,7 +1445,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             FunctionRevisionInKubernetes revision,
             CancellationToken cancellationToken = default)
         {
-            ApplyCalls++;
+            Applied.Add(revision);
             if (OnApply is not null)
                 await OnApply();
             return ApplyResult;

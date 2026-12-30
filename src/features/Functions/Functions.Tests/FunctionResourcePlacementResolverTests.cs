@@ -6,6 +6,7 @@ using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Runtime.Kubernetes;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Functions.Protocol;
+using Pole.Workloads;
 using Xunit;
 
 namespace Pole.Features.Functions.Tests;
@@ -117,6 +118,21 @@ public sealed class FunctionResourcePlacementResolverTests
 /// <summary>The real placement resolver over a deployment in a chosen state.</summary>
 internal static class DeploymentPlacements
 {
+    /// <summary>A profile that asks for nothing special.</summary>
+    public static ResourceDeploymentComputeConfiguration Compute { get; } = new(
+        "507f1f77bcf86cd799439019",
+        "507f1f77bcf86cd799439093",
+        "General purpose",
+        new ResourceDeploymentComputeResourceValues(100, 128),
+        new ResourceDeploymentComputeResourceValues(500, 512),
+        ComputeArchitecture.Any,
+        [],
+        [],
+        [],
+        [],
+        [],
+        RuntimeClassName: null);
+
     public static FunctionResourcePlacementResolver Resolver(
         ResourceDeploymentStatus status,
         Func<ResourceDeploymentRuntimePlacementDto, ResourceDeploymentRuntimePlacementDto?>? change = null) =>
@@ -130,7 +146,7 @@ internal static class DeploymentPlacements
                 "pole-tenant-rg",
                 DeploymentRevision: 1,
                 DesiredGeneration: 1,
-                Compute: null!,
+                Compute,
                 status,
                 ResourceDeploymentDesiredOperation.Apply,
                 "507f1f77bcf86cd799439044",

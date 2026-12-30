@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using k8s.Models;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Runtime.Kubernetes;
 using Pole.Features.Functions.Runtime.Security;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.Telemetry.Contracts;
 using Pole.Functions.Protocol;
+using Pole.Workloads;
 using Xunit;
 
 namespace Pole.Features.Functions.Tests;
@@ -90,6 +93,76 @@ public sealed class FunctionRevisionManifestTests
         Assert.Contains("ALL", container.SecurityContext.Capabilities.Drop);
         Assert.Equal("/tmp", Assert.Single(container.VolumeMounts).MountPath);
         Assert.NotNull(Assert.Single(pod.Volumes).EmptyDir);
+    }
+
+    [Fact]
+    public void Compute_profile_decides_where_the_pods_run_and_the_revision_their_cpu_and_memory()
+    {
+        var pool = new ResourceDeploymentNodeAffinityTerm(
+        [
+            new ResourceDeploymentNodeAffinityExpression("vpole.cloud/pool", ComputeNodeAffinityOperator.In, ["gpu"])
+        ]);
+
+        var pod = PodOf(
+            DeploymentPlacements.Compute with
+            {
+                Requests = new ResourceDeploymentComputeResourceValues(4000, 8192),
+                Limits = new ResourceDeploymentComputeResourceValues(8000, 16384),
+                Architecture = ComputeArchitecture.Arm64,
+                ExtendedResources = [new ResourceDeploymentExtendedResource("nvidia.com/gpu", 2)],
+                NodeSelector = [new ResourceDeploymentNodeSelector("kubernetes.io/os", "linux")],
+                RequiredNodeAffinity = [pool],
+                PreferredNodeAffinity = [new ResourceDeploymentPreferredNodeAffinityTerm(50, pool)],
+                Tolerations =
+                [
+                    new ResourceDeploymentToleration(
+                        "workload",
+                        ComputeTolerationOperator.Equal,
+                        "gpu",
+                        ComputeTaintEffect.NoExecute,
+                        60),
+                ],
+                RuntimeClassName = "nvidia",
+            });
+
+        AssertResources(
+            pod,
+            requests: "cpu=250m, memory=256Mi, nvidia.com/gpu=2",
+            limits: "cpu=500m, memory=512Mi, nvidia.com/gpu=2");
+        Assert.Equal(
+            new Dictionary<string, string> { ["kubernetes.io/arch"] = "arm64", ["kubernetes.io/os"] = "linux" },
+            pod.NodeSelector);
+        var affinity = pod.Affinity.NodeAffinity;
+        var required = Assert.Single(affinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms);
+        var preferred = Assert.Single(affinity.PreferredDuringSchedulingIgnoredDuringExecution);
+        Assert.Equal(50, preferred.Weight);
+        Assert.All(
+            [required, preferred.Preference],
+            term =>
+            {
+                var expression = Assert.Single(term.MatchExpressions);
+                Assert.Equal("vpole.cloud/pool", expression.Key);
+                Assert.Equal("In", expression.OperatorProperty);
+                Assert.Equal(["gpu"], expression.Values);
+            });
+        var toleration = Assert.Single(pod.Tolerations);
+        Assert.Equal(
+            ("workload", "Equal", "gpu", "NoExecute", 60L),
+            (toleration.Key, toleration.OperatorProperty, toleration.Value, toleration.Effect,
+                toleration.TolerationSeconds));
+        Assert.Equal("nvidia", pod.RuntimeClassName);
+    }
+
+    [Fact]
+    public void Compute_profile_without_special_settings_adds_nothing_to_the_pods()
+    {
+        var pod = PodOf(DeploymentPlacements.Compute);
+
+        AssertResources(pod, requests: "cpu=250m, memory=256Mi", limits: "cpu=500m, memory=512Mi");
+        Assert.Null(pod.NodeSelector);
+        Assert.Null(pod.Affinity);
+        Assert.Null(pod.Tolerations);
+        Assert.Null(pod.RuntimeClassName);
     }
 
     [Fact]
@@ -262,6 +335,29 @@ public sealed class FunctionRevisionManifestTests
         Assert.True(name.Length <= 63);
     }
 
+    private static V1PodSpec PodOf(ResourceDeploymentComputeConfiguration compute)
+    {
+        var subject = CreateSubject();
+        return (subject with { Placement = subject.Placement with { Compute = compute } }).ToDeployment(
+                secretProjections: new Dictionary<string, FunctionSecretProjection>
+                    { ["API_KEY"] = new("function-secrets", "API_KEY") })
+            .Spec.Template.Spec;
+    }
+
+    private static void AssertResources(
+        V1PodSpec pod,
+        string requests,
+        string limits)
+    {
+        var resources = Assert.Single(pod.Containers).Resources;
+        Assert.Equal(requests, Text(resources.Requests));
+        Assert.Equal(limits, Text(resources.Limits));
+
+        static string Text(IDictionary<string, ResourceQuantity> values) => string.Join(
+            ", ",
+            values.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}"));
+    }
+
     private static FunctionRevisionInKubernetes CreateSubject()
     {
         var now = DateTimeOffset.Parse("2026-07-17T10:00:00Z");
@@ -312,6 +408,7 @@ public sealed class FunctionRevisionManifestTests
                 app.Placement.RuntimeCellId,
                 app.Placement.DeploymentTargetId,
                 "pole-tenant-rg",
-                "507f1f77bcf86cd799439044"));
+                "507f1f77bcf86cd799439044",
+                DeploymentPlacements.Compute));
     }
 }
