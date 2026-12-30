@@ -11,7 +11,10 @@ export interface RedisService {
   spec: { storage: { sizeGb: number; storageProfileId: string } }
   tags: string[]
   revision: number
-  lifecycle: 'Prepared' | 'Active' | 'Deleting'
+  lifecycle: 'Prepared' | 'Active' | 'Deleting' | 'Purging'
+  /** A deleted service has both. It can be restored until the deadline. */
+  deletionRequestedAtUtc?: string | null
+  deletionDeadlineUtc?: string | null
   gitOps?: GitOpsStatus | null
   placement: ResourcePlacement | null
 }

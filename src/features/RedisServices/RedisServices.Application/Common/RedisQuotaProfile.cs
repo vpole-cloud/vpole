@@ -10,7 +10,8 @@ public sealed record RedisQuotaInput(
     long RequestedCpuMillisPerInstance,
     long RequestedMemoryMiPerInstance,
     long StorageGbPerInstance,
-    long Instances
+    long Instances,
+    bool IsStopped = false
 )
 {
     public static RedisQuotaInput Create(
@@ -24,6 +25,13 @@ public sealed record RedisQuotaInput(
         ArgumentOutOfRangeException.ThrowIfLessThan(storageGb, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(instances, 1);
         return new RedisQuotaInput(requestedCpuMillis, requestedMemoryMi, storageGb, instances);
+    }
+
+    /// <summary>A deleted service uses only its volume until the erasure.</summary>
+    public static RedisQuotaInput Stopped(long storageGb)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(storageGb, 1);
+        return new RedisQuotaInput(0, 0, storageGb, 1, IsStopped: true);
     }
 }
 
@@ -55,6 +63,10 @@ public sealed class RedisQuotaProfile(
 
     public override QuotaDelta Calculate(RedisQuotaInput input)
     {
+        var storage = storageQuota.Measure(new StorageQuotaInput(input.StorageGbPerInstance, input.Instances));
+        if (input.IsStopped)
+            return QuotaDelta.Create([storage]);
+
         var workload = new WorkloadQuotaInput(
             checked(input.RequestedCpuMillisPerInstance + RedisMetricsExporter.RequestedCpuMillis),
             checked(input.RequestedMemoryMiPerInstance + RedisMetricsExporter.RequestedMemoryMi),
@@ -65,7 +77,7 @@ public sealed class RedisQuotaProfile(
             cpuQuota.Measure(workload),
             ramQuota.Measure(workload),
             workloadInstancesQuota.Measure(workload),
-            storageQuota.Measure(new StorageQuotaInput(input.StorageGbPerInstance, input.Instances)),
+            storage,
             serviceCountQuota.Measure(input),
         ]);
     }

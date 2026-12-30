@@ -89,7 +89,7 @@ internal sealed class ConfigureRedisHandler(
             return new RedisCommandError(new RedisNameNotFound(command.Name));
         if (command.ExpectedVersions?.Contains(new ResourceVersion(redis.Id, redis.Revision)) == false)
             return new RedisCommandError(new RedisRevisionChanged(redis.Id));
-        if (redis.Lifecycle is DeletingRedisLifecycle)
+        if (redis.IsDeleted)
             return new RedisCommandError(new RedisUpdateUnavailable(redis.Id));
         if (command.Storage is { } storage &&
             await references.FindStorageChangeAsync(redis, storage, cancellationToken) is { } storageChange)

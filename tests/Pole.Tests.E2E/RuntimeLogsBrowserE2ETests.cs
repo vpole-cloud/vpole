@@ -35,7 +35,7 @@ public sealed class RuntimeLogsBrowserE2ETests(
         var originalServer = new Uri(nativeConfiguration.Host);
         await using var relay = new KubernetesApiRelay(originalServer);
         using var native = new Kubernetes(nativeConfiguration);
-        var resources = new TestResourceScope("runtime diagnostics browser E2E", timings: _timings);
+        var resources = new TestResourceScope("runtime diagnostics browser E2E", TimeSpan.FromMinutes(5), _timings);
         Exception? primaryFailure = null;
         TestPhaseJournal? journal = null;
         try
@@ -670,6 +670,7 @@ public sealed class RuntimeLogsBrowserE2ETests(
     {
         using var timing = _timings.Measure("e2e.cleanup.DeleteRedisAsync");
         await DeleteAsync($"/api/v1/redis-services/{name}", ct);
+        await fixture.EraseRedisAsync(name, ct);
         while (true)
         {
             using var request = fixture.CreateAuthenticatedRequest(

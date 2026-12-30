@@ -106,6 +106,10 @@ internal sealed class RedisDeclarationExecution(
             new GitDeclarationOwnershipConflict()),
         RedisServiceNameAlreadyExists => Rejected(operation, RedisDeclarationError.ExplicitAdoptionRequired),
         RedisUpdateUnavailable => Rejected(operation, RedisDeclarationError.ResourceDeleting),
+        // Only a user can ask for these.
+        RedisRestoreUnavailable or RedisEraseUnavailable => Rejected(
+            operation,
+            RedisDeclarationError.UnexpectedOperation),
         // Only a removal has these answers.
         RedisConnectionsNotConfirmed or RedisSecretBindingRemovalRequired or RedisDeletionConflict
             or RedisDeletionResourceDeploymentMissing => Rejected(operation, RedisDeclarationError.UnexpectedOperation),

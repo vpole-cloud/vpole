@@ -15,6 +15,7 @@ using Pole.Features.Quotas.Primitives;
 using Pole.Features.RedisServices.Application.Commands;
 using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.RedisServices.Application.Endpoints;
+using Pole.Features.RedisServices.Application.Lifecycle;
 using Pole.Features.RedisServices.Application.Services;
 using Pole.Features.RedisServices.Contracts;
 using Pole.Features.RedisServices.Domain;
@@ -224,16 +225,63 @@ public sealed class RedisCommandParityTests(
         var confirmation = (await DeletionAsync()).Confirmation;
         Assert.Equal(connected, confirmation is not null);
         Saved(await SendAsync(new DeleteRedis(Data.TenantId, Requested, ConfirmedConnections: confirmation)));
-        if (connected)
-            await CleanUpConnectionsAsync(Requested);
 
         await AssertSameStateAsync();
-        Assert.All(await UsageAsync(), item => Assert.Equal(0, item.Value));
+        // Both services keep their volume until their erasure.
+        Assert.All(
+            await UsageAsync(),
+            item => Assert.Equal(item.Key == StorageQuota.QuotaKey.Value ? 2 * 4 : 0, item.Value));
         Assert.All(
             await RedisResources.Find(FilterDefinition<Redis>.Empty).ToListAsync(),
             redis => Assert.IsType<DeletingRedisLifecycle>(redis.Lifecycle));
-        Assert.Equal(0, await Connections.CountDocumentsAsync(FilterDefinition<ResourceConnection>.Empty));
+        // The run also removes the connection that the repository declared. The other one waits for a restore.
+        var connections = await Connections.Find(FilterDefinition<ResourceConnection>.Empty).ToListAsync();
+        Assert.Equal(connected ? ["manual"] : [], connections.Select(item => item.Name));
+        Assert.All(connections, item => Assert.IsType<SuspendedResourceConnection>(item.Lifecycle));
     }
+
+    /// <summary>Both ends of this connection are the deleted service, so one restore has to bring back both.</summary>
+    [Fact]
+    public async Task A_restore_opens_the_connections_again_and_an_erasure_deletes_them()
+    {
+        await ApplyGroupsAsync();
+        Saved(await SendAsync(Creation()));
+        await ConnectAsync(Requested, "first");
+        var original = await ConnectionAsync();
+
+        await DeleteAsync();
+        var deadline = Assert.IsType<DeletingRedisLifecycle>(
+                (await RedisResources.Find(item => item.Name == Requested).SingleAsync()).Lifecycle)
+            .DeletionDeadlineUtc;
+        var suspended = Assert.IsType<SuspendedResourceConnection>((await ConnectionAsync()).Lifecycle);
+        Assert.Equal(
+            (deadline, deadline),
+            (suspended.SourceRestorableUntilUtc, suspended.DestinationRestorableUntilUtc));
+
+        var restored = Assert.IsType<RedisSaved>(
+            Assert.IsType<RedisCommandOutcome>((await SendAsync(new RestoreRedis(Data.TenantId, Requested))).Value)
+                .Value);
+        Assert.Equal((0, 0), (restored.LostConnections!.Visible.Count, restored.LostConnections.HiddenCount));
+        var opened = await ConnectionAsync();
+        Assert.Equal(original.Id, opened.Id);
+        Assert.Equal(
+            Assert.IsType<ActiveResourceConnection>(original.Lifecycle).Target.Snapshot,
+            Assert.IsType<ActiveResourceConnection>(opened.Lifecycle).Target.Snapshot);
+
+        await DeleteAsync();
+        Saved(await SendAsync(new EraseRedis(Data.TenantId, Requested)));
+        using (var scope = Services.CreateScope())
+            await ActivatorUtilities.CreateInstance<RedisRetentionJob>(scope.ServiceProvider)
+                .ProcessAsync(CancellationToken.None);
+        Assert.IsType<DeletingResourceConnection>((await ConnectionAsync()).Lifecycle);
+    }
+
+    private async Task DeleteAsync() => Saved(
+        await SendAsync(
+            new DeleteRedis(Data.TenantId, Requested, ConfirmedConnections: (await DeletionAsync()).Confirmation)));
+
+    private Task<ResourceConnection> ConnectionAsync() =>
+        Connections.Find(FilterDefinition<ResourceConnection>.Empty).SingleAsync();
 
     [Fact]
     public async Task A_user_deletes_only_the_connections_that_they_confirmed()

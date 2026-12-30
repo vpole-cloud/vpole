@@ -172,8 +172,11 @@ const warnings: Record<string, string> = {
   NoAutomaticDataMigration: 'No automatic data migration, backup or restore is performed.',
   IdentityWillChange: 'Replacement creates a new resource identity.',
   Downtime: 'Replacement may interrupt availability.',
-  RedisPersistentVolumeClaimsDeleted:
-    'Redis PersistentVolumeClaims are deleted by the owner workflow.',
+  RedisReplacementWaitsForErasure:
+    'The old Redis stops at once. The new one starts only after the old one is erased, up to seven days later by default, and until then there is no Redis. To go on sooner, open the deleted Redis and choose “Erase now”.',
+  RedisDataRetainedUntilDeletionDeadline:
+    'Redis keeps its data until the deletion deadline, then erases it.',
+  RedisPersistentVolumeClaimsDeleted: 'The erasure deletes the volume of Redis.',
   PersistentVolumeReclaimPolicyDeterminesDataRetention:
     'Underlying volume retention also depends on the storage class reclaim policy.',
   SeaweedFSDataRetainedUntilDeletionDeadline:

@@ -9499,7 +9499,7 @@
       },
       "delete": {
         "tags": ["RedisServices"],
-        "description": "Deletes a Redis service with its data and connections. When it has connections, confirmedConnections must be the confirmation that GET /redis-services/{name}/deletion returned; a missing or outdated one is a 409. With If-Match, only the version that a read returned as its ETag is deleted; otherwise the answer is 412.",
+        "description": "Stops a Redis service and suspends its connections. Its data stays until the deletion deadline, and a restore before then opens the connections again. When it has connections, confirmedConnections must be the confirmation that GET /redis-services/{name}/deletion returned; a missing or outdated one is a 409. With If-Match, only the version that a read returned as its ETag is deleted; otherwise the answer is 412.",
         "operationId": "DeleteRedisService",
         "parameters": [
           {
@@ -9577,6 +9577,94 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ResourceDeletionConnections"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/redis-services/{Name}/restore": {
+      "post": {
+        "tags": ["RedisServices"],
+        "description": "Restores a deleted Redis service with its connections by its name, until its deletion deadline. lostConnections names those that cannot come back, because the endpoint that they used no longer exists; connections of resource groups that the caller cannot read are only counted. With If-Match, only the version that a read returned as its ETag is restored; otherwise the answer is 412.",
+        "operationId": "RestoreRedisService",
+        "parameters": [
+          {
+            "name": "Name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoreRedisServiceResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/redis-services/{Name}/erase": {
+      "post": {
+        "tags": ["RedisServices"],
+        "description": "Erases a deleted Redis service now instead of at the deletion deadline. Nobody can undo it. Repeating the request changes nothing. With If-Match, only the version that a read returned as its ETag is erased; otherwise the answer is 412.",
+        "operationId": "EraseRedisService",
+        "parameters": [
+          {
+            "name": "Name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EraseRedisServiceResponse"
                 }
               }
             }
@@ -14855,6 +14943,18 @@
           }
         }
       },
+      "EraseRedisServiceResponse": {
+        "required": ["id", "placement"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/PlacementSummaryDto"
+          }
+        }
+      },
       "EraseSeaweedFSBucketBody": {
         "required": ["expectedRevision"],
         "type": "object",
@@ -18733,6 +18833,8 @@
           "placement",
           "revision",
           "lifecycle",
+          "deletionRequestedAtUtc",
+          "deletionDeadlineUtc",
           "gitOps"
         ],
         "type": "object",
@@ -18772,6 +18874,14 @@
           },
           "lifecycle": {
             "type": "string"
+          },
+          "deletionRequestedAtUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          },
+          "deletionDeadlineUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
           },
           "gitOps": {
             "oneOf": [
@@ -20412,6 +20522,21 @@
           },
           "storageProfileId": {
             "type": ["null", "string"]
+          }
+        }
+      },
+      "RestoreRedisServiceResponse": {
+        "required": ["id", "placement", "lostConnections"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/PlacementSummaryDto"
+          },
+          "lostConnections": {
+            "$ref": "#/components/schemas/LostResourceConnections"
           }
         }
       },

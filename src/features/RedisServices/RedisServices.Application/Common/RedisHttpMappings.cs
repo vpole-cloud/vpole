@@ -82,6 +82,18 @@ public static class RedisHttpMappings
         "Redis service changed concurrently while deletion was being accepted",
         ("redisId", error.RedisId));
 
+    private static HttpProblem MapRestoreUnavailable(RedisRestoreUnavailable unavailable) => Problem(
+        HttpStatusCode.Conflict,
+        "redis-services.restore-unavailable",
+        "Only a deleted Redis service can be restored, and only until its deletion deadline",
+        ("redisId", unavailable.RedisId));
+
+    private static HttpProblem MapEraseUnavailable(RedisEraseUnavailable unavailable) => Problem(
+        HttpStatusCode.Conflict,
+        "redis-services.erase-unavailable",
+        "Only a deleted Redis service can be erased",
+        ("redisId", unavailable.RedisId));
+
     private static HttpProblem MapConnectionsNotConfirmed(RedisConnectionsNotConfirmed error) => Problem(
         HttpStatusCode.Conflict,
         "redis-services.connections-not-confirmed",
@@ -118,6 +130,8 @@ public static class RedisHttpMappings
         RedisRevisionChanged changed => MapRevisionChanged(changed),
         RedisUpdateConflict conflict => MapUpdateConflict(conflict),
         RedisUpdateUnavailable unavailable => MapUpdateUnavailable(unavailable),
+        RedisRestoreUnavailable unavailable => MapRestoreUnavailable(unavailable),
+        RedisEraseUnavailable unavailable => MapEraseUnavailable(unavailable),
         RedisStorageProfileChangeNotAllowed rejected => MapStorageProfileChangeNotAllowed(rejected),
         RedisStorageResizeUnsupported rejected => MapStorageResizeUnsupported(rejected),
         RedisGitOwnedConfiguration owned => MapGitOwned(owned),

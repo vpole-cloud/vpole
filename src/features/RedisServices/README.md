@@ -5,11 +5,11 @@ coordinates quota admission, resource placement, durable events, and Kubernetes 
 while MongoDB remains the source of truth for the resource document.
 
 The browser module provides catalog/search, creation, overview and configuration workspaces.
-Read DTOs include the persisted revision and `Prepared`/`Active`/`Deleting` lifecycle, with nullable deployment
+Read DTOs include the persisted revision and `Prepared`/`Active`/`Deleting`/`Purging` lifecycle, with nullable deployment
 metadata. Provider descriptor registration is additive so Redis remains available when other
 resource adapters are already registered. Browser provisioning does not imply application readiness.
 Native storage resizing is unavailable in the browser. StatefulSet claim retention deletes its owned
-PVC when the service is deleted, while retaining storage during any replica scale-down.
+PVC when the service is erased, and keeps it while a deleted service has no replicas.
 API updates return `redis-services.storage-resize-unsupported` before mutating desired state when
 capacity changes, avoiding an accepted request which cannot be applied to an immutable claim template.
 
@@ -49,12 +49,14 @@ therefore runs as `Burstable` and not as `Guaranteed`, so Kubernetes stops it ea
 `RedisServices.Application/Commands` holds what a user and a repository can both ask for. The commands name the service,
 its group and its references, as YAML does. This folder is the reference layout for the other features.
 
-| Command          | Sent by                                                 | Result                                                           |
-| ---------------- | ------------------------------------------------------- | ---------------------------------------------------------------- |
-| `CreateRedis`    | `POST /redis-services`                                  | An active service. It takes both steps below in one transaction. |
-| `PrepareRedis`   | GitOps, `Prepare` phase                                 | The service, its registration and an inactive placement          |
-| `ConfigureRedis` | `PUT /redis-services/{name}`, GitOps, `Configure` phase | Tags and compute profile applied, placement active               |
-| `DeleteRedis`    | `DELETE /redis-services/{name}`, GitOps removal         | The service, its connections and its placement are deleting      |
+| Command          | Sent by                                                 | Result                                                                |
+| ---------------- | ------------------------------------------------------- | --------------------------------------------------------------------- |
+| `CreateRedis`    | `POST /redis-services`                                  | An active service. It takes both steps below in one transaction.      |
+| `PrepareRedis`   | GitOps, `Prepare` phase                                 | The service, its registration and an inactive placement               |
+| `ConfigureRedis` | `PUT /redis-services/{name}`, GitOps, `Configure` phase | Tags and compute profile applied, placement active                    |
+| `DeleteRedis`    | `DELETE /redis-services/{name}`, GitOps removal         | The service stops and keeps its volume; its connections are suspended |
+| `RestoreRedis`   | `POST /redis-services/{name}/restore`                   | An active service again, with the same volume and address             |
+| `EraseRedis`     | `POST /redis-services/{name}/erase`                     | The time to restore is over; the retention job removes it             |
 
 - `RedisReferenceResolver` turns names into resources for a user, through the contracts of the features that own them. For
   GitOps it loads the IDs that the plan accepted, so a name that moved to another resource does not redirect an accepted
@@ -86,14 +88,44 @@ name. Without the header the change applies to the current revision. `DELETE` ac
 always sends it. When only the reconciler moved the placement in the meantime, a `PUT` makes up to three attempts, and
 every attempt checks the header again; a GitOps run plans again instead. See [revision conditions](../../../docs/engineering-guidelines.md#revision-conditions).
 
-`DELETE` also removes the service's connections, so a user confirms them first. `GET /redis-services/{name}/deletion`
+`DELETE` also closes the service's connections, so a user confirms them first. `GET /redis-services/{name}/deletion`
 lists them and returns a `confirmation`; `DELETE` takes it as `confirmedConnections` and answers 409
 `redis-services.connections-not-confirmed` when the connections are not exactly those by then. A service without
 connections needs no confirmation. GitOps sends the connections that the approved plan listed instead. See
 [deletion confirmation](../ResourceConnections/README.md#deletion-confirmation).
 
 Repeating a deletion changes nothing and answers 202 again. A service that GitOps prepared but never configured can be
-deleted as well.
+deleted as well; it has no data, so the next run of the retention job removes it.
+
+### Deletion, restore and erasure
+
+A deleted service stops and keeps its volume, name and storage quota for `DeletedResources:Retention`, seven days by
+default. CPU, memory, instance and service count are free again at once. Redis writes a snapshot before its pod ends,
+with the [exceptions of every restart][redis-restart].
+
+- **Restore** works until the deadline, also while Redis still stops. It starts the service with the same volume and
+  address. It needs the released quota again: when that is used up, the restore is refused and the service stays
+  restorable. Its connections open again in the same transaction; the answer names those that
+  [cannot come back](../ResourceConnections/README.md).
+- **Erase now** ends that time early, and nobody can undo it. The answer comes at once, and `RedisRetentionJob` starts
+  the removal within about a minute, as it does at the deadline. It also works while the stop is not confirmed.
+- Once the lifecycle is `Purging`, neither is possible. Storage and name are free after Kubernetes has confirmed the
+  removal.
+
+The stop is a new generation of the same placement (`RedisKubernetesResourceManager.StopAsync`), not its removal, so the
+regular verification repeats it. While the cluster is unreachable or disabled, a deleted Redis can still run. The
+deployment is not `Applied` until the stop is confirmed.
+
+An apply from before the deletion can arrive late, because an expired lease does not stop its worker. Two checks keep it
+from starting a deleted Redis:
+
+- An apply does not touch a StatefulSet without replicas that carries a newer generation.
+- After every apply the adapter reads the lifecycle again. It stops a Redis that was deleted meanwhile, and removes what
+  it wrote for one that was erased. If the server process ends between that write and the check, the regular verification
+  repeats the stop. After a finished erasure nothing repeats it, and the objects of this one apply can stay in the cluster.
+
+GitOps removes a service in the same way, so its run waits until the erasure. A replacement creates the new service only
+after that. Its preview says that there is no Redis until then, and names "Erase now" as the way to go on.
 
 ## Repository declarations
 
@@ -115,8 +147,8 @@ a letter and ends with a letter or digit. REST, declarations and the Mongo schem
 `RedisNameRuleTests` checks them against one table. `RedisStorageSize` and `RedisTag` next to it do the same for the
 storage size and for tags, which must not be blank; `RedisInputRuleTests` checks both entries.
 
-Reads require `pole/redis.read` (Viewer). Create and update require `pole/redis.write`; delete
-requires `pole/redis.delete` (both Member).
+Reads require `pole/redis.read` (Viewer). Create, update and restore require `pole/redis.write`; delete
+and erase require `pole/redis.delete` (both Member).
 
 Read DTOs expose GitOps ownership. The UI disables configuration edits and deletion for owned
 resources; persistence guards enforce the same restriction. Deployment retries remain available.
@@ -183,6 +215,7 @@ The current capability surface is:
 | `PersistCreatedRedis`   | Insert resource and enqueue its created event                   | Redis collection, outbox writer                                 |
 | `PersistUpdatedRedis`   | Revision-fenced replacement and updated event                   | Redis collection, outbox writer                                 |
 | `BeginRedisDeletion`    | Revision-fenced transition to deleting                          | Redis collection                                                |
+| `RedisRetentionJob`     | Transition to purging and removal of the placement              | Redis/deployment collections, transaction runner, outbox writer |
 | `FinalizeRedisDeletion` | Delete completed resource/deployments and enqueue deleted event | Redis/deployment collections, transaction runner, outbox writer |
 
 `RedisFilters` is the pure foundation shared by these operations:
@@ -211,8 +244,8 @@ hierarchy once rather than finding every handler query.
   decision to commit or abort their closed outcome.
 - Expected revision conflicts use named outcome unions. Mongo availability,
   timeout, and unexpected driver exceptions remain exceptions and reach the standard 5xx path.
-- Accepted creation, updates and deletion requests, from the API or GitOps, append one `pole/redis`
-  audit record in the same transaction (see the [Audit README](../Audit/README.md)).
+- Accepted creation, updates, deletions, restores and erasures, from the API or GitOps, append one `pole/redis`
+  audit record in the same transaction. A finished erasure appends one as `pole/redis-retention` (see the [Audit README](../Audit/README.md)).
 
 ## DI and raw Mongo access
 
@@ -249,7 +282,7 @@ future migrations, so changing a common helper cannot alter this historical cont
 
 The schema requires the tenant and resource identity, the complete desired-state specification,
 tags, events, revision, and lifecycle. It also validates the exact discriminator and fields of the
-active and deleting lifecycle variants. This protects every writer, including scripts and future
+active, deleting and purging lifecycle variants. This protects every writer, including scripts and future
 persistence operations, instead of relying only on request validation.
 
 Unknown fields are allowed outside the closed lifecycle variants. This keeps additive document

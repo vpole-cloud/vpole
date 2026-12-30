@@ -29,7 +29,7 @@ internal sealed class MongoLoadRedisConnectionEndpoints(
             .FirstOrDefaultAsync(cancellationToken);
         if (resource is null)
             return new ResourceConnectionDestinationMissing();
-        if (resource.Lifecycle is DeletingRedisLifecycle)
+        if (resource.IsDeleted)
             return new ResourceConnectionDestinationDeleting();
         return Endpoints(resource);
     }
@@ -42,7 +42,7 @@ internal sealed class MongoLoadRedisConnectionEndpoints(
         if (resourceIds.Count == 0)
             return new Dictionary<string, ResourceConnectionEndpointsFound>();
         var resources = await services.Find(RedisFilters.ByIds(tenantId, resourceIds)).ToListAsync(cancellationToken);
-        return resources.Where(resource => resource.Lifecycle is not DeletingRedisLifecycle)
+        return resources.Where(resource => !resource.IsDeleted)
             .ToDictionary(resource => resource.Id, Endpoints, StringComparer.Ordinal);
     }
 
@@ -56,7 +56,7 @@ internal sealed class MongoLoadRedisConnectionEndpoints(
         var matches = await services.Find(RedisFilters.ByName(tenantId, name)).Limit(2).ToListAsync(cancellationToken);
         return ResourceConnectionNameResolution.ResolveUniqueResourceId(
             matches,
-            resource => resource.Lifecycle is not DeletingRedisLifecycle,
+            resource => !resource.IsDeleted,
             resource => resource.Id);
     }
 

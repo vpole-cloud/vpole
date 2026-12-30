@@ -26,6 +26,20 @@ public sealed record GitOpsRedisNativeSnapshot(
 
 public sealed partial class PoleE2EFixture
 {
+    /// <summary>Ends the time in which a deleted Redis can be restored. The retention job then removes it.</summary>
+    public async Task EraseRedisAsync(string name, CancellationToken ct)
+    {
+        using var request = CreateAuthenticatedRequest(
+            HttpMethod.Post,
+            $"/api/v1/redis-services/{name}/erase",
+            Alpha,
+            Alpha.DefaultTenantId);
+        using var response = await Api.SendAsync(request, ct);
+        Assert.True(
+            response.StatusCode is HttpStatusCode.Accepted or HttpStatusCode.NotFound,
+            $"The erasure of a deleted Redis returned {(int)response.StatusCode}.");
+    }
+
     public async Task<GitOpsRedisNativeSnapshot> WaitForGitOpsRedisNativeAsync(string redisId, CancellationToken ct)
     {
         var placement = await GitOpsPlacementAsync(redisId, ct);

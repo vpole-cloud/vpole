@@ -36,7 +36,7 @@ public sealed class DependencyBrowserE2ETests(
             await fixture.EnsureSourceBuildInfrastructureReadyAsync(ct);
         }
 
-        var resources = new TestResourceScope("application dependency browser E2E", timings: _timings);
+        var resources = new TestResourceScope("application dependency browser E2E", TimeSpan.FromMinutes(5), _timings);
         await resources.RunAsync(async () =>
         {
             resources.Defer(
@@ -407,6 +407,8 @@ public sealed class DependencyBrowserE2ETests(
     {
         using var timing = _timings.Measure("e2e.cleanup.DeleteResourceAsync");
         await DeleteIfPresentAsync($"/api/v1/{route}/{name ?? id}", ct);
+        if (route == "redis-services")
+            await fixture.EraseRedisAsync(name!, ct);
         await WaitForResourceDeletionAsync(route, id, ct);
     }
 

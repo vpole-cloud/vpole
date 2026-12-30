@@ -51,7 +51,7 @@ public sealed class RedisGitOpsDomainTests
             Assert.Equal(0, restored.PlanningFence);
         }
 
-        Assert.Throws<InvalidOperationException>(() => configured.BeginDeletion(DateTime.UtcNow)
+        Assert.Throws<InvalidOperationException>(() => configured.BeginDeletion(DateTime.UtcNow, TimeSpan.FromDays(7))
             .ActivatePrepared(ImmutableHashSet<string>.Empty));
     }
 }

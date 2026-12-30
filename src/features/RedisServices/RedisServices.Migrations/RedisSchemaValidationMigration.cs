@@ -97,15 +97,16 @@ public sealed class RedisSchemaValidationMigration : IMigration
         private static BsonDocument LifecycleSchema() => OneOf(
             LifecycleVariant("PreparedRedisLifecycle"),
             LifecycleVariant("ActiveRedisLifecycle"),
-            LifecycleVariant("DeletingRedisLifecycle", "RequestedAtUtc"));
+            LifecycleVariant("DeletingRedisLifecycle", "RequestedAtUtc", "DeletionDeadlineUtc"),
+            LifecycleVariant("PurgingRedisLifecycle", "RequestedAtUtc", "DeletionDeadlineUtc"));
 
-        private static BsonDocument LifecycleVariant(string discriminator, string? dateProperty = null) =>
-            dateProperty is null
-                ? ClosedObject(["_t"], ("_t", AllowedValue(new BsonArray { "RedisLifecycle", discriminator })))
-                : ClosedObject(
-                    ["_t", dateProperty],
+        private static BsonDocument LifecycleVariant(string discriminator, params string[] dateProperties) =>
+            ClosedObject(
+                ["_t", .. dateProperties],
+                [
                     ("_t", AllowedValue(new BsonArray { "RedisLifecycle", discriminator })),
-                    (dateProperty, Type("date")));
+                    .. dateProperties.Select(property => (property, Type("date"))),
+                ]);
 
         private static BsonDocument Object(BsonArray required, params (string Name, BsonDocument Schema)[] properties)
         {

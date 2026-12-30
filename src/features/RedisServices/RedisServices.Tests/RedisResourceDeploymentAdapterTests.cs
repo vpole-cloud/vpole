@@ -110,7 +110,8 @@ public sealed class RedisResourceDeploymentAdapterTests
         Assert.Equal($"redis-cache-svc.{KubernetesNamespace}.svc.cluster.local", endpoint.Host);
         Assert.Equal(6379, endpoint.Port);
         Assert.Equal("redis", endpoint.Scheme);
-        Assert.Equal([(TenantId, ResourceId)], loader.Requests);
+        // Before the write and after it.
+        Assert.Equal([(TenantId, ResourceId), (TenantId, ResourceId)], loader.Requests);
         Assert.NotNull(api.Get<V1Service>(KubernetesNamespace, "redis-cache-svc"));
 
         var statefulSet = api.Get<V1StatefulSet>(KubernetesNamespace, "redis-cache")!;

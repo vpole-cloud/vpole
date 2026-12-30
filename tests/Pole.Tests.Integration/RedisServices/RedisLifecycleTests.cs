@@ -67,7 +67,7 @@ public sealed class RedisLifecycleTests(
         using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();
         var result = await Services.GetRequiredService<BeginRedisDeletion>()(
-            new RedisDeletion(current, current.BeginDeletion(DateTime.UtcNow)),
+            new RedisDeletion(current, current.BeginDeletion(DateTime.UtcNow, TimeSpan.FromDays(7))),
             session);
         if (gitOwned)
         {
@@ -104,7 +104,7 @@ public sealed class RedisLifecycleTests(
 
     [Theory]
     [InlineData("RedisService")]
-    public async Task Workload_removal_is_atomic_with_quota_and_deployment_and_waits_for_finalization(string kind)
+    public async Task Workload_removal_stops_the_placement_atomically_with_the_quota_and_keeps_the_storage(string kind)
     {
         var resource = await Seed(kind);
         var provider = Services.GetServices<IDeclarativeResourceLifecycleProvider>().Single(item => item.Kind == kind);
@@ -118,6 +118,9 @@ public sealed class RedisLifecycleTests(
         };
         await usages.InsertOneAsync(initial);
         var baselineEvents = await DbContext.OutboxMessages.CountDocumentsAsync(_ => true);
+        var running = await DbContext.ResourceDeployments
+            .Find(item => item.ResourceId == resource.ResourceId)
+            .SingleAsync();
         using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();
         var snapshot = Assert.IsType<GitLifecycleResourceSnapshot>(
@@ -142,10 +145,14 @@ public sealed class RedisLifecycleTests(
                 .Presence);
         await session.AbortTransactionAsync();
         Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(resource, snapshot.Version)).Value);
-        Assert.True(await DbContext.OutboxMessages.CountDocumentsAsync(_ => true) > baselineEvents);
+        var stopping = await DbContext.ResourceDeployments
+            .Find(item => item.ResourceId == resource.ResourceId)
+            .SingleAsync();
+        Assert.Equal(ResourceDeploymentOperation.Apply, stopping.DesiredOperation);
+        Assert.Equal(running.DesiredGeneration + 1, stopping.DesiredGeneration);
         var released = await usages.Find(item => item.TenantId == Data.TenantId).SingleAsync();
         Assert.Equal(0, QuotaValues.GetValue(released.Values, CpuQuota.QuotaKey));
-        Assert.Equal(90, QuotaValues.GetValue(released.Values, StorageQuota.QuotaKey));
+        Assert.Equal(100, QuotaValues.GetValue(released.Values, StorageQuota.QuotaKey));
         var eventCount = await DbContext.OutboxMessages.CountDocumentsAsync(_ => true);
         session.StartTransaction();
         var pending = Assert.IsType<GitLifecycleResourceSnapshot>(
@@ -214,7 +221,7 @@ public sealed class RedisLifecycleTests(
     }
 
     [Fact]
-    public async Task Deletion_intent_survives_runtime_claim_and_completion_but_rejects_managed_changes()
+    public async Task Deleted_service_accepts_progress_of_its_placement_but_no_change_of_its_own()
     {
         var resource = await Seed("RedisService");
         var provider = Services.GetServices<IDeclarativeResourceLifecycleProvider>()
@@ -254,83 +261,16 @@ public sealed class RedisLifecycleTests(
         var deployment = await DbContext.ResourceDeployments
             .Find(item => item.ResourceId == resource.ResourceId)
             .SingleAsync();
-        var start = deployment.UpdatedAtUtc.AddSeconds(1);
-        var claim = Id();
-        var reconciling = deployment.Start(
-            deployment.DesiredGeneration,
-            ResourceDeploymentOperation.Delete,
-            claim,
-            start,
-            start.AddMinutes(2));
-        await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == deployment.Id, reconciling);
-        Assert.Equal(baseline.Documents, (await Read()).Documents);
-        var completed = reconciling.Complete(
-            deployment.DesiredGeneration,
-            ResourceDeploymentOperation.Delete,
-            claim,
-            [],
-            start.AddSeconds(1));
-        await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == deployment.Id, completed);
+        // The stop, its regular check and the removal of the placement belong to the deletion.
+        await DbContext.ResourceDeployments.ReplaceOneAsync(
+            item => item.Id == deployment.Id,
+            deployment.RequestDeletion(deployment.UpdatedAtUtc.AddSeconds(1), deployment.ResourceRevision + 1));
         Assert.Equal(baseline.Documents, (await Read()).Documents);
 
-        var selectors = completed with
-        {
-            ResolvedPlacement = completed.ResolvedPlacement with
-            {
-                Compute = completed.ResolvedPlacement.Compute with
-                {
-                    NodeSelector = ImmutableList.Create(
-                        ResolvedComputeNodeSelector.Create("zone", "one"),
-                        ResolvedComputeNodeSelector.Create("pool", "two")),
-                },
-            },
-        };
-        await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == deployment.Id, selectors);
-        var ordered = await Read();
-        var reversed = selectors with
-        {
-            ResolvedPlacement = selectors.ResolvedPlacement with
-            {
-                Compute = selectors.ResolvedPlacement.Compute with
-                {
-                    NodeSelector = selectors.ResolvedPlacement.Compute.NodeSelector.Reverse().ToImmutableList(),
-                },
-            },
-        };
-        await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == deployment.Id, reversed);
-        Assert.Equal(ordered.Documents, (await Read()).Documents);
-
-        var changes = new[]
-        {
-            completed with { DesiredGeneration = completed.DesiredGeneration + 1 },
-            completed with { ResourceRevision = completed.ResourceRevision + 1 },
-            completed with { FixedReplicas = completed.FixedReplicas + 1 },
-            completed with
-            {
-                ResolvedPlacement = completed.ResolvedPlacement with
-                {
-                    Storage = completed.ResolvedPlacement.Storage! with { StorageClassName = "changed" },
-                },
-            },
-            completed with
-            {
-                ResolvedPlacement = completed.ResolvedPlacement with
-                {
-                    Compute = completed.ResolvedPlacement.Compute with { ComputeProfileId = Id() },
-                },
-            },
-        };
-        foreach (var changed in changes)
-        {
-            await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == deployment.Id, changed);
-            Assert.False(baseline.Documents.SequenceEqual((await Read()).Documents));
-        }
-
-        await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == deployment.Id, completed);
         await Services.GetRequiredService<IMongoCollection<Redis>>()
             .UpdateOneAsync(
                 item => item.Id == resource.ResourceId,
-                Builders<Redis>.Update.Set(item => item.Tags, ImmutableHashSet.Create("changed")));
+                Builders<Redis>.Update.Inc(item => item.Revision, 1));
         Assert.False(baseline.Documents.SequenceEqual((await Read()).Documents));
     }
 
@@ -349,11 +289,13 @@ public sealed class RedisLifecycleTests(
         session.StartTransaction();
         var request = new ReadLifecycleWarningsRequest(before.TenantId, before.Id, action, []);
         var codes = await provider.ReadLifecycleWarningsAsync(request, session, default);
+        string[] expected =
+        [
+            "PersistentVolumeReclaimPolicyDeterminesDataRetention", "RedisDataRetainedUntilDeletionDeadline",
+            "RedisPersistentVolumeClaimsDeleted",
+        ];
         Assert.Equal(
-            new[]
-            {
-                "PersistentVolumeReclaimPolicyDeterminesDataRetention", "RedisPersistentVolumeClaimsDeleted",
-            },
+            action == GitLifecycleAction.Replace ? [.. expected, "RedisReplacementWaitsForErasure"] : expected,
             codes.Order(StringComparer.Ordinal));
         Assert.Empty(await provider.ReadLifecycleWarningsAsync(request with { TenantId = Id() }, session, default));
         Assert.Empty(await provider.ReadLifecycleWarningsAsync(request with { ResourceId = Id() }, session, default));

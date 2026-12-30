@@ -171,6 +171,7 @@ if (!generatingOpenApiDocument)
         .ScheduleSecretProjectionRecurringJobs()
         .SchedulePostgresManagedDatabaseRecurringJobs()
         .ScheduleSeaweedFSRecurringJobs()
+        .ScheduleRedisRecurringJobs()
         .ScheduleContainerRegistryRecurringJobs();
 }
 

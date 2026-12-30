@@ -6,6 +6,7 @@ using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 using Pole.Features.Shared.Models;
 using Pole.Multitenancy.Primitives;
+using Pole.Workloads;
 
 namespace Pole.Features.RedisServices.Domain;
 
@@ -24,6 +25,9 @@ public sealed record Redis(
     RedisLifecycle Lifecycle
 ) : IResourceGroupOwned
 {
+    /// <summary>A user or Git deleted it, and its data is kept or being erased. Nobody can use or configure it.</summary>
+    public bool IsDeleted => Lifecycle is DeletingRedisLifecycle or PurgingRedisLifecycle;
+
     public Redis ActivatePrepared(ImmutableHashSet<string> tags)
     {
         ArgumentNullException.ThrowIfNull(tags);
@@ -38,23 +42,40 @@ public sealed record Redis(
         };
     }
 
-    public Redis BeginDeletion(DateTime requestedAtUtc)
+    /// <summary>Keeps the data of an active service until the deadline. A prepared one is due for its erasure at once.</summary>
+    public Redis BeginDeletion(DateTime nowUtc, TimeSpan retention)
     {
-        if (Lifecycle is DeletingRedisLifecycle)
+        if (IsDeleted)
             return this;
 
-        var normalizedRequestedAtUtc = requestedAtUtc.Kind switch
-        {
-            DateTimeKind.Utc => requestedAtUtc,
-            DateTimeKind.Local => requestedAtUtc.ToUniversalTime(),
-            _ => DateTime.SpecifyKind(requestedAtUtc, DateTimeKind.Utc),
-        };
-        return this with
-        {
-            Lifecycle = new DeletingRedisLifecycle(normalizedRequestedAtUtc),
-            Revision = checked(Revision + 1),
-        };
+        // A prepared service never stored data, and a restore would skip its Configure step.
+        var window = RetentionWindow.Start(nowUtc, Lifecycle is PreparedRedisLifecycle ? TimeSpan.Zero : retention);
+        return NextRevision(new DeletingRedisLifecycle(window.StartedAtUtc, window.EndsAtUtc));
     }
+
+    public Redis Restore(DateTime nowUtc) => Lifecycle.IsRestorable(nowUtc)
+        ? NextRevision(new ActiveRedisLifecycle())
+        : throw new InvalidOperationException("The Redis service cannot be restored.");
+
+    /// <summary>
+    ///     The deadline becomes now, and the retention job erases the data as it does at every deadline. So there is one
+    ///     way to erase, and after this nobody can restore.
+    /// </summary>
+    public Redis EraseNow(DateTime nowUtc) =>
+        Lifecycle is DeletingRedisLifecycle deleting && Lifecycle.IsRestorable(nowUtc)
+            ? NextRevision(deleting with { DeletionDeadlineUtc = deleting.Window.End(nowUtc).EndsAtUtc })
+            : throw new InvalidOperationException("Only a deleted service that can still be restored can be erased.");
+
+    public Redis BeginPurge(DateTime nowUtc) =>
+        Lifecycle is DeletingRedisLifecycle deleting && deleting.Window.IsOver(nowUtc)
+            ? NextRevision(new PurgingRedisLifecycle(deleting.RequestedAtUtc, deleting.DeletionDeadlineUtc))
+            : throw new InvalidOperationException("Only a deleted service whose deadline has passed can be erased.");
+
+    private Redis NextRevision(RedisLifecycle lifecycle) => this with
+    {
+        Lifecycle = lifecycle,
+        Revision = checked(Revision + 1),
+    };
 }
 
 public sealed record RedisSpec(
@@ -67,16 +88,43 @@ public sealed record Storage(
 );
 
 [BsonDiscriminator(RootClass = true)]
-[BsonKnownTypes(typeof(PreparedRedisLifecycle), typeof(ActiveRedisLifecycle), typeof(DeletingRedisLifecycle))]
+[BsonKnownTypes(
+    typeof(PreparedRedisLifecycle),
+    typeof(ActiveRedisLifecycle),
+    typeof(DeletingRedisLifecycle),
+    typeof(PurgingRedisLifecycle))]
 public abstract record RedisLifecycle;
 
 public sealed record PreparedRedisLifecycle : RedisLifecycle;
 
 public sealed record ActiveRedisLifecycle : RedisLifecycle;
 
+/// <summary>Stopped, with its data kept until the deadline.</summary>
 public sealed record DeletingRedisLifecycle(
-    DateTime RequestedAtUtc
+    DateTime RequestedAtUtc,
+    DateTime DeletionDeadlineUtc
+) : RedisLifecycle
+{
+    internal RetentionWindow Window => new(RequestedAtUtc, DeletionDeadlineUtc);
+}
+
+/// <summary>The deadline has passed, and the data is being erased. The document goes when that is confirmed.</summary>
+public sealed record PurgingRedisLifecycle(
+    DateTime RequestedAtUtc,
+    DateTime DeletionDeadlineUtc
 ) : RedisLifecycle;
+
+public static class RedisLifecycleRules
+{
+    /// <summary>A restore is possible only while the stored deadline has not passed.</summary>
+    public static bool IsRestorable(this RedisLifecycle lifecycle, DateTime nowUtc) =>
+        lifecycle is DeletingRedisLifecycle deleting && !deleting.Window.IsOver(nowUtc);
+
+    /// <summary>The data waits for its erasure or is being erased, and nothing can bring it back.</summary>
+    public static bool IsBeingErased(this RedisLifecycle lifecycle, DateTime nowUtc) =>
+        lifecycle is PurgingRedisLifecycle ||
+        (lifecycle is DeletingRedisLifecycle deleting && deleting.Window.IsOver(nowUtc));
+}
 
 public static class RedisFactory
 {

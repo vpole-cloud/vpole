@@ -41,12 +41,15 @@ public sealed class RedisStopKubernetesTests(
         var claim = await ClaimAsync(manifest, ct);
         var service = await ServiceAsync(manifest, ct);
 
-        await StopAsync(manifest, ct);
+        await StopAsync(manifest, generation: 2, ct);
         Step(journal, "stopped");
+        // An apply from before the deletion must not start Redis again.
+        Assert.IsType<RedisKubernetesStoppedLater>(await TryApplyAsync(manifest, generation: 1, ct));
+        Assert.Empty((await Kubernetes.CoreV1.ListNamespacedPodAsync(NamespaceName, cancellationToken: ct)).Items);
         Assert.Equal(claim.Metadata.Uid, (await ClaimAsync(manifest, ct)).Metadata.Uid);
 
-        // The manifest always has one replica. So an ordinary apply restores Redis, and a late one would start it too.
-        await ApplyAsync(manifest, generation: 2, ct);
+        // The manifest always has one replica, so an ordinary apply restores Redis.
+        await ApplyAsync(manifest, generation: 3, ct);
         await WaitUntilReadyAsync(manifest, ct);
         Step(journal, "started");
         Assert.Equal("kept", await UseAsync(manifest, database => database.StringGetAsync("before"), ct));
@@ -56,12 +59,9 @@ public sealed class RedisStopKubernetesTests(
         // The service has no address of its own: applications find Redis by the name of the service.
         Assert.Equal(service.Metadata.Uid, (await ServiceAsync(manifest, ct)).Metadata.Uid);
 
-        await StopAsync(manifest, ct);
+        await StopAsync(manifest, generation: 4, ct);
         Assert.IsType<RedisKubernetesDeleted>(
-            (await RedisKubernetesResourceManager.DeleteAsync(
-                Kubernetes,
-                new RedisKubernetesCleanup(manifest.Redis.Name, NamespaceName, manifest.PlacementIdentity),
-                ct)).Value);
+            (await RedisKubernetesResourceManager.DeleteAsync(Kubernetes, Cleanup(manifest), ct)).Value);
         await TestWait.UntilAsync(
             async token =>
                 (await Kubernetes.CoreV1.ListNamespacedPersistentVolumeClaimAsync(
@@ -118,20 +118,33 @@ public sealed class RedisStopKubernetesTests(
     private async Task ApplyAsync(
         RedisInKubernetes manifest,
         long generation,
-        CancellationToken ct) => Assert.IsType<RedisKubernetesApplied>(
-        (await RedisKubernetesResourceManager.ApplyAsync(
-            Kubernetes,
-            manifest,
-            RedisResourceDeploymentMetadata.Create(generation, DateTime.UtcNow),
-            ct)).Value);
+        CancellationToken ct) => Assert.IsType<RedisKubernetesApplied>(await TryApplyAsync(manifest, generation, ct));
 
-    private async Task StopAsync(RedisInKubernetes manifest, CancellationToken ct)
+    private async Task<object?> TryApplyAsync(
+        RedisInKubernetes manifest,
+        long generation,
+        CancellationToken ct) => (await RedisKubernetesResourceManager.ApplyAsync(
+        Kubernetes,
+        manifest,
+        RedisResourceDeploymentMetadata.Create(generation, DateTime.UtcNow),
+        ct)).Value;
+
+    private RedisKubernetesCleanup Cleanup(RedisInKubernetes manifest) => new(
+        manifest.Redis.Name,
+        NamespaceName,
+        manifest.PlacementIdentity);
+
+    private async Task StopAsync(
+        RedisInKubernetes manifest,
+        long generation,
+        CancellationToken ct)
     {
-        await Kubernetes.AppsV1.PatchNamespacedStatefulSetScaleAsync(
-            new V1Patch(new { spec = new { replicas = 0 } }, V1Patch.PatchType.MergePatch),
-            manifest.StatefulSetName,
-            NamespaceName,
-            cancellationToken: ct);
+        Assert.IsType<RedisKubernetesStopped>(
+            (await RedisKubernetesResourceManager.StopAsync(
+                Kubernetes,
+                Cleanup(manifest),
+                RedisResourceDeploymentMetadata.Create(generation, DateTime.UtcNow),
+                ct)).Value);
         await TestWait.UntilAsync(
             async token =>
                 (await Kubernetes.CoreV1.ListNamespacedPodAsync(NamespaceName, cancellationToken: token)).Items.Count ==

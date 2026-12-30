@@ -8,6 +8,7 @@ using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.RedisServices.Application.Lifecycle;
 using Pole.Features.RedisServices.Application.Services;
+using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.StorageProfiles.Contracts;
@@ -28,9 +29,11 @@ public sealed record RedisStorageSpec(
 );
 
 /// <summary>The service a command created or changed, with its placement.</summary>
+/// <param name="LostConnections">Only after a restore.</param>
 public sealed record RedisSaved(
     string RedisId,
-    PlacementSummaryDto Placement
+    PlacementSummaryDto Placement,
+    LostResourceConnections? LostConnections = null
 );
 
 public enum RedisReference
@@ -57,6 +60,16 @@ public sealed record RedisRevisionChanged(
 );
 
 public sealed record RedisUpdateUnavailable(
+    string RedisId
+);
+
+/// <summary>The service is not deleted, or its deletion deadline has passed.</summary>
+public sealed record RedisRestoreUnavailable(
+    string RedisId
+);
+
+/// <summary>The service is not deleted, so there is nothing to erase yet.</summary>
+public sealed record RedisEraseUnavailable(
     string RedisId
 );
 
@@ -91,6 +104,8 @@ public union RedisCommandError(
     RedisRevisionChanged,
     RedisUpdateConflict,
     RedisUpdateUnavailable,
+    RedisRestoreUnavailable,
+    RedisEraseUnavailable,
     RedisStorageProfileChangeNotAllowed,
     RedisStorageResizeUnsupported,
     RedisGitOwnedConfiguration,

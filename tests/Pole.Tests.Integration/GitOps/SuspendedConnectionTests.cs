@@ -38,8 +38,8 @@ using Xunit;
 namespace Pole.Tests.Integration.GitOps;
 
 /// <summary>
-///     The connections of a resource that is deleted but can be restored. SeaweedFS is the only such resource, and it is
-///     never a source, so the cases about both ends suspend the connections of web services directly.
+///     The connections of a resource that is deleted but can be restored. SeaweedFS is never a source, so
+///     the cases about both ends suspend the connections of web services directly.
 /// </summary>
 [Collection(IntegrationTestCollection.Global4)]
 public sealed class SuspendedConnectionTests(

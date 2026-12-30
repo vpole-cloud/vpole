@@ -40,6 +40,9 @@ public sealed class RedisResourceDeploymentAdapter(
                 "The logical Redis resource no longer exists.",
                 retryable: false);
 
+        if (redis.Lifecycle is DeletingRedisLifecycle)
+            return await StopAsync(context, redis, cancellationToken);
+
         if (redis.Lifecycle is not ActiveRedisLifecycle)
             return ResourceDeploymentAdapterResult.Failed.Create(
                 "RedisNotActive",
@@ -74,6 +77,9 @@ public sealed class RedisResourceDeploymentAdapter(
             inKubernetes,
             metadata,
             cancellationToken);
+        // A failed apply can have written the StatefulSet too.
+        if (await UndoIfDeletedAsync(context, redis, cancellationToken) is { } undone)
+            return undone;
         if (applyResult is RedisKubernetesApplyFailed)
             return ResourceDeploymentAdapterResult.Failed.Create(
                 "KubernetesApplyFailed",
@@ -87,6 +93,11 @@ public sealed class RedisResourceDeploymentAdapter(
                 retryable: true);
         if (applyResult is RedisKubernetesOwnershipConflict applyConflict)
             return OwnershipConflict(applyConflict);
+        if (applyResult is RedisKubernetesStoppedLater)
+            return ResourceDeploymentAdapterResult.Failed.Create(
+                "RedisStoppedLater",
+                "A newer request has stopped this Redis, so this one did not start it.",
+                retryable: true);
 
         return ResourceDeploymentAdapterResult.Succeeded.Create(
         [
@@ -98,6 +109,62 @@ public sealed class RedisResourceDeploymentAdapter(
         ]);
     }
 
+    /// <summary>
+    ///     An apply can outlive its lease, and Redis can be deleted meanwhile. The stop then finds no StatefulSet, and this
+    ///     apply creates one afterwards. So whoever has written looks again: a deleted Redis stops, and an erased one goes.
+    /// </summary>
+    private async Task<ResourceDeploymentAdapterResult?> UndoIfDeletedAsync(
+        ResourceDeploymentReconciliationContext context,
+        Redis applied,
+        CancellationToken cancellationToken)
+    {
+        var current = await loadRedisById(
+            context.Deployment.TenantId,
+            context.Deployment.ResourceId,
+            cancellationToken);
+        if (current?.Lifecycle is ActiveRedisLifecycle)
+            return null;
+        if (current?.Lifecycle is DeletingRedisLifecycle)
+            return await StopAsync(context, current, cancellationToken);
+
+        return
+            await RemoveAsync(context, applied.Name, cancellationToken) is ResourceDeploymentAdapterResult.Failed failed
+                ? failed
+                : ResourceDeploymentAdapterResult.Failed.Create(
+                    "RedisNotActive",
+                    "The Redis resource was erased during this deployment.",
+                    retryable: false);
+    }
+
+    private async Task<ResourceDeploymentAdapterResult> StopAsync(
+        ResourceDeploymentReconciliationContext context,
+        Redis redis,
+        CancellationToken cancellationToken)
+    {
+        var kubernetes = await kubernetesClientProvider.GetAsync(
+            context.Deployment.Placement.DeploymentTargetId,
+            cancellationToken);
+        return await RedisKubernetesResourceManager.StopAsync(
+                kubernetes,
+                Cleanup(context, redis.Name),
+                RedisResourceDeploymentMetadata.Create(
+                    context.Deployment.DesiredGeneration,
+                    context.Deployment.UpdatedAtUtc),
+                cancellationToken) switch
+            {
+                RedisKubernetesStopped => ResourceDeploymentAdapterResult.Succeeded.Create(),
+                RedisKubernetesStartedLater => ResourceDeploymentAdapterResult.Failed.Create(
+                    "RedisStartedLater",
+                    "A newer request has started this Redis, so this one did not stop it.",
+                    retryable: true),
+                RedisKubernetesApplyFailed => ResourceDeploymentAdapterResult.Failed.Create(
+                    "KubernetesStopFailed",
+                    "Kubernetes could not stop Redis.",
+                    retryable: true),
+                RedisKubernetesOwnershipConflict conflict => OwnershipConflict(conflict),
+            };
+    }
+
     public async Task<ResourceDeploymentAdapterResult> DeleteAsync(
         ResourceDeploymentReconciliationContext context,
         CancellationToken cancellationToken = default)
@@ -106,10 +173,6 @@ public sealed class RedisResourceDeploymentAdapter(
         if (validationFailure is not null)
             return validationFailure;
 
-        var kubernetes = await kubernetesClientProvider.GetAsync(
-            context.Deployment.Placement.DeploymentTargetId,
-            cancellationToken);
-
         var redis = await loadRedisById(context.Deployment.TenantId, context.Deployment.ResourceId, cancellationToken);
         if (redis is null)
             return ResourceDeploymentAdapterResult.Failed.Create(
@@ -117,15 +180,29 @@ public sealed class RedisResourceDeploymentAdapter(
                 "The logical Redis resource no longer exists.",
                 retryable: false);
 
+        return await RemoveAsync(context, redis.Name, cancellationToken);
+    }
+
+    private async Task<ResourceDeploymentAdapterResult> RemoveAsync(
+        ResourceDeploymentReconciliationContext context,
+        string redisName,
+        CancellationToken cancellationToken)
+    {
+        var kubernetes = await kubernetesClientProvider.GetAsync(
+            context.Deployment.Placement.DeploymentTargetId,
+            cancellationToken);
         var deleteResult = await RedisKubernetesResourceManager.DeleteAsync(
             kubernetes,
-            new RedisKubernetesCleanup(redis.Name, context.Deployment.Placement.KubernetesNamespace, Identity(context)),
+            Cleanup(context, redisName),
             cancellationToken);
 
         return deleteResult is RedisKubernetesOwnershipConflict deleteConflict
             ? OwnershipConflict(deleteConflict)
             : ResourceDeploymentAdapterResult.Succeeded.Create();
     }
+
+    private static RedisKubernetesCleanup Cleanup(ResourceDeploymentReconciliationContext context, string redisName) =>
+        new(redisName, context.Deployment.Placement.KubernetesNamespace, Identity(context));
 
     private static WorkloadIdentityLabels Identity(ResourceDeploymentReconciliationContext context) => new(
         context.Deployment.TenantId,

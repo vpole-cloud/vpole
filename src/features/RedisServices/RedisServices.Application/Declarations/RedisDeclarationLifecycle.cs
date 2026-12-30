@@ -1,8 +1,6 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using System.Security.Cryptography;
-using System.Text.Json;
 using MongoDB.Driver;
 using Pole.Actors;
 using Pole.Features.ComputeProfiles.Contracts;
@@ -34,6 +32,11 @@ internal sealed class RedisDeclarationLifecycle(
     IMediator mediator
 )
 {
+    public const string RetainedUntilDeadlineWarning = "RedisDataRetainedUntilDeletionDeadline";
+
+    /// <summary>The old service stops at once, and the new one starts only when the old one is erased.</summary>
+    public const string ReplacementWaitsForErasureWarning = "RedisReplacementWaitsForErasure";
+
     public string DependencyOwner => "RedisServices";
 
     public async Task<ReadLifecycleResourceOutcome> ReadLifecycleAsync(
@@ -55,7 +58,7 @@ internal sealed class RedisDeclarationLifecycle(
         return new GitLifecycleResourceSnapshot(
             request.Resource,
             LifecycleVersions(current, placements),
-            current.Lifecycle is DeletingRedisLifecycle ? GitLifecyclePresence.Deleting : GitLifecyclePresence.Active,
+            current.IsDeleted ? GitLifecyclePresence.Deleting : GitLifecyclePresence.Active,
             GitLifecycleProtection.ProtectedData,
             GitLifecycleVersionSemantics.ManagedConfiguration);
     }
@@ -130,8 +133,8 @@ internal sealed class RedisDeclarationLifecycle(
         // Only a creation or a change has these answers.
         RedisServiceNameAlreadyExists or RedisReferenceUnavailable or DeploymentTargetNewWorkloadAdmissionError
             or ComputeProfileResolutionError or StorageProfileResolutionError or ResourceRegistrationMutationError
-            or CreateResourceDeploymentError or RedisUpdateConflict or RedisUpdateUnavailable
-            or RedisStorageProfileChangeNotAllowed or RedisStorageResizeUnsupported
+            or CreateResourceDeploymentError or RedisUpdateConflict or RedisUpdateUnavailable or RedisRestoreUnavailable
+            or RedisEraseUnavailable or RedisStorageProfileChangeNotAllowed or RedisStorageResizeUnsupported
             or QuotaExecutionError => Blocked(RedisDeclarationError.UnexpectedOperation),
     };
 
@@ -195,67 +198,28 @@ internal sealed class RedisDeclarationLifecycle(
         return new DeclarationFenced();
     }
 
+    /// <summary>
+    ///     The stop and the erasure of a deleted service move its placement, so then only the service itself identifies the
+    ///     reviewed state.
+    /// </summary>
     private static DeclarationVersionToken LifecycleVersions(
         Redis resource,
         LoadResourceDeploymentPlanningSnapshotOutcome placements) => new(
     [
         new DeclarationDocumentVersion(DeclarationVersionKeys.Resource(Kind, resource.Id), resource.Revision),
         new DeclarationDocumentVersion(DeclarationVersionKeys.PlanningFence(Kind, resource.Id), resource.PlanningFence),
-        .. placements is ResourceDeploymentPlanningSnapshot found
-            ? found.Items.SelectMany(item => LifecyclePlacementVersions(item, resource))
-            : [],
-    ]);
-
-    private static IReadOnlyList<DeclarationDocumentVersion> LifecyclePlacementVersions(
-        ResourceDeploymentPlanningItem item,
-        Redis resource)
-    {
-        if (resource.Lifecycle is not DeletingRedisLifecycle || item.State != ResourceDeploymentPlanningState.Deleting)
-            return
-            [
+        .. !resource.IsDeleted && placements is ResourceDeploymentPlanningSnapshot found
+            ? found.Items.SelectMany(item => new[]
+            {
                 new DeclarationDocumentVersion(
                     ResourceDeploymentVersionKeys.DesiredGeneration(item.DeploymentId),
                     item.DesiredGeneration),
                 new DeclarationDocumentVersion(
                     ResourceDeploymentVersionKeys.ResourceRevision(item.DeploymentId),
                     item.ResourceRevision),
-            ];
-        var intent = new
-        {
-            item.ResourceGroupId,
-            item.IsolationScopeId,
-            item.DeploymentTargetId,
-            item.FixedReplicas,
-            compute = new
-            {
-                item.Compute.ComputeProfileId,
-                configuration = ComputeProjection(item.Compute),
-            },
-            item.Storage,
-            ingress = item.Ingress is { } ingress
-                ? new
-                {
-                    ingress.IngressClassName,
-                    ingress.ClusterIssuerName,
-                    ingress.PublicBaseDomain,
-                    hostnames = ingress.Hostnames.Order(StringComparer.Ordinal),
-                }
-                : null,
-            ownerGroupId = resource.ResourceGroupId,
-            resource.Spec,
-            tags = resource.Tags.Order(StringComparer.Ordinal),
-            item.DeploymentTargetConfigurationRevision,
-            item.DesiredGeneration,
-            item.ResourceRevision,
-        };
-        var hash = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(intent)));
-        return
-        [
-            new DeclarationDocumentVersion(
-                ResourceDeploymentVersionKeys.DeleteIntent(item.DeploymentId, hash),
-                item.DesiredGeneration),
-        ];
-    }
+            })
+            : [],
+    ]);
 
     private static bool SameLifecycleVersions(DeclarationVersionToken left, DeclarationVersionToken right) => left
         .Documents
@@ -276,6 +240,13 @@ internal sealed class RedisDeclarationLifecycle(
             return [];
 
         // RedisInKubernetes requests native PVC deletion through StatefulSet WhenDeleted=Delete.
-        return ["RedisPersistentVolumeClaimsDeleted", "PersistentVolumeReclaimPolicyDeterminesDataRetention"];
+        string[] warnings =
+        [
+            RetainedUntilDeadlineWarning, "RedisPersistentVolumeClaimsDeleted",
+            "PersistentVolumeReclaimPolicyDeterminesDataRetention"
+        ];
+        return request.Action == GitLifecycleAction.Replace
+            ? [ReplacementWaitsForErasureWarning, .. warnings]
+            : warnings;
     }
 }

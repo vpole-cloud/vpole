@@ -37,6 +37,9 @@ import { RedisConfiguration } from './RedisConfiguration'
 import { RedisConnect } from './RedisConnect'
 import { RedisDeletionDialog } from './RedisDeletionDialog'
 
+const isDeleted = (lifecycle: RedisService['lifecycle']) =>
+  lifecycle === 'Deleting' || lifecycle === 'Purging'
+
 export function RedisPage({ id, section }: { id: string; section: string }) {
   const { api, navigation } = useAppServices()
   const origin = useProviderInvalidation(api)
@@ -55,7 +58,7 @@ export function RedisPage({ id, section }: { id: string; section: string }) {
   const reconciling = Boolean(
     redis &&
     !missing &&
-    (redis.lifecycle === 'Deleting' || (redis.placement && isUnsettled(redis.placement))),
+    (redis.lifecycle === 'Purging' || (redis.placement && isUnsettled(redis.placement))),
   )
   useVisibleRefresh(reconciling, details.refresh, 2500, realtime)
   const parent = { label: redisList, href: navigation.href('redis') }
@@ -64,7 +67,7 @@ export function RedisPage({ id, section }: { id: string; section: string }) {
       <ResourceNotFound
         kind="Redis service"
         parent={parent}
-        deleted={redis?.lifecycle === 'Deleting'}
+        deleted={redis ? isDeleted(redis.lifecycle) : false}
       />
     )
   if (!redis)
@@ -175,14 +178,13 @@ function Service({
   }
   const canWrite = canEditDesiredConfiguration(can.write, redis.gitOps) && lifecycle === 'Active'
   // A service that Git prepared and never configured can be deleted too.
-  const canDelete =
-    canEditDesiredConfiguration(can.delete, redis.gitOps) && lifecycle !== 'Deleting'
+  const canDelete = canEditDesiredConfiguration(can.delete, redis.gitOps) && !isDeleted(lifecycle)
   const telemetry = {
     resourceType: redisType,
     resourceId: id,
     resourceGroupId,
     name: redis.name,
-    deleting: lifecycle === 'Deleting',
+    deleting: isDeleted(lifecycle),
   }
   return (
     <ResourcePage
@@ -247,7 +249,12 @@ function Service({
             <Notice>Configuration is pending. No workload is running yet.</Notice>
           )}
           {lifecycle === 'Deleting' && (
-            <Notice>This service is being deleted. Wait for cleanup to complete.</Notice>
+            <Notice>
+              This service is deleted. Its data is erased when the time to restore ends.
+            </Notice>
+          )}
+          {lifecycle === 'Purging' && (
+            <Notice>This service is being erased. Wait for cleanup to complete.</Notice>
           )}
           {deployed && (
             <PlacementFailure

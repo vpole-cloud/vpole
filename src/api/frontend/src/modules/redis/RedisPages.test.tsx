@@ -631,7 +631,7 @@ it('retries only failed deployment, including failed deletion, and confirms dele
   expect(sent.headers).toEqual(
     expect.objectContaining({ 'X-Pole-Tenant-ID': 'alpha', 'If-Match': '"database.1"' }),
   )
-  expect(text()).toContain('This service is being deleted.')
+  expect(text()).toContain('This service is deleted.')
 })
 
 const deletions = () =>

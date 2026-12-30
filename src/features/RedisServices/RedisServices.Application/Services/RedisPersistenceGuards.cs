@@ -65,10 +65,9 @@ internal static class RedisPersistenceGuards
     public static void EnsureActiveUpdate(Redis current, Redis replacement)
     {
         EnsureSameIdentity(current, replacement);
-        if (current.Lifecycle is not (ActiveRedisLifecycle or PreparedRedisLifecycle) ||
-            replacement.Lifecycle is not ActiveRedisLifecycle)
+        if (current.Lifecycle is PurgingRedisLifecycle || replacement.Lifecycle is not ActiveRedisLifecycle)
             throw new InvalidOperationException(
-                "Redis configuration must activate a prepared service or update an active service.");
+                "A Redis update must activate a prepared service, change an active one or restore a deleted one.");
     }
 
     public static void EnsureDeletionTransition(Redis current, Redis replacement)

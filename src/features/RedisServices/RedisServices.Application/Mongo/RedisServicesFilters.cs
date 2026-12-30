@@ -62,6 +62,16 @@ internal static class RedisFilters
         ById(tenantId, redisId),
         Builders<Redis>.Filter.OfType<RedisLifecycle, TLifecycle>(redis => redis.Lifecycle));
 
+    /// <summary>Deleted services of all tenants whose deadline has passed and whose erasure has not started.</summary>
+    public static FilterDefinition<Redis> PurgeDue(DateTime nowUtc, string? afterId)
+    {
+        var builder = Builders<Redis>.Filter;
+        var due = builder.OfType<RedisLifecycle, DeletingRedisLifecycle>(redis => redis.Lifecycle) & builder.Lte(
+            redis => ((DeletingRedisLifecycle)redis.Lifecycle).DeletionDeadlineUtc,
+            nowUtc);
+        return afterId is null ? due : due & builder.Gt(redis => redis.Id, afterId);
+    }
+
     public static FilterDefinition<Redis> ForList(RedisListQuery query)
     {
         ArgumentNullException.ThrowIfNull(query);

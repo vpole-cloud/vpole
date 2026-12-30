@@ -44,7 +44,7 @@ public sealed class RedisRegistrationTests
             new RedisSpec(new Storage(1, "disk")),
             RedisFactory.DefaultCreateOptions);
         Assert.Equal("Active", redis.ToDto().Lifecycle);
-        var deleting = redis.BeginDeletion(DateTime.UtcNow).ToDto();
+        var deleting = redis.BeginDeletion(DateTime.UtcNow, TimeSpan.FromDays(7)).ToDto();
         Assert.Equal("Deleting", deleting.Lifecycle);
         Assert.Equal(2, deleting.Revision);
         Assert.Null(deleting.Placement);
