@@ -54,6 +54,7 @@ public sealed class SeaweedFSHttpMappingTests(
         null,
         1,
         SeaweedFSLifecycleState.Active,
+        null,
         null);
 
     private static readonly SeaweedFSBucketDto Bucket = new(
@@ -63,6 +64,7 @@ public sealed class SeaweedFSHttpMappingTests(
         Instance,
         1,
         SeaweedFSLifecycleState.Active,
+        null,
         null);
 
     private static readonly Row[] Rows =
@@ -128,11 +130,17 @@ public sealed class SeaweedFSHttpMappingTests(
             409,
             "seaweedfs.test-conflict"),
 
-        .. Restore(
-            BucketRoute,
+        .. ChangeDeleted(
+            BucketRoute + "/restore",
             new RestoreSeaweedFSBucketOutcome(Bucket),
             new RestoreSeaweedFSBucketOutcome(NotFound),
             new RestoreSeaweedFSBucketOutcome(Conflict)),
+
+        .. ChangeDeleted(
+            BucketRoute + "/erase",
+            new EraseSeaweedFSBucketOutcome(Bucket),
+            new EraseSeaweedFSBucketOutcome(NotFound),
+            new EraseSeaweedFSBucketOutcome(Conflict)),
 
         .. Issue(
             BucketRoute + "/rotate-credentials",
@@ -247,6 +255,14 @@ public sealed class SeaweedFSHttpMappingTests(
                 "seaweedfs.name-conflict"),
             new("PUT", "media", new { tags = new[] { "blue" } }, saved, 202),
             new("POST", "media/restore", null, saved, 202),
+            new("POST", "media/erase", null, saved, 202),
+            new(
+                "POST",
+                "media/erase",
+                null,
+                new SeaweedFSCommandOutcome(new SeaweedFSCommandError(new SeaweedFSEraseUnavailable(Instance))),
+                409,
+                "seaweedfs.erase-unavailable"),
             new("DELETE", "media", null, saved, 202),
             new(
                 "DELETE",
@@ -326,15 +342,15 @@ public sealed class SeaweedFSHttpMappingTests(
 
     private static string Delete(string path) => path + "?expectedRevision=1";
 
-    private static Row[] Restore(
+    private static Row[] ChangeDeleted(
         string path,
         object success,
         object notFound,
         object conflict) =>
     [
-        new("POST", path + "/restore", Revision, success, 200),
-        new("POST", path + "/restore", Revision, notFound, 404, "seaweedfs.not-found"),
-        new("POST", path + "/restore", Revision, conflict, 409, "seaweedfs.test-conflict"),
+        new("POST", path, Revision, success, 200),
+        new("POST", path, Revision, notFound, 404, "seaweedfs.not-found"),
+        new("POST", path, Revision, conflict, 409, "seaweedfs.test-conflict"),
     ];
 
     private static Row[] Issue(

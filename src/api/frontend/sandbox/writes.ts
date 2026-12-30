@@ -132,8 +132,16 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
   const plans = known.gitOps.find((item) => item.plans.length > 1)!
   const planOf = (request: RecordedRequest) =>
     plans.plans.find((plan) => plan.intent === sent(request).intent) ?? plans.plans[0]
-  const retained = { lifecycle: 'Deleting', deletionDeadlineUtc: '2099-01-01T00:00:00Z' }
-  const restored = { lifecycle: 'Active', deletionDeadlineUtc: null }
+  const retained = {
+    lifecycle: 'Deleting',
+    deletionRequestedAtUtc: '2098-12-25T00:00:00Z',
+    deletionDeadlineUtc: '2099-01-01T00:00:00Z',
+  }
+  const restored = {
+    lifecycle: 'Active',
+    deletionRequestedAtUtc: null,
+    deletionDeadlineUtc: null,
+  }
 
   return [
     [

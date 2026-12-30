@@ -30,6 +30,7 @@ public sealed record SeaweedFSServiceDto(
     PlacementSummaryDto? Placement,
     long Revision,
     SeaweedFSLifecycleState Lifecycle,
+    DateTime? DeletionRequestedAtUtc,
     DateTime? DeletionDeadlineUtc,
     GitResourceStatus? GitOps = null
 );
@@ -41,6 +42,7 @@ public sealed record SeaweedFSBucketDto(
     string SecretId,
     long Revision,
     SeaweedFSLifecycleState Lifecycle,
+    DateTime? DeletionRequestedAtUtc,
     DateTime? DeletionDeadlineUtc
 );
 
@@ -54,6 +56,13 @@ public static class SeaweedFSDtoExtensions
         PurgingSeaweedFSLifecycle => SeaweedFSLifecycleState.Purging,
         DeletedSeaweedFSLifecycle => SeaweedFSLifecycleState.Deleted,
         _ => throw new ArgumentOutOfRangeException(nameof(lifecycle))
+    };
+
+    public static DateTime? RequestedAt(this SeaweedFSLifecycle lifecycle) => lifecycle switch
+    {
+        DeletingSeaweedFSLifecycle deleting => deleting.RequestedAtUtc,
+        PurgingSeaweedFSLifecycle purging => purging.RequestedAtUtc,
+        _ => null
     };
 
     public static DateTime? Deadline(this SeaweedFSLifecycle lifecycle) => lifecycle switch
@@ -76,6 +85,7 @@ public static class SeaweedFSDtoExtensions
             placement,
             resource.Revision,
             resource.Lifecycle.State(),
+            resource.Lifecycle.RequestedAt(),
             resource.Lifecycle.Deadline());
 
     public static SeaweedFSBucketDto ToDto(this SeaweedFSBucket bucket) => new(
@@ -85,5 +95,6 @@ public static class SeaweedFSDtoExtensions
         bucket.SecretId,
         bucket.Revision,
         bucket.Lifecycle.State(),
+        bucket.Lifecycle.RequestedAt(),
         bucket.Lifecycle.Deadline());
 }

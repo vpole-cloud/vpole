@@ -497,9 +497,14 @@ public sealed class SeaweedFSPreparedPurgeTests(
                 .CountDocumentsAsync(item => item.TenantId == Data.TenantId));
     }
 
-    /// <summary>The run that removed the instance waits until the data is gone, also when it looks during the purge.</summary>
-    [Fact]
-    public async Task A_waiting_removal_finishes_after_the_deadline()
+    /// <summary>
+    ///     The run that removed the instance waits until the data is gone. It must end in the same way whether the time to
+    ///     restore passed or a user ended it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_waiting_removal_finishes_after_the_deadline_and_after_an_erasure(bool erased)
     {
         await Fixture.PrepareNamedCatalogAsync();
         var files = SeaweedFSSnapshot();
@@ -511,9 +516,13 @@ public sealed class SeaweedFSPreparedPurgeTests(
         Assert.IsType<SeaweedFSGitOwnedConfiguration>(
             Assert.IsType<SeaweedFSCommandError>((await RestoreSeaweedFSAsync(instance.Name)).Value).Value);
 
-        await SeaweedFSInstances.ReplaceOneAsync(
-            item => item.Id == instance.Id,
-            instance with { Lifecycle = deleting with { DeletionDeadlineUtc = DateTime.UtcNow } });
+        if (erased)
+            Assert.IsType<SeaweedFSSaved>(
+                (await SendAsUserAsync(new EraseSeaweedFS(Data.TenantId, instance.Name))).Value);
+        else
+            await SeaweedFSInstances.ReplaceOneAsync(
+                item => item.Id == instance.Id,
+                instance with { Lifecycle = deleting with { DeletionDeadlineUtc = DateTime.UtcNow } });
 
         // The run looks again before the purge and during it, and goes on waiting.
         await AssertStillWaitingAsync(waiting);

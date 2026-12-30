@@ -130,6 +130,39 @@ public sealed class SeaweedFSServiceTests
     }
 
     [Fact]
+    public void An_erasure_moves_only_the_deadline_and_only_while_a_restore_is_possible()
+    {
+        var now = new DateTime(2026, 11, 14, 0, 0, 0, DateTimeKind.Utc);
+        var service = NewService();
+        var bucket = SeaweedFSBucket.Create(
+            service.TenantId,
+            service.Id,
+            "assets",
+            ObjectId.GenerateNewId().ToString());
+        var (deleting, deletingBucket) = (service.BeginDeletion(now, TimeSpan.FromHours(6)),
+            bucket.BeginDeletion(now, TimeSpan.FromHours(6)));
+        var later = now.AddHours(1);
+
+        var (erased, erasedBucket) = (deleting.EraseNow(later), deletingBucket.EraseNow(later));
+
+        var expected = new DeletingSeaweedFSLifecycle(now, later);
+        Assert.Equal((expected, deleting.Revision + 1), (erased.Lifecycle, erased.Revision));
+        Assert.Equal((expected, deletingBucket.Revision + 1), (erasedBucket.Lifecycle, erasedBucket.Revision));
+        Assert.True(erased.ReservesName && erasedBucket.ReservesName);
+        Assert.False(erased.Lifecycle.IsRestorable(later));
+        Assert.True(erased.Lifecycle.IsBeingErased(later));
+        Assert.True(erased.BeginPurge().Lifecycle.IsBeingErased(later));
+        Assert.False(deleting.Lifecycle.IsBeingErased(later));
+        Assert.False(service.Lifecycle.IsBeingErased(later));
+        Assert.False(erased.BeginPurge().Tombstone(later).Lifecycle.IsBeingErased(later));
+
+        Assert.Throws<InvalidOperationException>(() => service.EraseNow(later));
+        Assert.Throws<InvalidOperationException>(() => erased.EraseNow(later));
+        Assert.Throws<InvalidOperationException>(() => erased.BeginPurge().EraseNow(later));
+        Assert.Throws<InvalidOperationException>(() => bucket.EraseNow(later));
+    }
+
+    [Fact]
     public void Tombstones_release_the_name_only_after_purge()
     {
         var now = new DateTime(2026, 11, 14, 0, 0, 0, DateTimeKind.Utc);

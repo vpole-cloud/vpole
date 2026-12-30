@@ -132,6 +132,40 @@ public sealed class SeaweedFSRetentionTests(
     }
 
     [Fact]
+    public async Task An_erased_instance_takes_every_bucket_with_it_before_the_deadline_of_a_bucket()
+    {
+        Case.Fakes.PurgeBucket = (_, _) =>
+            Task.FromResult<PurgeSeaweedFSBucketDataOutcome>(new SeaweedFSBucketDataPurged());
+        var instance = await Case.SeedInstanceAsync();
+        var (active, deleted) = (await Case.SeedBucketAsync(instance.Id),
+            await Case.SeedBucketAsync(instance.Id, "old"));
+        Assert.IsType<SeaweedFSBucketDto>(
+            (await Case.Create<DeleteSeaweedFSBucketHandler>()
+                .HandleAsync(new(instance.Id, deleted.Id, deleted.Revision, Case.TenantId, Case.User))).Value);
+        using var client = Case.CreateClient();
+        using var deletion = await SeaweedFSTestCase.DeleteAsync(client, instance.Name);
+        Assert.Equal(HttpStatusCode.Accepted, deletion.StatusCode);
+        using var scope = Case.Host.Services.CreateScope();
+        var retention = scope.ServiceProvider.GetRequiredService<SeaweedFSRetentionJob>();
+        await retention.ProcessAsync(CancellationToken.None);
+        Assert.IsType<DeletingSeaweedFSLifecycle>((await Case.LoadInstanceAsync(instance.Id)).Lifecycle);
+
+        Clock.Now = Clock.Now.AddMilliseconds(500);
+        using var erasure = await SeaweedFSTestCase.EraseAsync(client, instance.Name);
+        Assert.Equal(HttpStatusCode.Accepted, erasure.StatusCode);
+        await retention.ProcessAsync(CancellationToken.None);
+
+        foreach (var bucket in new[] { active, deleted })
+            Assert.IsType<DeletedSeaweedFSLifecycle>((await Case.LoadBucketAsync(bucket.Id)).Lifecycle);
+        Assert.IsType<PurgingSeaweedFSLifecycle>((await Case.LoadInstanceAsync(instance.Id)).Lifecycle);
+        Assert.Equal(
+            ResourceDeploymentOperation.Delete,
+            (await Case.Collection<ResourceDeployment>("ResourceDeployments")
+                .Find(item => item.ResourceId == instance.Id)
+                .SingleAsync()).DesiredOperation);
+    }
+
+    [Fact]
     public async Task Instance_purge_finishes_buckets_without_the_operator_after_the_native_cleanup_timeout()
     {
         var nativeCalls = 0;

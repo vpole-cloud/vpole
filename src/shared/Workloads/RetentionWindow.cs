@@ -19,4 +19,7 @@ public readonly record struct RetentionWindow(
     }
 
     public bool IsOver(DateTime nowUtc) => nowUtc >= EndsAtUtc;
+
+    /// <summary>Ends the time now. An end that has passed stays, so a repeated request moves nothing.</summary>
+    public RetentionWindow End(DateTime nowUtc) => IsOver(nowUtc) ? this : this with { EndsAtUtc = nowUtc };
 }

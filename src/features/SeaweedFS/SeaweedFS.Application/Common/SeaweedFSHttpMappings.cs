@@ -97,6 +97,11 @@ public static class SeaweedFSHttpMappings
             "restore-unavailable",
             "SeaweedFS instance is not being deleted, or can no longer be restored",
             ("seaweedFSId", unavailable.SeaweedFSId)),
+        SeaweedFSEraseUnavailable unavailable => Problem(
+            409,
+            "erase-unavailable",
+            "SeaweedFS instance is not deleted, so it cannot be erased",
+            ("seaweedFSId", unavailable.SeaweedFSId)),
         SeaweedFSConnectionsNotConfirmed unconfirmed => Problem(
             409,
             "connections-not-confirmed",

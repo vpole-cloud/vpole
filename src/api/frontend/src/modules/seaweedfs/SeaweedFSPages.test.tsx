@@ -59,6 +59,7 @@ const assets: SeaweedFSBucket = {
   name: 'assets',
   revision: 1,
   lifecycle: 'Active',
+  deletionRequestedAtUtc: null,
   deletionDeadlineUtc: null,
   secretId: 'secret',
 }

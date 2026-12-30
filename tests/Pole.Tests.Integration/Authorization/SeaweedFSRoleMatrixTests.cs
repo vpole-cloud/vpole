@@ -67,6 +67,19 @@ public sealed class SeaweedFSRoleMatrixTests(
                 SeaweedFSPermissions.Write,
                 TenantRole.Member),
             new GuardedAction(
+                "erase service",
+                "POST",
+                $"/api/v1/seaweedfs/{ServiceName}/erase",
+                SeaweedFSPermissions.Delete,
+                TenantRole.Member),
+            new GuardedAction(
+                "erase bucket",
+                "POST",
+                $"/api/v1/seaweedfs/{ServicePlaceholder}/buckets/{BucketPlaceholder}/erase",
+                SeaweedFSPermissions.Delete,
+                TenantRole.Member,
+                new { expectedRevision = 1 }),
+            new GuardedAction(
                 "delete service",
                 "DELETE",
                 $"/api/v1/seaweedfs/{ServiceName}",

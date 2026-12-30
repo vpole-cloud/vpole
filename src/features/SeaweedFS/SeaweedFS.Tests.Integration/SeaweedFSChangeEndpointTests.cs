@@ -210,6 +210,71 @@ public sealed class SeaweedFSChangeEndpointTests(
     }
 
     [Fact]
+    public async Task An_erasure_ends_the_restore_time_and_a_repeat_changes_nothing()
+    {
+        var instance = await Case.SeedInstanceAsync();
+        using var client = Case.CreateClient();
+        await AssertProblemAsync(EraseAsync(client, Name), HttpStatusCode.Conflict, "seaweedfs.erase-unavailable");
+        await AssertAcceptedAsync(DeleteAsync(client, Name), instance.Id);
+        var deleting = await Case.LoadInstanceAsync(instance.Id);
+        var requested = Assert.IsType<DeletingSeaweedFSLifecycle>(deleting.Lifecycle).RequestedAtUtc;
+        Clock.Now = Clock.Now.AddMilliseconds(500);
+        await AssertProblemAsync(
+            EraseAsync(client, Name, ETag(instance)),
+            HttpStatusCode.PreconditionFailed,
+            "seaweedfs.revision-changed");
+        Assert.Equal(deleting.Lifecycle, (await Case.LoadInstanceAsync(instance.Id)).Lifecycle);
+
+        await AssertAcceptedAsync(EraseAsync(client, Name, ETag(deleting)), instance.Id);
+
+        var erased = await Case.LoadInstanceAsync(instance.Id);
+        var lifecycle = Assert.IsType<DeletingSeaweedFSLifecycle>(erased.Lifecycle);
+        Assert.Equal(requested, lifecycle.RequestedAtUtc);
+        Assert.Equal(Clock.Now.UtcDateTime, lifecycle.DeletionDeadlineUtc, TimeSpan.FromMilliseconds(1));
+        Assert.Equal((deleting.Revision + 1, instance.QuotaCharge), (erased.Revision, erased.QuotaCharge));
+        var (changes, records) = (await Case.CountChangesAsync(), (await Case.AuditRecordsAsync()).Count);
+
+        Clock.Now = Clock.Now.AddMilliseconds(100);
+        await AssertAcceptedAsync(EraseAsync(client, Name), instance.Id);
+        await AssertAcceptedAsync(EraseAsync(client, Name, ETag(erased)), instance.Id);
+        await AssertProblemAsync(
+            EraseAsync(client, Name, ETag(deleting)),
+            HttpStatusCode.PreconditionFailed,
+            "seaweedfs.revision-changed");
+        await AssertProblemAsync(RestoreAsync(client, Name), HttpStatusCode.Conflict, "seaweedfs.restore-unavailable");
+
+        var repeated = await Case.LoadInstanceAsync(instance.Id);
+        Assert.Equal((erased.Revision, erased.Lifecycle), (repeated.Revision, repeated.Lifecycle));
+        Assert.Equal(changes, await Case.CountChangesAsync());
+        Assert.Equal(records, (await Case.AuditRecordsAsync()).Count);
+    }
+
+    /// <summary>A page that shows the first deletion must not erase the instance after somebody restored it.</summary>
+    [Fact]
+    public async Task An_erasure_of_an_earlier_deletion_is_refused()
+    {
+        var instance = await Case.SeedInstanceAsync();
+        using var client = Case.CreateClient();
+        await AssertAcceptedAsync(DeleteAsync(client, Name), instance.Id);
+        var first = ETag(await Case.LoadInstanceAsync(instance.Id));
+        await AssertAcceptedAsync(RestoreAsync(client, Name), instance.Id);
+        await AssertProblemAsync(
+            EraseAsync(client, Name, first),
+            HttpStatusCode.PreconditionFailed,
+            "seaweedfs.revision-changed");
+        await AssertAcceptedAsync(DeleteAsync(client, Name), instance.Id);
+        var second = await Case.LoadInstanceAsync(instance.Id);
+
+        await AssertProblemAsync(
+            EraseAsync(client, Name, first),
+            HttpStatusCode.PreconditionFailed,
+            "seaweedfs.revision-changed");
+
+        var current = await Case.LoadInstanceAsync(instance.Id);
+        Assert.Equal((second.Revision, second.Lifecycle), (current.Revision, current.Lifecycle));
+    }
+
+    [Fact]
     public async Task A_repeated_deletion_answers_like_the_first_and_keeps_the_deadline()
     {
         var instance = await Case.SeedInstanceAsync();
@@ -293,6 +358,7 @@ public sealed class SeaweedFSChangeEndpointTests(
         {
             await AssertProblemAsync(ChangeAsync(client, name, Blue), HttpStatusCode.NotFound, "seaweedfs.not-found");
             await AssertProblemAsync(RestoreAsync(client, name), HttpStatusCode.NotFound, "seaweedfs.not-found");
+            await AssertProblemAsync(EraseAsync(client, name), HttpStatusCode.NotFound, "seaweedfs.not-found");
             await AssertProblemAsync(DeleteAsync(client, name), HttpStatusCode.NotFound, "seaweedfs.not-found");
             await AssertProblemAsync(
                 client.GetAsync(Route + name + "/deletion"),

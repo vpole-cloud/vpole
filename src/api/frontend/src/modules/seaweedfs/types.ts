@@ -32,6 +32,7 @@ export interface SeaweedFSInstance {
   placement: ResourcePlacement | null
   revision: number
   lifecycle: SeaweedFSLifecycle
+  deletionRequestedAtUtc: string | null
   deletionDeadlineUtc: string | null
   gitOps?: GitOpsStatus | null
 }
@@ -40,6 +41,7 @@ export interface SeaweedFSBucket {
   name: string
   revision: number
   lifecycle: SeaweedFSLifecycle
+  deletionRequestedAtUtc: string | null
   deletionDeadlineUtc: string | null
   secretId: string
 }
