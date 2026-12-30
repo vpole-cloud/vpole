@@ -61,6 +61,7 @@ Usage:
   ./infrastructure/kubernetes-lab/lab.sh status
   ./infrastructure/kubernetes-lab/lab.sh verify
   ./infrastructure/kubernetes-lab/lab.sh audit-tests
+  ./infrastructure/kubernetes-lab/lab.sh audit-containers
   ./infrastructure/kubernetes-lab/lab.sh clean-tests
   ./infrastructure/kubernetes-lab/lab.sh reset [full|minimal|multi|topology] [--overlay NAME]...
   ./infrastructure/kubernetes-lab/lab.sh stop [--force]
@@ -1958,6 +1959,17 @@ audit_tests() {
     validate_state_contract
     [[ "$(jq --raw-output '.phase' "${LAB_STATE_FILE}")" == ready ]] \
         || die "Lab is not ready; audit-tests requires a ready lab."
+    await_no_test_resources
+}
+
+# For test runs without a lab: no cluster is selected, so the audit covers only the container runtime.
+audit_containers() {
+    select_container_runtime
+    [[ "${#PROFILE_CLUSTER_NAMES[@]}" -eq 0 ]] || die "audit-containers must not select a cluster."
+    await_no_test_resources
+}
+
+await_no_test_resources() {
     local attempt
     for attempt in {1..30}; do
         if audit_test_resources false; then
@@ -2084,6 +2096,12 @@ main() {
             shift
             [[ "$#" -eq 0 ]] || die "The audit-tests command does not accept arguments."
             audit_tests
+            ;;
+        audit-containers)
+            acquire_lifecycle_lock
+            shift
+            [[ "$#" -eq 0 ]] || die "The audit-containers command does not accept arguments."
+            audit_containers
             ;;
         clean-tests)
             acquire_lifecycle_lock

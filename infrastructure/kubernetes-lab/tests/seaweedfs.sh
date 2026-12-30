@@ -12,7 +12,8 @@ run_id="$(generate_lab_instance_id)"
 cluster="pole-seaweed-${run_id:0:12}"
 # A child state directory gives downloads/logs their own paths; no state.json is written.
 LAB_STATE_ROOT="${LAB_ALLOWED_STATE_ROOT}/seaweedfs-${run_id}"
-mkdir -p "${LAB_STATE_ROOT}"
+# The tools directory does not exist before the first `lab.sh up`, and a link to nothing cannot be filled.
+mkdir -p "${LAB_STATE_ROOT}" "${LAB_ALLOWED_STATE_ROOT}/bin"
 # Shared tools are immutable checked downloads; this cluster keeps its own kubeconfigs, Helm and chart paths.
 ln -s "${LAB_ALLOWED_STATE_ROOT}/bin" "${LAB_STATE_ROOT}/bin"
 prepare_runtime

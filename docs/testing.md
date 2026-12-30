@@ -416,7 +416,7 @@ unique per case; a different TenantId does not partition those indexes.
 
 Catalog mutations, schema/migration tests and database-wide processors use four explicit Global
 collections with a dedicated database per case. Their class assignments balance measured setup and
-case costs; global work has the same four-local/two-CI worker cap. Process environment mutation uses
+case costs; global work has the same cap of four workers. Process environment mutation uses
 an exclusive collection. `MongoIntegrationTestBase` starts with an empty database; isolated
 API/Mediator bases prepare an explicitly selected immutable schema profile. Profiles apply complete
 owner migration assemblies with the normal ordering and history, and cannot upgrade after creation.
@@ -426,7 +426,7 @@ fakes remain per case. Never reset shared storage or switch a fixture's database
 scoped database-wide assertion may use a local database lease inside an otherwise tenant-owned test.
 
 The committed xUnit runner defaults work with ordinary `dotnet test`. Gate overrides use standard
-xUnit RunSettings: four workers locally and in the dedicated PR CI job, two in the full CI job.
+xUnit RunSettings: four workers locally and in the dedicated CI job.
 Collections serialize their own cases and may
 overlap other collections up to that limit. Large GitOps scenarios use concrete classes with shared
 explicit helper bases rather than one partial class that serializes the whole family. The fixture
@@ -689,21 +689,33 @@ stands in for a lab run. CI uses the same classification; manual
 workflow_dispatch and the nightly schedule (00:23 UTC on `master`) force full. Pushes do not cancel
 a nightly run. A push that repeats the exact tree its pull request verified
 [does not run the behavioral jobs again](agent-delivery.md#local-and-ci-gate-profiles). PR shell tests
-exercise local fixtures. Live PostgreSQL backup recovery and SeaweedFS acceptance run in the full profile after lab verification.
+exercise local fixtures. The full profile adds the SeaweedFS acceptance test, which creates its own cluster, and live
+PostgreSQL backup recovery, which is an E2E scenario on the lab.
 
-CI splits the `pr` backend suites across parallel jobs. `quality_gate.py backend --lane` selects
+CI splits the backend suites of both profiles across parallel jobs. `quality_gate.py backend --lane` selects
 a disjoint slice: `fast` (fast and feature Integration projects), `integration` (the central
-`Pole.Tests.Integration` with four xUnit workers) or `e2e`; `all` is the local and full-profile
-default. `--shard INDEX/COUNT` splits the E2E lane by whole test classes: it lists the suite,
+`Pole.Tests.Integration` with four xUnit workers), `kubernetes` (the central `Pole.Tests.Kubernetes`),
+`kubernetes-features` (the Kubernetes projects of features) or `e2e`; `all` is the local default. A pull
+request runs `fast`, `integration` and three E2E shards on stub clusters. A full run, manual or nightly, runs `fast`,
+`integration`, `kubernetes`, `kubernetes-features` and two E2E shards with every scenario. Only its Kubernetes and
+E2E jobs need the lab. Each of them starts its own, checks it for leaked test resources and prints diagnostics
+after a failure. `fast` and `integration` check the container runtime for leaked test containers. `--shard INDEX/COUNT` splits the E2E lane by whole test classes: it lists the suite,
 assigns classes deterministically by the approximate durations in
-`scripts/e2e_shard_weights.json` (weights only balance shards; unknown classes use the default),
-combines the class filter with the stub filter and fails unless the shard executed exactly its
+`scripts/e2e_shard_weights.json`, which differ for stub clusters and the lab (weights only balance shards; unknown classes use the default),
+combines the class filter with the stub filter of the `pr` profile and fails unless the shard executed exactly its
 planned scenarios. Each job validates its own reports and uploads only a lane receipt (inventory,
 counters and the E2E plan) plus Cobertura data. The `Backend report` job runs
 `check-backend-lanes`, which requires every CI job of the profile exactly once from one commit,
 each selected project exactly once and disjoint E2E shards that together cover every unexcluded
-scenario, then merges coverage. The full profile keeps one backend job because every lane needs
-the lab.
+scenario, then merges coverage.
+
+After [diagnosis](agent-delivery.md#diagnose-before-retrying-a-failed-run), `gh run rerun <run> --failed` repeats only
+the failed jobs and the jobs that depend on them, on the same commit. The receipts of the passed jobs stay valid:
+the report runs only when every backend job has passed, and it reads the newest receipt of each.
+
+Each backend job uploads its [safe failure evidence](#safe-failure-evidence) as `backend-test-evidence-<job>`, where the
+job is `fast`, `integration`, `kubernetes`, `kubernetes-features` or `e2e-<index>`. To download all of them, run
+`gh run download <run> -p 'backend-test-evidence-*' -D <dir>`.
 
 Plain `dotnet test` still discovers all .NET projects in Pole.slnx.
 
@@ -718,7 +730,7 @@ Locally, `buildMaxCpuCount` defaults to `"auto"` (the SDK's CPU-based limit); CI
 Set a positive integer to cap build workers. The local gate records build duration and sampled
 host memory/headroom in its receipt. This is separate from test-project concurrency:
 `integrationMaxParallelThreads` bounds central Integration xUnit workers (local 4, CI 2; the dedicated
-PR `integration` job passes `--integration-max-parallel-threads 4`), using the standard runner setting.
+CI `integration` job passes `--integration-max-parallel-threads 4`), using the standard runner setting.
 Plain `dotnet test` uses the committed xUnit defaults and still runs all
 .NET suites. Existing four-key files remain valid; a combined override is
 `{"fast": 8, "services": 2, "buildMaxCpuCount": 8, "integrationMaxParallelThreads": 4}`.

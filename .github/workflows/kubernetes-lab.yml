@@ -126,14 +126,14 @@ jobs:
           path: .artifacts/feature-template/ci/result.json
           retention-days: 14
 
-  # PRs split the backend suites across parallel jobs: fast and service projects, the central
-  # Integration suite, and E2E shards. Full runs keep one job because every lane needs the lab.
+  # The backend suites run as parallel jobs: fast and service projects, the central Integration suite
+  # and E2E shards. Full runs add the Kubernetes projects. Each job with matrix.lab starts its own lab.
   backend:
     needs: selection
     if: needs.selection.outputs.behavioral == 'true'
     name: Backend (${{ matrix.name }})
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ matrix.profile == 'full' && 240 || 60 }}
+    timeout-minutes: ${{ matrix.lab && 90 || 60 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.selection.outputs.backend_matrix) }}
@@ -146,7 +146,7 @@ jobs:
       GATE_LANE: ${{ matrix.lane }}
       GATE_SHARD: ${{ matrix.shard }}
       GATE_BACKEND_ARGS: ${{ matrix.args }}
-      CHECKS_LANE: ${{ matrix.lane == 'fast' || matrix.lane == 'all' }}
+      CHECKS_LANE: ${{ matrix.lane == 'fast' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -215,16 +215,17 @@ jobs:
         run: python3 scripts/run_script_tests.py
 
       - name: Start and verify the full lab
-        if: matrix.profile == 'full'
+        if: matrix.lab
         run: |
           python3 scripts/quality_gate.py headroom --results-directory .artifacts/coverage/backend/raw --phase before-lab
           ./infrastructure/kubernetes-lab/lab.sh up
           ./infrastructure/kubernetes-lab/lab.sh verify
           python3 scripts/quality_gate.py headroom --results-directory .artifacts/coverage/backend/raw --phase after-lab
 
+      # No shell test uses the lab: seaweedfs.sh, which only the full profile adds, creates its own cluster.
       - name: Run shell tests for the selected profile
         if: env.CHECKS_LANE == 'true'
-        run: python3 scripts/quality_gate.py shell-tests --profile "${{ github.event_name == 'workflow_dispatch' && 'full' || 'pr' }}"
+        run: python3 scripts/quality_gate.py shell-tests --profile "$GATE_PROFILE"
 
       - name: Run selected backend suites with coverage
         run: |
@@ -251,8 +252,12 @@ jobs:
           retention-days: 14
 
       - name: Reject leaked test resources
-        if: always() && matrix.profile == 'full'
+        if: always() && matrix.lab
         run: ./infrastructure/kubernetes-lab/lab.sh audit-tests
+
+      - name: Reject leaked test containers without a lab
+        if: always() && matrix.profile == 'full' && !matrix.lab
+        run: ./infrastructure/kubernetes-lab/lab.sh audit-containers
 
       - name: Snapshot failed runner headroom
         if: failure()
@@ -275,7 +280,7 @@ jobs:
           retention-days: 14
 
       - name: Lab diagnostics
-        if: failure() && matrix.profile == 'full'
+        if: failure() && matrix.lab
         run: |
           set +e
           df -h

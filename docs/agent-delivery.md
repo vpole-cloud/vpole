@@ -181,7 +181,7 @@ a CI failure. `--profile full` explicitly forces every lane, including Kubernete
 Aspire E2E on the lab, after `bash infrastructure/kubernetes-lab/lab.sh up`. CI uses the same selection for
 PRs/master pushes; manual workflow_dispatch and the nightly schedule on `master` force full.
 Start a manual full run for a pull request when its head has the bot's approval and green PR CI. The full run
-repeats the same suites and takes hours, so a failure that PR CI shows as well costs the whole run. Start it earlier
+repeats the same suites and needs four labs for about an hour, so a failure that PR CI shows as well wastes them. Start it earlier
 only to test something that needs the lab before the work can go on.
 A newer push cancels the running verification of an earlier one, so a master push is compared with the
 last master commit whose `Test` run succeeded (`scripts/verified_base.py`), not with the commit before
@@ -230,12 +230,13 @@ it does not prove live Kubernetes behavior or data-plane E2E scenarios.
 Both profiles discover projects from Pole.slnx and run restore/build once, followed by bounded
 concurrent project execution with coverage. Local defaults are Fast 4, Services 2, Kubernetes 1,
 E2E 1. CI defaults are 2, 1, 1, 1. Groups execute in that order, so heavy groups do not overlap.
-PR CI runs fast, central Integration and sharded E2E lanes as parallel jobs; `Backend report` checks
-that their receipts cover every selected project and unexcluded E2E scenario exactly once.
+CI runs fast, central Integration and sharded E2E lanes as parallel jobs, and in a full run also two
+Kubernetes lanes; `Backend report` checks that their receipts cover every selected project and unexcluded
+E2E scenario exactly once.
 A local ignored `.quality-gate.local.json` or explicit `--config path.json` overrides limits.
 For example `{"fast": 8, "services": 2, "buildMaxCpuCount": 8, "integrationMaxParallelThreads": 4}`.
 Build workers default to `"auto"` locally and 2 in CI; central Integration xUnit workers default
-to 4 locally and 2 in CI (4 in the dedicated PR Integration job). Numeric limits must be positive
+to 4 locally and 2 in CI (4 in the dedicated Integration job). Numeric limits must be positive
 integers. Build scheduling remains one
 MSBuild dependency graph; concurrent project tests use existing outputs without rebuilding.
 

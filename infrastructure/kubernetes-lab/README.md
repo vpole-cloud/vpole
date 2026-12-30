@@ -81,7 +81,10 @@ containers:
 ./infrastructure/kubernetes-lab/lab.sh audit-tests
 ```
 
-CI runs the audit even after a failed or cancelled test step. GitHub-hosted runners are ephemeral,
+`audit-containers` does the last of these checks without a lab.
+
+A full CI run audits every backend job, also after a failed or cancelled test step: jobs with a lab use
+`audit-tests` and the others `audit-containers`. GitHub-hosted runners are ephemeral,
 so CI intentionally does not call `lab.sh down`.
 
 ## Focused profiles
