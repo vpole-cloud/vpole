@@ -150,7 +150,7 @@ It must be a pod destination, because vPole takes the namespace of the receiver 
 
 - Web services and functions get the [variables](../src/features/WebServices/README.md#metrics-and-opentelemetry) that send
   OTLP to the receiver. **Each web service restarts once** when you add, move or remove the destination. A function gets
-  them with its next revision.
+  them with its next revision, so [redeploy](../src/features/Functions/README.md#redeploy) it.
 - The way to these ports opens only for a web service or function with an effective telemetry destination, up to about five
   minutes after it gets one. It closes in the same way.
 

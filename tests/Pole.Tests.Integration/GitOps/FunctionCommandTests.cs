@@ -17,6 +17,7 @@ using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Mediator;
+using Pole.Tests.Integration.FunctionApps;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
@@ -197,6 +198,38 @@ public sealed class FunctionCommandTests(
 
         Assert.Equal(4, await RevisionCountAsync());
         Assert.NotNull((await AppAsync()).PendingRevisionId);
+    }
+
+    /// <summary>A placement that is still in progress, or is retried, needs no other attempt.</summary>
+    [Theory]
+    [InlineData("reconciling", 1)]
+    [InlineData("failed-retryable", 1)]
+    [InlineData("failed", 2)]
+    public async Task Equal_values_are_a_new_attempt_only_after_the_placement_failed_for_good(
+        string state,
+        int expectedRevisions)
+    {
+        await PrepareAsync();
+        await CreateAsync();
+        await PromoteAsync();
+        var app = await AppAsync();
+        var deployment = await DbContext.ResourceDeployments
+            .Find(item => item.Id == app.Placement.ResourceDeploymentId)
+            .SingleAsync();
+        await DbContext.ResourceDeployments.ReplaceOneAsync(
+            item => item.Id == deployment.Id,
+            state switch
+            {
+                "reconciling" => FunctionDeploymentStates.Claimed(deployment),
+                "failed-retryable" => FunctionDeploymentStates.Failed(deployment, retryable: true),
+                _ => FunctionDeploymentStates.Failed(deployment, retryable: false),
+            });
+
+        Saved(await SendAsync(Change()));
+
+        Assert.Equal(expectedRevisions, await RevisionCountAsync());
+        var after = await DbContext.ResourceDeployments.Find(item => item.Id == deployment.Id).SingleAsync();
+        Assert.Equal(expectedRevisions == 2, after.DesiredGeneration > deployment.DesiredGeneration);
     }
 
     [Fact]

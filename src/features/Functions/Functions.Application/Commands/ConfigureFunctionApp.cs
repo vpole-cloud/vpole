@@ -119,10 +119,12 @@ internal sealed class ConfigureFunctionAppHandler(
             var summary = await loadSummary(
                 new LoadResourceDeploymentRequest(app.TenantId, FunctionResourceDeployment.ResourceType, app.Id),
                 cancellationToken: cancellationToken);
-            return await transaction.RunUnchangedAsync(
-                app.TenantId,
-                (session, token) => provisioning.KeepAsync(app, newest, summary, session, token),
-                cancellationToken);
+            // Nothing repeats a placement that failed for good, so equal values are a new attempt then.
+            if (summary is not { Status: ResourceDeploymentStatus.Failed, Retryable: false })
+                return await transaction.RunUnchangedAsync(
+                    app.TenantId,
+                    (session, token) => provisioning.KeepAsync(app, newest, summary, session, token),
+                    cancellationToken);
         }
 
         var quota = FunctionQuotaAllocation.Peak(app.AdmittedQuota, FunctionQuotaAllocation.FromRevision(spec));
