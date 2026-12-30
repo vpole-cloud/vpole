@@ -27,12 +27,14 @@ public sealed record RedisResourceDeploymentMetadata(
     }
 }
 
+/// <param name="NetworkPolicyWaitImage">Null when the pod need not wait for its network policy.</param>
 public readonly record struct RedisInKubernetes(
     Redis Redis,
     string Namespace,
     ResourceDeploymentStorageConfiguration StorageConfiguration,
     ResourceDeploymentComputeConfiguration ComputeConfiguration,
-    WorkloadIdentityLabels PlacementIdentity
+    WorkloadIdentityLabels PlacementIdentity,
+    string? NetworkPolicyWaitImage
 )
 {
     // The redis user and group of the official Alpine image.
@@ -43,8 +45,11 @@ public readonly record struct RedisInKubernetes(
     public string StatefulSetName => BuildStatefulSetName(Redis.Name);
     public string ServiceName => BuildServiceName(Redis.Name);
 
+    /// <summary>The only pod. Kubernetes derives this name.</summary>
+    public string PodName => $"{StatefulSetName}-0";
+
     /// <summary>The claim of the only pod. Kubernetes derives this name and uses an existing claim that has it.</summary>
-    public string VolumeClaimName => $"{VolumeName}-{StatefulSetName}-0";
+    public string VolumeClaimName => $"{VolumeName}-{PodName}";
 
     public string ClusterLocalHost => $"{ServiceName}.{Namespace}.svc.cluster.local";
 
@@ -73,7 +78,8 @@ public readonly record struct RedisInKubernetes(
             kubernetesNamespace.Trim(),
             storageConfiguration,
             computeConfiguration,
-            placementIdentity);
+            placementIdentity,
+            NetworkPolicyWaitImage: null);
     }
 
     // Names are unique per kind, so the prefix keeps other kinds with the same name away from these objects.
@@ -211,7 +217,10 @@ public readonly record struct RedisInKubernetes(
         var podSpec = new V1PodSpec
         {
             AutomountServiceAccountToken = false,
+            // A Service with the name kubernetes would replace the address of the API server, which the wait reads.
+            EnableServiceLinks = false,
             SecurityContext = RestrictedPodSecurity.Pod(RedisUserId, RedisGroupId),
+            InitContainers = NetworkPolicyWait.ForWorkload(NetworkPolicyWaitImage),
             Containers =
             [
                 new V1Container

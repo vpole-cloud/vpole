@@ -249,6 +249,25 @@ public sealed class RedisManifestTests
     }
 
     [Fact]
+    public void Wait_for_the_network_policy_comes_before_Redis_and_gets_nothing_of_it()
+    {
+        var subject = CreateSubject();
+        var pod = (subject with { NetworkPolicyWaitImage = NetworkPolicyWait.DefaultImage }).ToStatefulSet()
+            .Spec.Template.Spec;
+
+        var wait = Assert.Single(pod.InitContainers);
+        Assert.Equal((NetworkPolicyWait.WorkloadContainer, NetworkPolicyWait.DefaultImage), (wait.Name, wait.Image));
+        Assert.Null(wait.RestartPolicy);
+        Assert.Null(wait.Env);
+        Assert.Null(wait.EnvFrom);
+        Assert.Null(wait.VolumeMounts);
+        // A variable of a Service in the namespace could replace the address that the wait reads.
+        Assert.False(pod.EnableServiceLinks);
+
+        Assert.Null(subject.ToStatefulSet().Spec.Template.Spec.InitContainers);
+    }
+
+    [Fact]
     public void Longest_name_leaves_room_for_the_names_that_Kubernetes_derives()
     {
         var name = new string('a', RedisName.MaximumLength);

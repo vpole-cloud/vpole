@@ -70,7 +70,7 @@ public sealed record DeploymentTargetNetworkPolicyDto(
         Readiness is NetworkPolicyReadiness.EnforcementAttested or NetworkPolicyReadiness.IsolationNotEnforced;
 
     /// <summary>
-    ///     Whether pods with code of a tenant wait for their policy before they start. Without attested enforcement no
+    ///     Whether the pods of web services, functions and Redis wait for their policy before they start. Without attested enforcement no
     ///     policy may ever take effect, so they would wait forever; the administrator has accepted open pods there.
     /// </summary>
     [JsonIgnore]

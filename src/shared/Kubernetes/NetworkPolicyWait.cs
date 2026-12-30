@@ -24,7 +24,7 @@ public static class NetworkPolicyWait
         "@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028";
 
     /// <summary>
-    ///     The name in pods with code of a tenant. It is longer than the name of a web service may be, because the
+    ///     The name in the pods of resources of a tenant. It is longer than the name of a web service may be, because the
     ///     container of the service has that name.
     /// </summary>
     public const string WorkloadContainer = "vpole-wait-for-the-network-policy";
@@ -61,7 +61,7 @@ public static class NetworkPolicyWait
                                   """;
 
     /// <summary>
-    ///     The only init container of a pod with code of a tenant, so it ends before that code starts. It gets nothing of
+    ///     The only init container of a pod, so it ends before the code of a tenant or Redis starts. It gets nothing of
     ///     the tenant: no configuration, Secrets or volumes.
     /// </summary>
     /// <param name="image">Null when the pod need not wait.</param>
@@ -71,7 +71,7 @@ public static class NetworkPolicyWait
             return null;
 
         var container = Container(WorkloadContainer, image);
-        // The pod sets no user, because its image brings one. BusyBox would run as root, which the pod refuses.
+        // A pod with an image of a tenant sets no user. BusyBox would run as root there, which the pod refuses.
         container.SecurityContext.RunAsUser = 10001;
         container.SecurityContext.RunAsGroup = 10001;
         return [container];

@@ -21,8 +21,13 @@ profile, which must be available. Quota
 admission uses resolved requests and the volume size, and StatefulSet manifests are rendered from the persisted
 deployment snapshot.
 
-The pod restarts only when its template changes, for example with another compute profile. The generation and the
-placement of a release stand on the StatefulSet itself (`RedisInKubernetes.BuildReleaseAnnotations`), so a release that
+The pod starts Redis after [its network policy is in effect](../../../docs/deployment-targets.md#the-start-of-a-pod),
+unless the cluster needs no wait. A StatefulSet does not replace a pod that never became ready, so
+`RedisKubernetesResourceManager` deletes a pod that an outdated wait holds.
+
+The pod restarts only when its template changes, for example with another compute profile. Redis writes a snapshot before
+it ends; [some cases lose changes](../../../docs/deployment-targets.md#upgrade-to-a-version-whose-redis-waits-for-its-network-policy).
+The generation and the placement of a release stand on the StatefulSet itself (`RedisInKubernetes.BuildReleaseAnnotations`), so a release that
 leaves the pod alone does not interrupt the single replica. `KubernetesWorkloadObservation` reports a rollout as current
 when the StatefulSet carries the wanted generation and its pod has the current controller revision.
 

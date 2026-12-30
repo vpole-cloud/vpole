@@ -6,7 +6,9 @@ using System.Net;
 using System.Text;
 using k8s;
 using k8s.Models;
+using Microsoft.Extensions.Options;
 using Pole.Features.Core.Kubernetes;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.RedisServices.Application.Kubernetes;
 using Pole.Features.RedisServices.Domain;
@@ -77,7 +79,9 @@ public sealed class RedisResourceDeploymentAdapterTests
         using var kubernetes = CreateKubernetes(handler);
         var subject = new RedisResourceDeploymentAdapter(
             loader.InvokeAsync,
-            new FixedKubernetesClientProvider(kubernetes));
+            new FixedKubernetesClientProvider(kubernetes),
+            LookupTarget,
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         var result = await subject.ApplyAsync(CreateContext());
 
@@ -94,7 +98,9 @@ public sealed class RedisResourceDeploymentAdapterTests
         using var kubernetes = api.CreateClient();
         var subject = new RedisResourceDeploymentAdapter(
             loader.InvokeAsync,
-            new FixedKubernetesClientProvider(kubernetes));
+            new FixedKubernetesClientProvider(kubernetes),
+            LookupTarget,
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         var result = await subject.ApplyAsync(CreateContext());
 
@@ -119,6 +125,108 @@ public sealed class RedisResourceDeploymentAdapterTests
         Assert.Equal("1Gi", resources.Limits["memory"].ToString());
     }
 
+    [Theory]
+    [InlineData(NetworkPolicyReadiness.EnforcementAttested, false, true)]
+    [InlineData(NetworkPolicyReadiness.EnforcementAttested, true, false)]
+    [InlineData(NetworkPolicyReadiness.IsolationNotEnforced, false, false)]
+    public async Task Pod_waits_for_its_network_policy_when_the_cluster_needs_it(
+        NetworkPolicyReadiness readiness,
+        bool enforcedFromPodStart,
+        bool waits)
+    {
+        var api = CreateApi();
+        using var kubernetes = api.CreateClient();
+        var subject = new RedisResourceDeploymentAdapter(
+            new RecordingRedisLoader(CreateRedis()).InvokeAsync,
+            new FixedKubernetesClientProvider(kubernetes),
+            (id, _) => Task.FromResult<LookupDeploymentTargetOutcome>(Target(id, readiness, enforcedFromPodStart)),
+            Options.Create(new NetworkPolicyWaitOptions { Image = "registry.example.test/busybox" }));
+
+        Assert.IsType<ResourceDeploymentAdapterResult.Succeeded>(await subject.ApplyAsync(CreateContext()));
+
+        var pod = Assert.Single(api.List<V1StatefulSet>(KubernetesNamespace)).Spec.Template.Spec;
+        Assert.Equal(
+            waits ? ["registry.example.test/busybox"] : [],
+            (pod.InitContainers ?? []).Select(container => container.Image));
+    }
+
+    [Fact]
+    public async Task Apply_changes_nothing_and_tries_again_when_the_settings_of_the_cluster_are_unknown()
+    {
+        var api = CreateApi();
+        using var kubernetes = api.CreateClient();
+        var subject = new RedisResourceDeploymentAdapter(
+            new RecordingRedisLoader(CreateRedis()).InvokeAsync,
+            new FixedKubernetesClientProvider(kubernetes),
+            (id, _) => Task.FromResult<LookupDeploymentTargetOutcome>(
+                new DeploymentTargetLookupError(new DeploymentTargetNotFound(id))),
+            Options.Create(new NetworkPolicyWaitOptions()));
+
+        var failure = Assert.IsType<ResourceDeploymentAdapterResult.Failed>(await subject.ApplyAsync(CreateContext()));
+
+        Assert.Equal("DeploymentTargetNotFound", failure.FailureCode);
+        Assert.True(failure.Retryable);
+        Assert.Empty(api.Requests);
+    }
+
+    [Fact]
+    public async Task Missing_right_to_delete_a_held_pod_names_the_right()
+    {
+        var api = CreateApi();
+        using var kubernetes = api.CreateClient();
+        var enforcedFromPodStart = false;
+        var subject = new RedisResourceDeploymentAdapter(
+            new RecordingRedisLoader(CreateRedis()).InvokeAsync,
+            new FixedKubernetesClientProvider(kubernetes),
+            (id, _) => Task.FromResult<LookupDeploymentTargetOutcome>(
+                Target(id, NetworkPolicyReadiness.EnforcementAttested, enforcedFromPodStart)),
+            Options.Create(new NetworkPolicyWaitOptions()));
+        await subject.ApplyAsync(CreateContext());
+        var statefulSet = api.Get<V1StatefulSet>(KubernetesNamespace, "redis-cache")!;
+        api.Seed(
+            new V1Pod
+            {
+                Metadata = new V1ObjectMeta
+                {
+                    Name = "redis-cache-0",
+                    NamespaceProperty = KubernetesNamespace,
+                    Labels = statefulSet.Spec.Template.Metadata.Labels,
+                    OwnerReferences =
+                    [
+                        new V1OwnerReference
+                        {
+                            ApiVersion = "apps/v1",
+                            Kind = "StatefulSet",
+                            Name = "redis-cache",
+                            Uid = statefulSet.Metadata.Uid,
+                        },
+                    ],
+                },
+                Spec = statefulSet.Spec.Template.Spec,
+                Status = new V1PodStatus
+                {
+                    InitContainerStatuses =
+                    [
+                        new V1ContainerStatus
+                        {
+                            Name = NetworkPolicyWait.WorkloadContainer,
+                            Image = "image",
+                            ImageID = "",
+                            State = new V1ContainerState { Running = new V1ContainerStateRunning() },
+                        },
+                    ],
+                },
+            });
+        api.Fail(request => request.Is("delete", "pods", "redis-cache-0"), HttpStatusCode.Forbidden);
+        enforcedFromPodStart = true;
+
+        var failure = Assert.IsType<ResourceDeploymentAdapterResult.Failed>(await subject.ApplyAsync(CreateContext()));
+
+        Assert.Equal("KubernetesPodDeletionForbidden", failure.FailureCode);
+        Assert.Contains("allow vPole to delete pods", failure.FailureMessage, StringComparison.Ordinal);
+        Assert.True(failure.Retryable);
+    }
+
     [Fact]
     public async Task Object_of_another_owner_is_reported_and_tried_again()
     {
@@ -126,7 +234,9 @@ public sealed class RedisResourceDeploymentAdapterTests
         using var kubernetes = api.CreateClient();
         var subject = new RedisResourceDeploymentAdapter(
             new RecordingRedisLoader(CreateRedis()).InvokeAsync,
-            new FixedKubernetesClientProvider(kubernetes));
+            new FixedKubernetesClientProvider(kubernetes),
+            LookupTarget,
+            Options.Create(new NetworkPolicyWaitOptions()));
         Assert.IsType<ResourceDeploymentAdapterResult.Succeeded>(await subject.ApplyAsync(CreateContext()));
         api.Modify<V1Service>(
             KubernetesNamespace,
@@ -150,7 +260,9 @@ public sealed class RedisResourceDeploymentAdapterTests
         using var kubernetes = CreateKubernetes(handler);
         var subject = new RedisResourceDeploymentAdapter(
             loader.InvokeAsync,
-            new FixedKubernetesClientProvider(kubernetes));
+            new FixedKubernetesClientProvider(kubernetes),
+            LookupTarget,
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         var result = await subject.ApplyAsync(CreateContext(includeStorage: false));
 
@@ -169,7 +281,9 @@ public sealed class RedisResourceDeploymentAdapterTests
         using var kubernetes = api.CreateClient();
         var subject = new RedisResourceDeploymentAdapter(
             loader.InvokeAsync,
-            new FixedKubernetesClientProvider(kubernetes));
+            new FixedKubernetesClientProvider(kubernetes),
+            LookupTarget,
+            Options.Create(new NetworkPolicyWaitOptions()));
         await subject.ApplyAsync(CreateContext());
         loader.Requests.Clear();
 
@@ -181,6 +295,36 @@ public sealed class RedisResourceDeploymentAdapterTests
         Assert.Empty(api.List<V1StatefulSet>());
         Assert.Empty(api.List<V1Service>());
     }
+
+    private static Task<LookupDeploymentTargetOutcome> LookupTarget(string id, CancellationToken ct) =>
+        Task.FromResult<LookupDeploymentTargetOutcome>(
+            Target(id, NetworkPolicyReadiness.EnforcementAttested, enforcedFromPodStart: false));
+
+    private static DeploymentTargetLookupDto Target(
+        string id,
+        NetworkPolicyReadiness readiness,
+        bool enforcedFromPodStart) => new(
+        id,
+        "Target",
+        "cluster",
+        "Kubeconfig",
+        ConnectionVersion: 1,
+        new DeploymentTargetWorkloadConfigurationLookupDto(
+            Revision: 1,
+            Ingress: null,
+            new DeploymentTargetNetworkSourcesDto(ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty),
+            DeploymentTargetNetworkDestinationsDto.None),
+        Revision: 1,
+        Enabled: true,
+        AcceptsWorkloads: true,
+        DeletionRequested: false,
+        "Healthy",
+        TechnicalName: "target",
+        DeploymentTargetNetworkPolicyDto.Unknown with
+        {
+            Readiness = readiness,
+            EnforcedFromPodStart = enforcedFromPodStart,
+        });
 
     private static FakeKubernetesApi CreateApi() => new FakeKubernetesApi().AddNamespace(KubernetesNamespace);
 
