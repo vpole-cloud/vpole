@@ -128,11 +128,14 @@ public sealed class PostgresBackupCatalogTests
     [InlineData("127.0.0.1", false)]
     public async Task Retry_with_another_region_is_checked_too(string retryAddress, bool allowed)
     {
-        // The storage SDK keeps the body of an error only when it cannot read all of it, so this one ends too early.
+        // The storage SDK keeps the body of an error only when it cannot parse it, as with two attributes of one name.
         await using var storage = new StorageStub(request => request.Contains("/eu-central-1/s3/")
             ? StorageStub.Page()
-            : "HTTP/1.1 400 Bad Request\r\nContent-Type: application/xml\r\nContent-Length: 500\r\n\r\n" +
-            "<Error><Code>AuthorizationHeaderMalformed</Code><Region>eu-central-1</Region></Error>");
+            : StorageStub.Answer(
+                "400 Bad Request",
+                "<Error><Code>AuthorizationHeaderMalformed</Code><Region>eu-central-1</Region>" +
+                "<Detail xmlns:a=\"urn:a\" xmlns:b=\"urn:b\" a:id=\"1\" b:id=\"2\">x</Detail></Error>",
+                "Content-Type: application/xml\r\n"));
         var subject = Subject(
             Listed([$"{StorageAddress}/32"]),
             (_, _) => Task.FromResult<IPAddress[]>(
@@ -193,6 +196,124 @@ public sealed class PostgresBackupCatalogTests
         Assert.Equal(0, sessions);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task List_over_the_size_limit_is_not_read(bool withLength)
+    {
+        var body = "<ListBucketResult>" + new string(' ', 8 * 1024 * 1024) + "</ListBucketResult>";
+        await AssertUnreadable(
+            withLength
+                ? StorageStub.Answer("200 OK", body, "Content-Type: application/xml\r\n")
+                : $"HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nConnection: close\r\n\r\n{body}");
+    }
+
+    [Fact]
+    public async Task List_with_deep_elements_is_not_read() => await AssertUnreadable(
+        StorageStub.List(string.Concat(Enumerable.Repeat("<a>", 20)) + string.Concat(Enumerable.Repeat("</a>", 20))));
+
+    [Fact]
+    public async Task List_with_many_attributes_is_not_read() => await AssertUnreadable(
+        StorageStub.List($"<a {string.Join(' ', Enumerable.Range(0, 20).Select(n => $"b{n}=\"\""))}>x</a>"));
+
+    [Fact]
+    public async Task List_with_a_long_element_is_not_read() => await AssertUnreadable(
+        StorageStub.List($"<a b=\"{new string('x', 100_000)}\">x</a>"));
+
+    [Theory]
+    [InlineData("<{0}>x</{0}>")]
+    [InlineData("<a {0}=\"\">x</a>")]
+    public async Task List_with_a_long_name_is_not_read(string element) => await AssertUnreadable(
+        StorageStub.List(string.Format(element, new string('n', 300))));
+
+    [Fact]
+    public async Task List_that_is_not_xml_is_not_read() => await AssertUnreadable(
+        StorageStub.Answer("200 OK", "<html><p></html>"));
+
+    [Theory]
+    [InlineData("<IsTruncated>maybe</IsTruncated>")]
+    [InlineData("<CommonPrefixes/>")]
+    [InlineData("<KeyCount>99999999999</KeyCount>")]
+    public async Task List_that_the_storage_sdk_cannot_use_is_unreadable(string content) =>
+        await AssertUnreadable(StorageStub.List(content));
+
+    [Fact]
+    public async Task Long_token_of_the_next_page_is_not_sent_back() => await AssertUnreadable(
+        StorageStub.List(
+            $"<IsTruncated>true</IsTruncated><NextContinuationToken>{new string('t', 10_000)}</NextContinuationToken>"));
+
+    [Theory]
+    [InlineData("403 Forbidden", typeof(BackupCatalogAccessDenied))]
+    [InlineData("400 Bad Request", typeof(BackupCatalogUnavailable))]
+    public async Task Error_over_the_limits_keeps_the_meaning_of_its_status(string status, Type expected)
+    {
+        const string code = "<Code>AuthorizationHeaderMalformed</Code><Region>eu-central-1</Region>";
+        string[] bodies =
+        [
+            $"<Error>{code}{new string(' ', 8 * 1024 * 1024)}</Error>",
+            $"<Error>{code}{string.Concat(Enumerable.Repeat("<a>", 100_000))}"
+        ];
+        foreach (var body in bodies)
+        {
+            await using var storage = new StorageStub(_ => StorageStub.Answer(
+                status,
+                body,
+                "Content-Type: application/xml\r\n"));
+            var subject = Subject(Listed([$"{StorageAddress}/32"]), Resolver(StorageAddress), DialTo(storage));
+
+            var outcome = await subject.ReadAsync(Request(), CancellationToken.None);
+
+            Assert.IsType(expected, outcome.Value);
+            Assert.Equal(1, storage.Connections);
+        }
+    }
+
+    [Fact]
+    public async Task Full_page_with_the_longest_names_is_accepted()
+    {
+        // A key of object storage has at most 1024 bytes.
+        const string end = "/origin/base/20261112T091100/";
+        var prefix = new string('p', 1024 - end.Length - "backup.info".Length);
+        await using var storage = new StorageStub(request => request.Contains("backup.info")
+            ? StorageStub.Answer("403 Forbidden", "")
+            : StorageStub.Page([.. Enumerable.Repeat(prefix + end, 1000)]));
+        var subject = Subject(Listed([$"{StorageAddress}/32"]), Resolver(StorageAddress), DialTo(storage));
+
+        var outcome = await subject.ReadAsync(Request(prefix: prefix), CancellationToken.None);
+
+        // The answer to the first copy ends the read, so the page itself was accepted.
+        Assert.IsType<BackupCatalogAccessDenied>(outcome.Value);
+        Assert.Equal(2, storage.Connections);
+    }
+
+    [Fact]
+    public async Task Catalog_with_too_many_copies_is_not_read()
+    {
+        var folders = Enumerable.Repeat("nested/prefix/origin/base/20261112T091100/", 10_001).ToArray();
+        await using var storage = new StorageStub(_ => StorageStub.Page(folders));
+        var subject = Subject(Listed([$"{StorageAddress}/32"]), Resolver(StorageAddress), DialTo(storage));
+
+        var outcome = await subject.ReadAsync(Request(), CancellationToken.None);
+
+        Assert.IsType<BackupCatalogUnreadable>(outcome.Value);
+        Assert.Equal(1, storage.Connections);
+    }
+
+    [Fact]
+    public async Task Catalog_without_a_last_page_is_not_read()
+    {
+        var pages = 0;
+        await using var storage = new StorageStub(_ => StorageStub.List(
+            "<IsTruncated>true</IsTruncated>" +
+            $"<NextContinuationToken>{Interlocked.Increment(ref pages)}</NextContinuationToken>"));
+        var subject = Subject(Listed([$"{StorageAddress}/32"]), Resolver(StorageAddress), DialTo(storage));
+
+        var outcome = await subject.ReadAsync(Request(), CancellationToken.None);
+
+        Assert.IsType<BackupCatalogUnreadable>(outcome.Value);
+        Assert.Equal(100, pages);
+    }
+
     [Fact]
     public async Task Unknown_host_has_the_same_answer_as_an_address_that_is_not_allowed()
     {
@@ -225,18 +346,27 @@ public sealed class PostgresBackupCatalogTests
         Assert.True(stream.CanWrite);
     }
 
+    private async Task AssertUnreadable(string answer)
+    {
+        await using var storage = new StorageStub(_ => answer);
+        var subject = Subject(Listed([$"{StorageAddress}/32"]), Resolver(StorageAddress), DialTo(storage));
+
+        var outcome = await subject.ReadAsync(Request(), CancellationToken.None);
+
+        Assert.IsType<BackupCatalogUnreadable>(outcome.Value);
+        Assert.Equal(1, storage.Connections);
+    }
+
     private static string CopyOrPage(string request) => request.Contains("backup.info")
         ? StorageStub.Answer("200 OK", "status=DONE\nend_time=2026-11-12 18:30:00+02:00\n")
         : StorageStub.Page("nested/prefix/origin/base/20261112T091100/");
 
     private static ListBackupCatalogRequest Request(
         string endpoint = "http://objects.test:9000",
-        string bucket = "bucket") => new(
+        string bucket = "bucket",
+        string prefix = "nested/prefix") => new(
         TargetId,
-        new BackupArchiveLocation(
-            "archive-1",
-            "origin",
-            new BackupObjectStorageLocation(endpoint, bucket, "nested/prefix")),
+        new BackupArchiveLocation("archive-1", "origin", new BackupObjectStorageLocation(endpoint, bucket, prefix)),
         new BackupCatalogCredentials("access", "secret"));
 
     private static DeploymentTargetCidrNetworkDestinationDto Listed(
@@ -339,12 +469,14 @@ public sealed class PostgresBackupCatalogTests
             string headers = "") =>
             $"HTTP/1.1 {status}\r\n{headers}Content-Length: {Encoding.UTF8.GetByteCount(body)}\r\nConnection: close\r\n\r\n{body}";
 
-        public static string Page(string? folder = null) => Answer(
+        public static string List(string content) => Answer(
             "200 OK",
-            "<ListBucketResult><IsTruncated>false</IsTruncated>" +
-            (folder is null ? "" : $"<CommonPrefixes><Prefix>{folder}</Prefix></CommonPrefixes>") +
-            "</ListBucketResult>",
+            $"<ListBucketResult>{content}</ListBucketResult>",
             "Content-Type: application/xml\r\n");
+
+        public static string Page(params string[] folders) => List(
+            "<IsTruncated>false</IsTruncated>" + string.Concat(
+                folders.Select(folder => $"<CommonPrefixes><Prefix>{folder}</Prefix></CommonPrefixes>")));
 
         public async ValueTask DisposeAsync()
         {

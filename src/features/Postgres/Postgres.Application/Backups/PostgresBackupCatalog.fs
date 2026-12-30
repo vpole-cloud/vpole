@@ -38,6 +38,7 @@ type PostgresBackupCatalog
                     String.Join(", ", addresses |> Seq.map string),
                     DeploymentTargetNetworkDestinationsDto.BackupStorageName
                 )
-            use http = new HttpClient(BackupStorageConnection.createHandler resolve dial listed refused)
+            let connection = BackupStorageConnection.createHandler resolve dial listed refused
+            use http = new HttpClient(new BackupStorageAnswerLimit(connection))
             return! BarmanCatalog.read http request ct
         }

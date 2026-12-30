@@ -155,7 +155,8 @@ public sealed class BackupCopyLifecycleTests(
             {
                 calls++;
                 throw new InvalidOperationException("Native observation must not resolve a projection.");
-            });
+            },
+            services.GetRequiredService<BackupCatalogReadLimit>());
         return (
             new ExecuteBackupCopy(
                 services.GetRequiredService<BackupProviderCatalog>(),

@@ -85,7 +85,8 @@ public sealed class BackupRestoreLifecycleTests(
     {
         var access = new BackupArchiveAccess(
             (_, _) => throw new InvalidOperationException("Observation must not read credentials."),
-            (_, _) => throw new InvalidOperationException("Observation must not resolve projections."));
+            (_, _) => throw new InvalidOperationException("Observation must not resolve projections."),
+            services.GetRequiredService<BackupCatalogReadLimit>());
         var providers = services.GetRequiredService<BackupProviderCatalog>();
         var provider = services.GetRequiredService<TestBackupProvider>();
         provider.CatalogResponse = new BackupCatalogUnavailable();

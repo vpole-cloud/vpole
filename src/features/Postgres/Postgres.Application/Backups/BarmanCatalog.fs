@@ -74,24 +74,38 @@ module BarmanCatalog =
             return UTF8Encoding(false, true).GetString(bytes.ToArray())
         }
 
+    // More than 27 years of daily copies. One page usually lists 1000 of them, but a storage may answer with less.
+    let private maximumCopies = 10_000
+    let private maximumPages = 100
+
+    // The token goes into the URL of the next request. Storage builds it from a key, which has at most 1024 bytes.
+    let private maximumTokenLength = 8192
+
     let readWith (client: #IAmazonS3) (archive: BackupArchiveLocation) ct =
         task {
             let prefix = String.Join('/', [| archive.Storage.Prefix.Trim('/'); archive.ServerName; "base" |] |> Array.filter (String.IsNullOrEmpty >> not)) + "/"
             let query = ListObjectsV2Request(BucketName = archive.Storage.Bucket, Prefix = prefix, Delimiter = "/")
             let entries = ResizeArray<BackupCatalogEntry>()
             let mutable more = true
+            let mutable pages = 0
+            let mutable copies = 0
             while more do
                 let! page = client.ListObjectsV2Async(query, ct)
+                pages <- pages + 1
                 if not (isNull page.CommonPrefixes) then
+                    copies <- copies + page.CommonPrefixes.Count
+                    if copies > maximumCopies then raise (InvalidDataException("TooManyBackups"))
                     for folder in page.CommonPrefixes do
-                        if not (folder.StartsWith(prefix, StringComparison.Ordinal) && folder.EndsWith("/", StringComparison.Ordinal)) then
+                        if isNull folder || not (folder.StartsWith(prefix, StringComparison.Ordinal) && folder.EndsWith("/", StringComparison.Ordinal)) then
                             raise (InvalidDataException("InvalidBackupPrefix"))
                         let id = folder.Substring(prefix.Length).TrimEnd('/')
                         if not (validBackupId id) then raise (InvalidDataException("InvalidBackupCatalogId"))
                         let! metadata = readMetadata client archive.Storage.Bucket (folder + "backup.info") ct
                         parseEntry id metadata |> Option.iter entries.Add
                 more <- page.IsTruncated.GetValueOrDefault()
-                if more && (String.IsNullOrEmpty(page.NextContinuationToken) || page.NextContinuationToken = query.ContinuationToken) then
+                if more && pages = maximumPages then raise (InvalidDataException("TooManyBackupCatalogPages"))
+                if more && (String.IsNullOrEmpty(page.NextContinuationToken) || page.NextContinuationToken = query.ContinuationToken
+                         || page.NextContinuationToken.Length > maximumTokenLength) then
                     raise (InvalidDataException("InvalidBackupCatalogPage"))
                 query.ContinuationToken <- page.NextContinuationToken
             return entries |> Seq.sortByDescending _.CompletedAt |> Seq.toArray :> IReadOnlyList<_>
@@ -149,7 +163,7 @@ module BarmanCatalog =
                 return
                     if denied then ReadBackupCatalogOutcome(BackupCatalogAccessDenied())
                     else ReadBackupCatalogOutcome(BackupCatalogUnavailable())
-            | :? InvalidDataException | :? DecoderFallbackException ->
+            | :? InvalidDataException | :? DecoderFallbackException | :? FormatException | :? OverflowException ->
                 return ReadBackupCatalogOutcome(BackupCatalogUnreadable())
             | :? HttpRequestException | :? IOException ->
                 return ReadBackupCatalogOutcome(BackupCatalogUnavailable())

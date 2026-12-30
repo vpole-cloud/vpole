@@ -127,6 +127,9 @@ Barman backup IDs and their completion times. Failed requests and unreadable cat
 an error. The endpoint must be reachable from the control plane as well as from the workload cluster. The control plane
 connects only to public addresses and to those in the CIDR destination
 [`backup-storage`](../../../docs/deployment-targets.md#backup-storage).
+A read accepts at most 2 MiB in one answer, 100 pages and 10,000 copies, and it ends after 30 seconds. A larger list is
+unreadable. One tenant reads two catalogs at a time in one server process. Up to 20 more reads wait for at most 10
+seconds; the others get a timeout at once.
 
 Recovery creates a new manually managed PostgreSQL resource in the original RuntimeCell. Its persisted
 bootstrap selects either the exact backup ID and immediate consistency target, or the requested UTC

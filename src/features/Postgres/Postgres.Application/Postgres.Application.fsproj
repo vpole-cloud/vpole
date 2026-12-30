@@ -102,6 +102,7 @@
         <Compile Include="Kubernetes/PostgresResourceDeploymentChangeSource.fs"/>
         <Compile Include="Kubernetes/PostgresResourceDeploymentObserver.fs"/>
         <Compile Include="Backups/BackupStorageConnection.fs"/>
+        <Compile Include="Backups/BackupStorageAnswerLimit.fs"/>
         <Compile Include="Backups/BarmanCatalog.fs"/>
         <Compile Include="Backups/PostgresBackupCatalog.fs"/>
         <Compile Include="Backups/PostgresBackupManifests.fs"/>
