@@ -2,67 +2,90 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fetchResourceEndpoints, fetchSecret } from '../../api'
 import { ApiError } from '../../api/transport'
 import { isResourceName, resourceNameRule } from '../../data/resourceName'
 import { useApiScope } from '../../data/useApiScope'
+import { useScopedQuery } from '../../data/useScopedQuery'
 import { useAppServices } from '../../shell/AppContext'
 import { Button, Field, Notice } from '../../ui/components'
 import { Disclosure } from '../../ui/Disclosure'
+import { fetchResourceEndpoints } from '../operations/api'
 import { endpointInterests } from '../operations/endpointRealtime'
-import { fetchResourceCredentials } from '../secrets/api'
+import { fetchResourceCredentials, fetchSecret } from '../secrets/api'
 import { accessNameOf } from '../secrets/model'
 import { secretPermissions } from '../secrets/permissions'
 import { secretInterests } from '../secrets/realtime'
+import { VariablesChanged, type ConnectCommand, type ConnectStep } from './commands'
 import {
   connectableKinds,
   connectionNameOf,
-  mostBoundVariables,
   offeredValues,
-  rowProblems,
   rowsOf,
   sameVariables,
   secretType,
   sourceKey,
   variablePrefix,
   type BoundVariable,
-  type ServiceConnection,
+  type ConnectedResource,
+  type ConnectionSource,
   type VariableRow,
-} from './connections'
-import { webServiceType } from './pages'
+} from './model'
 import { ResourcePicker, type PickedResource } from './ResourcePicker'
-import type { WebService } from './types'
-import { connectionRefusal, useConnectionWrites, VariablesChanged } from './useConnectionWrites'
-import { useWebServiceQuery } from './useWebServiceQuery'
 
-const obstacles: Record<string, string> = {
-  SourceHasNoPlacements: 'This service does not run yet. Deploy it first.',
+const obstacles = (noun: string): Record<string, string> => ({
+  SourceHasNoPlacements: `This ${noun} does not run yet. Deploy it first.`,
   DestinationHasNoPlacement: 'This resource does not run yet. Its address appears when it does.',
-  SourceUnsupported: 'A web service cannot start connections here.',
+  SourceUnsupported: `This ${noun} cannot start connections here.`,
   DestinationUnsupported: 'This resource takes no connections.',
-}
+})
 
 export type FormState = 'clean' | 'dirty' | 'saving'
 
-interface FormProps {
-  service: WebService
-  connections: readonly ServiceConnection[]
+/** The variables of the application, as far as the form has to know them. */
+export interface SourceVariables {
+  /** The names of all of them. */
+  taken: ReadonlySet<string>
+  /** What the server would refuse, by the ID of the row. `own` are the names that this connection already has. */
+  problems: (rows: readonly VariableRow[], own: ReadonlySet<string>) => Record<string, string>
+  /** Why it cannot have so many. */
+  tooMany?: (rows: readonly VariableRow[], own: ReadonlySet<string>) => string | undefined
+}
+
+/** The commands of the form. They belong to its caller, because each application saves its variables differently. */
+export interface ConnectWrites {
+  busy: boolean
+  error: unknown
+  /** The steps that the last press did. */
+  done: readonly ConnectStep[]
+  clearError: () => void
+  connect: (command: ConnectCommand, accepted: () => void) => void
+  /** What an error says. */
+  refusal: (error: unknown) => string
+}
+
+export interface ConnectResourceProps {
+  source: ConnectionSource
+  connections: readonly ConnectedResource[]
+  variables: SourceVariables
+  writes: ConnectWrites
+  /** What happens to the instances when the variables change. */
+  rollout: string
+  /** The list of connections. */
+  listHref: string
   /** The variables that make the server refuse every change. */
   broken: readonly BoundVariable[]
-  seesAll: boolean
   active: boolean
   /** A form that saves is not `dirty` for the reader, but it must stay too: its command ends with it. */
   onStateChange: (state: FormState) => void
-  onChanged: () => Promise<unknown>
   onDone: (message: string) => void
   onCancel: () => void
 }
 
-/** Connects the service with a resource, or changes the variables of a connection that is `opened`. */
+/** Connects the application with a resource, or changes the variables of a connection that is `opened`. */
 export function ConnectResource({
   opened,
   ...form
-}: FormProps & { opened: ServiceConnection | undefined }) {
+}: ConnectResourceProps & { opened: ConnectedResource | undefined }) {
   const { navigation } = useAppServices()
   // A link, such as the way back from the creation of a database, can name the resource.
   const [picked, setPicked] = useState<PickedResource | null>(() => {
@@ -74,7 +97,8 @@ export function ConnectResource({
   })
   const [first] = useState(opened)
   const [saving, setSaving] = useState(false)
-  const { onStateChange } = form
+  const { onStateChange, writes } = form
+  const { clearError } = writes
   const reportState = useCallback(
     (state: FormState) => {
       setSaving(state === 'saving')
@@ -88,6 +112,8 @@ export function ConnectResource({
     ? { type: first.type, id: first.id, name: connection?.name ?? null }
     : picked
   const pick = (next: PickedResource) => {
+    // The refusal is about the resource before.
+    clearError()
     setPicked(next)
     navigation.setSearch(new URLSearchParams({ type: next.type, resource: next.id }), {
       replace: true,
@@ -99,13 +125,13 @@ export function ConnectResource({
         <h2 className="panel__title">
           {first
             ? `Connection to ${connection?.name ?? first.id}`
-            : `Connect a resource to ${form.service.name}`}
+            : `Connect a resource to ${form.source.name}`}
         </h2>
       </header>
       <div className="create-layout connect-resource__columns">
         {!first && (
           <ResourcePicker
-            service={form.service}
+            source={form.source}
             active={form.active}
             picked={picked}
             connected={form.connections}
@@ -134,57 +160,55 @@ export function ConnectResource({
 }
 
 function ConnectionForm({
-  service,
+  source,
+  variables,
+  writes,
+  rollout,
+  listHref,
   resource: { type, id, name: givenName },
   connection,
   broken,
-  seesAll,
   active,
   onStateChange,
-  onChanged,
   onDone,
   onCancel,
   onPick,
-}: Omit<FormProps, 'connections'> & {
+}: Omit<ConnectResourceProps, 'connections'> & {
   resource: PickedResource
   onPick: (resource: PickedResource) => void
-  connection: ServiceConnection | undefined
+  connection: ConnectedResource | undefined
 }) {
-  const { api, tenant, navigation } = useAppServices()
+  const { api, tenant } = useAppServices()
   const { credential } = useApiScope(api)
   const isSecret = type === secretType
-  const discovery = useWebServiceQuery(
-    ['endpoints', type, id, webServiceType, service.id],
-    (signal) =>
-      fetchResourceEndpoints(api.baseUrl, type, id, credential(), api.tenantId, signal, {
-        resourceType: webServiceType,
-        resourceId: service.id,
-      }),
-    {
-      active,
-      enabled: !isSecret,
-      interval: 20000,
-      realtime: endpointInterests(
-        api.tenantId,
-        { resourceType: type, resourceId: id },
-        { resourceType: webServiceType, resourceId: service.id },
-      ),
-    },
-  )
+  const scope = [api.baseUrl, api.tenantId]
+  const asSource = { resourceType: source.type, resourceId: source.id }
+  const discovery = useScopedQuery({
+    scope,
+    key: ['endpoints', type, id, source.type, source.id],
+    active,
+    enabled: !isSecret,
+    interval: 20000,
+    realtime: endpointInterests(api.tenantId, { resourceType: type, resourceId: id }, asSource),
+    load: (signal) =>
+      fetchResourceEndpoints(api.baseUrl, type, id, credential(), api.tenantId, signal, asSource),
+  })
   const secretsKey = isSecret ? ['secrets', 'detail', id] : ['secrets', 'credentials', type, id]
-  const secrets = useWebServiceQuery(
-    secretsKey,
-    async (signal) =>
+  const secrets = useScopedQuery({
+    scope,
+    key: secretsKey,
+    active,
+    realtime: secretInterests(api.tenantId, secretsKey),
+    load: async (signal) =>
       isSecret
         ? [await fetchSecret(api.baseUrl, id, credential(), api.tenantId, signal)]
         : fetchResourceCredentials(api.baseUrl, { type, id }, credential(), api.tenantId, signal),
-    { active, realtime: secretInterests(api.tenantId, secretsKey) },
-  )
+  })
   // The command names the resource, so its own name counts and not the one that the list shows.
   const name = isSecret
     ? (givenName ?? secrets.resource?.[0]?.name)
     : discovery.resource?.displayName
-  const inGroup = { resourceGroupId: service.resourceGroupId }
+  const inGroup = { resourceGroupId: source.resourceGroupId }
   const bound = new Set(connection?.secrets.map(({ secret }) => secret.id))
   const mayBind =
     tenant.can(secretPermissions.write, inGroup) &&
@@ -193,8 +217,8 @@ function ConnectionForm({
   const all = secrets.resource ?? []
   const sameScope = all.filter(
     (secret) =>
-      secret.resourceGroupId === service.resourceGroupId &&
-      secret.isolationScopeId === service.isolationScopeId,
+      secret.resourceGroupId === source.resourceGroupId &&
+      secret.isolationScopeId === source.isolationScopeId,
   )
   const shareable = sameScope.filter(({ managedBy }) => managedBy?.sharingPolicy !== 'OwnerOnly')
   const usable = shareable.filter((secret) => bound.has(secret.id) || mayBind)
@@ -211,13 +235,8 @@ function ConnectionForm({
   const offers = offeredValues({ type, name: name ?? '' }, endpoint, usable)
   /** The saved variables and one row for each other value, which suggests a name in a new connection. */
   const initialRows = () => {
-    const taken = new Set([
-      ...Object.keys(service.spec.config.environmentVariables),
-      ...Object.keys(service.spec.config.connectionEnvironmentReferences ?? {}),
-      ...Object.keys(service.spec.config.secretEnvironmentReferences ?? {}),
-    ])
     // A second database cannot take DB_HOST, so all its variables start with its own name.
-    const prefix = offers.some((offer) => taken.has(offer.name))
+    const prefix = offers.some((offer) => variables.taken.has(offer.name))
       ? variablePrefix(name ?? '')
       : undefined
     const suggested = prefix
@@ -245,13 +264,12 @@ function ConnectionForm({
   // A further endpoint of the same resource is a connection of its own.
   const connectionName =
     ownName ??
-    connectionNameOf(service.name, networks.length ? `${name}-${endpointId}` : (name ?? ''))
+    connectionNameOf(source.name, networks.length ? `${name}-${endpointId}` : (name ?? ''))
   const dirty =
     edit !== null ||
     ownName !== null ||
     chosenEndpoint !== null ||
     Object.keys(ownAccess).length > 0
-  const writes = useConnectionWrites(service, { allowed: true, seesAll }, onChanged)
   // A refusal is not read yet while the reader looks at something else, so the form keeps it.
   const state = writes.busy ? 'saving' : dirty || writes.error ? 'dirty' : 'clean'
   useEffect(() => {
@@ -264,7 +282,7 @@ function ConnectionForm({
     setEdit({ before: edit?.before ?? before, rows: next })
   }
   const own = new Set((edit?.before ?? before).map((row) => row.name))
-  const problems = rowProblems(service, rows, own)
+  const problems = variables.problems(rows, own)
   const filled = rows.filter((row) => row.name.trim())
   const opensNetwork = !isSecret && !network
   const newSecrets = usable.filter(
@@ -280,16 +298,12 @@ function ConnectionForm({
     accessName:
       ownAccess[secret.id] ??
       accessNameOf(
-        service.name,
+        source.name,
         isSecret || usable.length === 1 ? (name ?? '') : `${name}-${secret.name}`,
       ),
   }))
   const changesVariables = !sameVariables(before, rows)
-  const boundElsewhere =
-    Object.keys(service.spec.config.connectionEnvironmentReferences ?? {}).length +
-    Object.keys(service.spec.config.secretEnvironmentReferences ?? {}).length -
-    own.size
-  const tooMany = boundElsewhere + filled.length > mostBoundVariables
+  const tooMany = variables.tooMany?.(filled, own)
   const nameProblem = opensNetwork && !isResourceName(connectionName) ? resourceNameRule : ''
   const accessProblem = accesses.some(({ accessName }) => !isResourceName(accessName))
 
@@ -298,19 +312,20 @@ function ConnectionForm({
     ? 'broken'
     : isSecret
       ? secrets.resource && !shareable.length
-        ? 'A service can use only the secrets of its own group and isolation scope.'
+        ? `A ${source.noun} can use only the secrets of its own group and isolation scope.`
         : secrets.resource && !usable.length
           ? 'Your access does not allow sharing this secret.'
           : null
       : discovery.resource && opensNetwork
         ? discovery.resource.topology.status === 'Ineligible'
-          ? (obstacles[reason ?? ''] ?? 'The service cannot reach this resource at the moment.')
+          ? (obstacles(source.noun)[reason ?? ''] ??
+            `The ${source.noun} cannot reach this resource at the moment.`)
           : !endpoints.length
             ? 'This resource offers nothing to connect to yet.'
             : null
         : null
   const nothing = !opensNetwork && !newSecrets.length && !changesVariables
-  const failure = writes.error ? connectionRefusal(writes.error) : ''
+  const failure = writes.error ? writes.refusal(writes.error) : ''
   const code = writes.error instanceof ApiError ? writes.error.code : ''
   const nameRefused = code === 'resource-connections.name-exists'
   // The Secrets are bound one after another, so the first one without access is the refused one.
@@ -327,7 +342,7 @@ function ConnectionForm({
       )
       return
     }
-    void writes.connect(
+    writes.connect(
       {
         resource: { type, id, name },
         endpointId: isSecret ? null : endpointId,
@@ -339,8 +354,8 @@ function ConnectionForm({
       () =>
         onDone(
           changesVariables
-            ? `${name} is connected, and ${service.name} rolls out now.`
-            : `${name} is connected to ${service.name}.`,
+            ? `${name} is connected, and ${source.name} rolls out now.`
+            : `${name} is connected to ${source.name}.`,
         ),
     )
   }
@@ -359,7 +374,6 @@ function ConnectionForm({
     const other = endpoints.find(({ id }) => id === source.endpointId)
     return other && other.id !== endpointId ? `${value} of ${other.displayName}` : value
   }
-  const replicas = service.placement?.fixedReplicas ?? 1
   const counts = {
     added: filled.filter((row) => !own.has(row.name.trim())).length,
     removed: [...own].filter((saved) => !filled.some((row) => row.name.trim() === saved)).length,
@@ -387,7 +401,7 @@ function ConnectionForm({
           {owner.sharingPolicy === 'OwnerOnly' ||
           !Object.hasOwn(connectableKinds, owner.resourceType)
             ? `Only the resource that manages ${name} can use it.`
-            : `${name} belongs to another resource. Connect that resource, and the service gets this secret with it.`}
+            : `${name} belongs to another resource. Connect that resource, and the ${source.noun} gets this secret with it.`}
         </p>
         <div className="row-actions">
           {owner.sharingPolicy !== 'OwnerOnly' &&
@@ -420,8 +434,8 @@ function ConnectionForm({
         <section className="panel" aria-label="Variables">
           <h2 className="panel__title">Variables for the application</h2>
           <p className="field__hint">
-            {service.name} reads these names. Change them if the application expects others. An
-            empty field adds no variable.
+            {source.name} reads these names. Change them if the application expects others. An empty
+            field adds no variable.
           </p>
           {endpoints.length > 1 && (
             <Field
@@ -481,8 +495,8 @@ function ConnectionForm({
           )}
           {elsewhere && (
             <p className="field__hint">
-              The password of {name} works only inside its own group and isolation scope, so the
-              service gets the address alone.
+              The password of {name} works only inside its own group and isolation scope, so the{' '}
+              {source.noun} gets the address alone.
             </p>
           )}
           {!isSecret && !all.length && (
@@ -589,7 +603,7 @@ function ConnectionForm({
             <div>
               <dt>Network</dt>
               <dd>
-                {service.name} can reach {name} on port {endpoint.port}
+                {source.name} can reach {name} on port {endpoint.port}
               </dd>
             </div>
           )}
@@ -597,7 +611,7 @@ function ConnectionForm({
             <div>
               <dt>{isSecret ? 'Secret' : 'Password'}</dt>
               <dd>
-                {service.name} can read {isSecret ? name : `the password of ${name}`}
+                {source.name} can read {isSecret ? name : `the password of ${name}`}
               </dd>
             </div>
           )}
@@ -616,11 +630,7 @@ function ConnectionForm({
               </div>
               <div>
                 <dt>New release</dt>
-                <dd>
-                  {replicas === 1
-                    ? '1 instance is replaced'
-                    : `${replicas} instances are replaced, one after another`}
-                </dd>
+                <dd>{rollout}</dd>
               </div>
             </>
           )}
@@ -635,20 +645,13 @@ function ConnectionForm({
           <Notice tone="warning">
             {broken.map((variable) => variable.name).join(', ')}{' '}
             {broken.length === 1 ? 'names' : 'name'} something that is not there any more, and vPole
-            refuses to change the service until {broken.length === 1 ? 'it is' : 'they are'}{' '}
-            removed.{' '}
-            <a href={navigation.href('web-services', service.id, 'connections')}>
-              Remove {broken.length === 1 ? 'it' : 'them'} first
-            </a>
+            refuses to change the {source.noun} until {broken.length === 1 ? 'it is' : 'they are'}{' '}
+            removed. <a href={listHref}>Remove {broken.length === 1 ? 'it' : 'them'} first</a>
           </Notice>
         ) : (
           obstacle && <Notice tone="warning">{obstacle}</Notice>
         )}
-        {tooMany && (
-          <Notice tone="error">
-            A service can have up to {mostBoundVariables} variables from connections and secrets.
-          </Notice>
-        )}
+        {tooMany && <Notice tone="error">{tooMany}</Notice>}
         {failure && (
           <Notice tone="error">
             {failure}

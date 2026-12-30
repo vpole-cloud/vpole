@@ -4,7 +4,7 @@
 import type { RealtimeChange } from './types'
 import { matchesSecretQuery } from '../modules/secrets/realtime'
 import { matchesDomainQuery } from '../modules/domains/realtime'
-import { matchesConnectionQuery } from '../modules/web-services/connectionRealtime'
+import { matchesConnectionQuery } from '../modules/connections/realtime'
 import { matchesGitQuery } from '../modules/platform/gitRealtime'
 import { queryObservationContext, isStorageContext } from './runtimeContext'
 import { matchesEndpointQuery } from '../modules/operations/endpointRealtime'

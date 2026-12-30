@@ -115,7 +115,7 @@ export {
   fetchResourceConnections,
   createResourceConnection,
   deleteResourceConnection,
-} from './modules/web-services/connectionApi'
+} from './modules/connections/api'
 export { RuntimeLogUnavailableError, readResourceRuntimeLogs } from './api/runtimeLogApi'
 
 export {

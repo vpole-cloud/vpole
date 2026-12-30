@@ -395,8 +395,13 @@ Deployments, Logs, Connections, Configuration and Activity. `modules/web-service
 - `pages.ts`: the sections, and where the sections of earlier addresses went. An address such as `/builds#build-<id>`
   opens that deployment.
 
-Connections and Configuration still show the forms from before these pages. Both stay mounted after a visit, so a
-draft survives a look at another section, and leaving the service with a draft asks first.
+Connections and Configuration stay mounted after a visit, so a draft survives a look at another section, and leaving
+the service with a draft asks first.
+
+`modules/connections` holds what the section Connections of every application shares: the list, the form, the choice
+of a resource, and the commands that open and close the access. It gets the application as a `ConnectionSource`. How
+the variables of an application follow a connection, and how they are saved, stays in the module of the application;
+for a web service that is `connections.ts` and `useConnectionWrites.ts`.
 
 A created service opens on its page, one built from Git on its deployments. `Deployed` reports reconciliation, not
 observed application readiness, so the page of a service says "Ready" only from a fresh observation.

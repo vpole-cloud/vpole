@@ -108,7 +108,7 @@ export type {
   PoleResourceType,
 } from './api/types'
 export type { RuntimeLogSelection, RuntimeLogFrame } from './modules/operations/types'
-export type { ResourceConnection } from './modules/web-services/connectionTypes'
+export type { ResourceConnection } from './modules/connections/types'
 
 export type {
   TenantMember,
