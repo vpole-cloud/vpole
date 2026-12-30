@@ -248,6 +248,7 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
       202,
       () => ({ invocationId: 'run-failed', nextAttemptNumber: 4 }),
     ],
+    ['POST', '/function-apps/*/handlers/*:run', 202, () => ({ invocationId: 'run-by-hand' })],
     [
       'PUT',
       '/function-apps/*',

@@ -21,6 +21,7 @@ const run = (state: FunctionRun['state'], values: Partial<FunctionRun> = {}): Fu
   completedAtUtc: null,
   nextAttemptAtUtc: null,
   error: null,
+  startedBy: null,
   ...values,
 })
 const failed = { code: 'timeout', message: 'No answer.' }
@@ -73,6 +74,17 @@ it('keeps the message of the code, also when it uses a code of the server', () =
   expect(runMessage(run('Failed', { error: skipped }))).toBe('Out of stock.')
 })
 
+it('says in its own words that no instance took a run, but not for the same code of the tenant', () => {
+  const error = { code: 'capacity_exhausted', message: 'No Function Agent instance.' }
+  const own = 'No instance of the function could take this run.'
+  expect(runMessage(run('Pending', { error }))).toBe(`${own} vPole tries again.`)
+  expect(runMessage(run('Pending', { attemptNumber: 2, error }))).toBe(`${own} vPole tries again.`)
+  expect(runMessage(run('Failed', { error }))).toBe(own)
+  expect(runMessage(run('Failed', { attemptStartedAtUtc: at, error }))).toBe(error.message)
+  // The attempt before could have run, and its error stays until the next one starts.
+  expect(runMessage(run('RetryScheduled', { attemptNumber: 2, error }))).toBe(error.message)
+})
+
 it.each([
   ['not-retryable', true],
   ['revision-not-active', true],
@@ -108,6 +120,8 @@ it.each([
   [38_000, '38 s'],
   [120_000, '2 min'],
   [125_000, '2 min 5 s'],
+  [5_400_000, '1 h 30 min'],
+  [86_400_000, '24 h'],
 ])('writes %i ms as "%s"', (milliseconds, text) => {
   expect(duration(milliseconds)).toBe(text)
 })
