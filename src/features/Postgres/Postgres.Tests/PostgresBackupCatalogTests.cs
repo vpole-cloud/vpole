@@ -174,6 +174,26 @@ public sealed class PostgresBackupCatalogTests
     }
 
     [Fact]
+    public async Task Bucket_name_does_not_start_a_storage_session()
+    {
+        var sessions = 0;
+        await using var storage = new StorageStub(request =>
+        {
+            if (request.Contains("?session"))
+                Interlocked.Increment(ref sessions);
+            return StorageStub.Page();
+        });
+        var subject = Subject(Listed([$"{StorageAddress}/32"]), Resolver(StorageAddress), DialTo(storage));
+
+        var outcome = await subject.ReadAsync(
+            Request("http://s3.region.objects.test:9000", "copies--x-s3"),
+            CancellationToken.None);
+
+        Assert.IsType<BackupCatalogContents>(outcome.Value);
+        Assert.Equal(0, sessions);
+    }
+
+    [Fact]
     public async Task Unknown_host_has_the_same_answer_as_an_address_that_is_not_allowed()
     {
         var subject = Subject(
@@ -209,12 +229,14 @@ public sealed class PostgresBackupCatalogTests
         ? StorageStub.Answer("200 OK", "status=DONE\nend_time=2026-11-12 18:30:00+02:00\n")
         : StorageStub.Page("nested/prefix/origin/base/20261112T091100/");
 
-    private static ListBackupCatalogRequest Request(string endpoint = "http://objects.test:9000") => new(
+    private static ListBackupCatalogRequest Request(
+        string endpoint = "http://objects.test:9000",
+        string bucket = "bucket") => new(
         TargetId,
         new BackupArchiveLocation(
             "archive-1",
             "origin",
-            new BackupObjectStorageLocation(endpoint, "bucket", "nested/prefix")),
+            new BackupObjectStorageLocation(endpoint, bucket, "nested/prefix")),
         new BackupCatalogCredentials("access", "secret"));
 
     private static DeploymentTargetCidrNetworkDestinationDto Listed(

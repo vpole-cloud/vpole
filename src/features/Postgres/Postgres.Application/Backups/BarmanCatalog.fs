@@ -119,9 +119,11 @@ module BarmanCatalog =
             let region = Amazon.Util.AWSSDKUtils.DetermineRegion(endpoint)
             let readRegion signingRegion =
                 task {
+                    // The SDK renews an S3 Express session in the background, outside this read and its time limit.
                     let config =
                         AmazonS3Config(ServiceURL = endpoint, AuthenticationRegion = signingRegion,
                                        ForcePathStyle = true, AllowAutoRedirect = false, MaxErrorRetry = 1,
+                                       DisableS3ExpressSessionAuth = true,
                                        HttpClientFactory = CatalogHttpClientFactory(http))
                     use client = new AmazonS3Client(BasicAWSCredentials(request.Credentials.AccessKeyId, request.Credentials.SecretAccessKey), config)
                     return! readWith client request.Archive deadline.Token
