@@ -135,7 +135,8 @@ profile: architecture, node selector, node affinity, tolerations, runtime class 
 instance requests the extended resources. Quotas do not count them, as for the other kinds.
 
 A revision gets the profile that its app has when the revision starts. Another profile therefore needs a new revision, which
-every change of the profile creates.
+every change of the profile creates. A new revision starts beside the running one, so it needs its own free GPU or other extended
+resource. If no node has room before the activation timeout ends, the new revision fails and the running one keeps serving.
 
 ## Control-plane API
 

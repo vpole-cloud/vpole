@@ -126,7 +126,8 @@ not treated as hard capacity filters; this is configuration/capability validatio
 scheduler simulation.
 
 WebService, Redis, and native StatefulSet PostgreSQL manifests consume the entire resolved
-snapshot. CloudNativePG supports resources and affinity/tolerations but its Cluster CRD has no
+snapshot. Functions do too, except for CPU and memory, which
+[the function sets itself](../Functions/README.md#compute-profile). CloudNativePG supports resources and affinity/tolerations but its Cluster CRD has no
 `runtimeClassName`; operator-mode PostgreSQL therefore rejects such a profile explicitly rather
 than dropping the setting.
 
