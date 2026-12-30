@@ -94,10 +94,9 @@ vPole creates everything in the namespace of the exporter. Its settings are in t
   minute after the first one. Its pods are replaced one at a time, at most every two minutes.
 - **A rollout** takes about two minutes. The second old pod stays until the first new one has been ready for 45 seconds,
   because the agent and the receiver find the pods through DNS and ask again only after 30 seconds. The next rollout waits in
-  the same way, also an urgent one. When the DNS server of the cluster keeps an answer for more than about ten seconds, applications can get
-  errors for some seconds during a rollout.
-- **Urgent changes** skip the ten seconds and need only one minute between rollouts: changed cluster settings, such as the
-  network source or an allowed address, and a consumer that gets or loses access to a Secret of a destination, or to some of
+  the same way, also an urgent one. Applications can still [get errors](#what-can-get-lost) in some cases.
+- **Urgent changes** skip the ten seconds and start as soon as the last rollout has ended: changed cluster settings,
+  such as the network source or an allowed address, and a consumer that gets or loses access to a Secret of a destination, or to some of
   its keys. The new consumer does not have to be a destination.
 - **The wait for the network policy.** A pod of the exporter starts the collector only when it can no longer reach the API
   server, because only then its network policy is in effect. Some network plugins never block a pod from its own node, and
@@ -146,10 +145,14 @@ vPole creates everything in the namespace of the exporter. Its settings are in t
 - **Destination down:** the exporter keeps data on its volume and tries again for up to one hour. A full queue drops data of
   this destination only.
 - **Exporter replaced:** nothing is lost, also for a destination that refuses data at this moment. Applications
-  get no error, also when they never repeat a request. Only when the next rollout has to start before the last one is finished,
-  after [five minutes](#exporter), errors for some seconds are possible.
+  get no error, also when they never repeat a request, except in these cases:
+    - Before Kubernetes 1.34, a StatefulSet of this kind does not wait the 45 seconds. Applications then get errors for 10 to
+      25 seconds in every rollout.
+    - The DNS server of the cluster keeps answers for more than about ten seconds.
+    - A rollout is not finished after five minutes, and the next one starts.
+    - Wrong settings of a destination stop a new pod. vPole then replaces the pods again without that destination.
 - **New service:** the exporter drops data of a service that its configuration does not know yet. Everything that a new
-  service writes before the next rollout is lost, and about half of it until that rollout ends.
+  service writes before the next rollout is lost, and most of it until the second pod is replaced.
 - **Exporter killed:** nothing that it accepted was lost in tests. A request that it was reading is sent again.
 - **Exporter not reachable:** logs wait in their files until Kubernetes rotates them, also when the agent is replaced
   meanwhile. The agent keeps metrics for up to two minutes. An application that sends OTLP gets an error after some

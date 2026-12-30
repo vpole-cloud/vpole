@@ -317,6 +317,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         // One destination less, so that the new pods also delete its queues. An application that sends all the time and repeats
         // nothing must not notice either rollout, also when the second one follows at once.
         await CommandAsync("once/run", ct);
+        var onceStarted = Stopwatch.GetTimestamp();
         for (var revision = 2; revision <= 3; revision++)
         {
             await ApplyExporterAsync(exporter, revision, destinations[..^1], ct);
@@ -324,6 +325,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             Record(Fact.ExporterReplaced, revision);
         }
 
+        var onceSeconds = Stopwatch.GetElapsedTime(onceStarted).TotalSeconds;
         await CommandAsync("once/stop", ct);
         var once = (await WaitForAsync(
             Fact.RequestsSentOnceEnded,
@@ -332,7 +334,8 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         Record(Fact.RequestsSentOnce, once["stream.a-once"]);
         Record(Fact.SlowestMillisecondsOfRequestSentOnce, once["slowest.a-once"]);
         Record(Fact.FailedRequestsSentOnce, once["failed.a-once"]);
-        Assert.True(once["stream.a-once"] > 100);
+        // Half of what it wants to send: a workload that stood still would notice nothing.
+        Assert.True(once["stream.a-once"] > 5 * onceSeconds);
         Assert.True(once["failed.a-once"] == 0, await ReadFailedRequestsAsync(cellA, "a-once", ct));
 
         // The agent beside a and b is replaced while nothing takes its data.

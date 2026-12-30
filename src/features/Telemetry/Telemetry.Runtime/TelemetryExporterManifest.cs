@@ -42,7 +42,8 @@ public static class TelemetryExporterManifest
 
     // The senders find the pods through DNS. When they lose a connection, gRPC asks again, but not sooner than 30 seconds
     // after the last question. Until then they know only the pods that ran at that time, so an old pod has to stay. The rest
-    // is for answers that a DNS server keeps and for the time until a ready pod is in them.
+    // is for answers that a DNS server keeps and for the time until a ready pod is in them. Before Kubernetes 1.34 a rollout
+    // with the policy Parallel does not wait for it.
     internal const int SecondsBetweenPods = 45;
 
     // A destination that does not answer keeps the requests of its queues in memory: 11 MB for each queue were measured with
