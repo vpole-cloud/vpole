@@ -133,7 +133,9 @@ test('a release that the page could not read is not deployed under the name of a
   const { address, now } = shopJobs(api, live)
   await page.clock.install()
   await page.goto(address)
-  await expect(page.getByRole('button', { name: 'More actions' })).toBeVisible()
+  // The page has read the releases. "More actions" alone does not say it, because a deletion needs none.
+  await ask(page)
+  await question(page).getByRole('button', { name: 'Cancel' }).click()
   // The function is read again, but its releases are not.
   now(release(5), release(4, replaced))
   let readable = false
