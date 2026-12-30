@@ -15,7 +15,7 @@ import { fetchResourceCredentials, fetchSecret } from '../secrets/api'
 import { accessNameOf } from '../secrets/model'
 import { secretPermissions } from '../secrets/permissions'
 import { secretInterests } from '../secrets/realtime'
-import { VariablesChanged, type ConnectCommand, type ConnectStep } from './commands'
+import { VariablesChanged, type ConnectCommand, type ConnectStep, hasNoAnswer } from './commands'
 import {
   connectableKinds,
   connectionNameOf,
@@ -368,7 +368,7 @@ function ConnectionForm({
   const waits = releases ? blocked : undefined
   const nothing = !opensNetwork && !newSecrets.length && !changesVariables
   // A change of the form clears the error, so what the failed request wanted is there: only its answer was lost.
-  const complete = nothing && Boolean(writes.error) && !(writes.error instanceof VariablesChanged)
+  const complete = nothing && !obstacle && hasNoAnswer(writes.error)
   // A refusal is not read yet while the reader looks at something else, so the form keeps it.
   const state = writes.busy
     ? 'saving'
@@ -500,6 +500,7 @@ function ConnectionForm({
                 className="field__control"
                 value={endpointId}
                 onChange={(event) => {
+                  writes.clearError()
                   setChosenEndpoint(event.target.value)
                   setEdit(null)
                 }}

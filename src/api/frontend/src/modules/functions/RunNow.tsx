@@ -28,7 +28,8 @@ export function RunNow({
   /** Why it cannot be started now. */
   blocked?: string
   onAccepted: (runId: string) => Promise<void>
-  onRefused: () => Promise<unknown>
+  /** `reason` is in the question too, but the question goes with a handler that is not there any more. */
+  onRefused: (reason: string) => Promise<unknown>
 }) {
   const { api } = useAppServices()
   const { credential, identity } = useApiScope(api)
@@ -78,7 +79,7 @@ export function RunNow({
       )
     } catch (error) {
       if (!isAnswerLost(error)) key.current = undefined
-      await onRefused()
+      await onRefused(startRefusal(error)!.text)
     }
   }
   return (
@@ -109,8 +110,8 @@ export function RunNow({
           onConfirm={() => void start()}
         >
           <p>
-            Release {release} runs this handler once. Whatever its code does, such as sending mail
-            or changing data, happens now.
+            {release === undefined ? 'The live release' : `Release ${release}`} runs this handler
+            once. Whatever its code does, such as sending mail or changing data, happens now.
           </p>
           <ul className="function-facts">
             <li>

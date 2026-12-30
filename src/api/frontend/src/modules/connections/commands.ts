@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { ApiError } from '../../api/transport'
 import { bindSecret, fetchConsumerSecretBindings, removeSecretBinding } from '../secrets/api'
 import type { ConsumerSecretBinding } from '../secrets/types'
 import { createResourceConnection, deleteResourceConnection, fetchNetworksFrom } from './api'
@@ -22,6 +23,13 @@ export type ConnectStep = 'network' | 'secret' | 'variables'
 
 /** Somebody else changed the same variables while the form was open. */
 export class VariablesChanged extends Error {}
+
+/**
+ * Whether nobody knows if vPole got the request: a gateway in front of it can lose the answer, and a request without
+ * any answer fails with a TypeError. The other errors are refusals, or what the page itself found.
+ */
+export const hasNoAnswer = (error: unknown) =>
+  error instanceof ApiError ? [502, 504].includes(error.status) : error instanceof TypeError
 
 /** Where the commands go, and for whom. */
 export interface CommandScope {

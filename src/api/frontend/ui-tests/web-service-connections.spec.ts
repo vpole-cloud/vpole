@@ -758,6 +758,41 @@ test('a further endpoint of a connected resource is connected too', async ({ pag
   expect(api.requestsTo('DELETE', new RegExp(connections))).toHaveLength(2)
 })
 
+for (const [what, answer] of [
+  [
+    'a refusal',
+    {
+      status: 409,
+      body: { status: 409, title: 'Taken', code: 'resource-connections.name-exists' },
+    },
+  ],
+  ['no answer', { status: 502, body: {} }],
+] as const)
+  test(`another endpoint after ${what} does not look connected by the failed request`, async ({
+    page,
+    api,
+  }) => {
+    memberOf(api, alpha)
+    serviceWorkspace(api, group, [checkout])
+    const metrics = { ...postgresEndpoint, id: 'metrics', displayName: 'Metrics', port: 9187 }
+    connectionsOf(api, group, checkout, {
+      databases: [{ ...orders, endpoints: [postgresEndpoint, metrics] }],
+      secrets: [ordersPassword, payments],
+      networks: [toOrders],
+      bound: [ordersPassword.id, payments.id],
+    })
+    api.on('POST', connections, () => answer)
+    await page.goto(`${list}/${orders.id}`)
+    const edit = form(page, 'orders-db')
+    await edit.getByLabel('Endpoint').selectOption('metrics')
+    await edit.getByRole('button', { name: 'Connect', exact: true }).click()
+    await expect(edit.getByRole('alert')).toBeVisible()
+    await edit.getByLabel('Endpoint').selectOption(postgresEndpoint.id)
+    await expect(edit).toContainText('Nothing yet')
+    await expect(edit).not.toContainText('saved already')
+    await expect(edit.getByRole('alert')).toHaveCount(0)
+  })
+
 test('access to a resource of a group without the permission is not removed here', async ({
   page,
   api,

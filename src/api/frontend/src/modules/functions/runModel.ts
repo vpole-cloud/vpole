@@ -81,9 +81,14 @@ export function runResult(run: FunctionRun, most?: number): RunResult {
   }
 }
 
-/** Whether the error is of vPole itself, because the code of the tenant had no part in it. It can use the same codes. */
+/**
+ * Whether the error is of vPole itself, because the code of the tenant had no part in it. It can use the same codes.
+ * A run that waits for its next attempt does not say whether the last one started. Its error stays while the next one
+ * is starting, so only the first attempt is sure then.
+ */
 const neverStarted = ({ state, attemptNumber, attemptStartedAtUtc }: FunctionRun) =>
-  !attemptStartedAtUtc && (state === 'Pending' || state === 'Failed' || attemptNumber === 1)
+  !attemptStartedAtUtc &&
+  (state === 'Pending' || state === 'Failed' || (state === 'Dispatching' && attemptNumber === 1))
 
 /** Why a run did not succeed. The code of the tenant can write the message, so it is only text. */
 export function runMessage(run: FunctionRun) {

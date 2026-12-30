@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { useNow } from '../../hooks/useNow'
@@ -78,6 +78,22 @@ export function FunctionOverview({
   useVisibleRefresh(items.some(isUnfinished), runs.refresh, 5000)
   const starter = useRunStarters(items)
   const [accepted, setAccepted] = useState<{ id: string; handler: string }>()
+  const [refused, setRefused] = useState<{ handler: string; reason: string }>()
+  // The question is gone together with its handler, so the reason stays here.
+  const refusedAndGone =
+    refused &&
+    shown &&
+    !shown.spec.handlers.some(
+      ({ name, trigger }) => name === refused.handler && trigger.type === 'timer',
+    )
+      ? refused
+      : undefined
+  const place = useRef<HTMLElement>(null)
+  const isGone = Boolean(refusedAndGone)
+  useEffect(() => {
+    // The question took the focus with it, and the next Tab would start at the top of the page.
+    if (isGone && document.activeElement === document.body) place.current?.focus()
+  }, [isGone])
   const startedRun = items.find((run) => run.id === accepted?.id)
   const blockedBy = (trigger: TimerTrigger) => {
     const run = runInTheWay(trigger, items)
@@ -93,7 +109,7 @@ export function FunctionOverview({
       : undefined
   return (
     <>
-      <section className="panel" aria-label="Handlers">
+      <section className="panel" aria-label="Handlers" ref={place} tabIndex={-1}>
         <div className="panel__header">
           <h2 className="panel__title">Handlers</h2>
           {buckets && <span className="field__hint function-note">Last 24 hours</span>}
@@ -106,6 +122,11 @@ export function FunctionOverview({
                 ? 'The handlers are not known, because the releases could not be read.'
                 : 'Loading handlers…'}
           </p>
+        )}
+        {refusedAndGone && (
+          <Notice tone="error">
+            {refusedAndGone.handler} was not started. {refusedAndGone.reason}
+          </Notice>
         )}
         {accepted && (
           <Notice>
@@ -132,13 +153,17 @@ export function FunctionOverview({
                       release={live?.revisionNumber}
                       blocked={blockedBy(trigger)}
                       onAccepted={async (runId) => {
+                        setRefused(undefined)
                         setAccepted({ id: runId, handler })
                         await Promise.all([
                           runs.refreshAfterWrite(),
                           invalidate([['audit-records']]),
                         ])
                       }}
-                      onRefused={() => Promise.all([runs.refreshAfterWrite(), onRefresh()])}
+                      onRefused={(reason) => {
+                        setRefused({ handler, reason })
+                        return Promise.all([runs.refreshAfterWrite(), onRefresh()])
+                      }}
                     />
                   )
                 : undefined

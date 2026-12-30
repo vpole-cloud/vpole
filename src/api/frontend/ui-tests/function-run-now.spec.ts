@@ -176,6 +176,44 @@ for (const [status, code, text, final] of [
     await expect.poll(() => new Set(sentKeys(api)).size).toBe(2)
   })
 
+test('the reason stays when the handler is gone with its question', async ({ page, api }) => {
+  const { address, state } = shopJobs(api)
+  const next = functionRelease(id, 5, [httpHandler('create-order')])
+  api.on('POST', command, () => {
+    state.releases = [next]
+    state.app = functionApp(id, group, [next], { name: 'shop-jobs' })
+    return refused(404, 'function-apps.handler.not-found')
+  })
+  await page.goto(address)
+  await button(page).click()
+  await confirm(page)
+  const handlers = page.getByRole('region', { name: 'Handlers' })
+  await expect(handlers.getByRole('alert')).toHaveText(
+    'nightly-report was not started. The live release does not have this handler any more.',
+  )
+  await expect(question(page)).toHaveCount(0)
+  await expect(handlers).toBeFocused()
+})
+
+test('a question without a live release names none', async ({ page, api }) => {
+  const { address, state } = shopJobs(api)
+  const broken = functionRelease(id, 4, live.spec.handlers, {
+    type: 'failed',
+    failure: { code: 'readiness', message: 'The container answered nothing.' },
+  })
+  api.on('POST', command, () => {
+    state.releases = [broken]
+    state.app = functionApp(id, group, [broken], { name: 'shop-jobs' })
+    return refused(409, 'function-apps.run.no-active-revision')
+  })
+  await page.goto(address)
+  await button(page).click()
+  await expect(question(page)).toContainText('Release 4 runs this handler once.')
+  await confirm(page)
+  await expect(question(page)).toContainText('The live release runs this handler once.')
+  await expect(question(page)).toContainText('No release is live')
+})
+
 test('a press after a lost answer repeats the same request, also in a new question', async ({
   page,
   api,

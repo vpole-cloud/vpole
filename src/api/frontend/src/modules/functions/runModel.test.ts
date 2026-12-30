@@ -81,8 +81,11 @@ it('says in its own words that no instance took a run, but not for the same code
   expect(runMessage(run('Pending', { attemptNumber: 2, error }))).toBe(`${own} vPole tries again.`)
   expect(runMessage(run('Failed', { error }))).toBe(own)
   expect(runMessage(run('Failed', { attemptStartedAtUtc: at, error }))).toBe(error.message)
+  expect(runMessage(run('Dispatching', { error }))).toBe(`${own} vPole tries again.`)
   // The attempt before could have run, and its error stays until the next one starts.
-  expect(runMessage(run('RetryScheduled', { attemptNumber: 2, error }))).toBe(error.message)
+  for (const attemptNumber of [1, 2])
+    expect(runMessage(run('RetryScheduled', { attemptNumber, error }))).toBe(error.message)
+  expect(runMessage(run('Dispatching', { attemptNumber: 2, error }))).toBe(error.message)
 })
 
 it.each([
