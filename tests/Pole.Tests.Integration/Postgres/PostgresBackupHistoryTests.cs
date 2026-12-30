@@ -205,7 +205,7 @@ public sealed class PostgresBackupHistoryTests
         JsonSerializer.Serialize(new { type, @object = native }) + "\n";
 
     private static IBackupProvider Provider(IKubernetes client) =>
-        new PostgresBackupProvider(new Clients(client), null!, null!);
+        new PostgresBackupProvider(new Clients(client), null!, null!, null!);
 
     private sealed class Clients(
         IKubernetes client

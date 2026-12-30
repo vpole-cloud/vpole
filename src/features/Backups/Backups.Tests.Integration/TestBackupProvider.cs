@@ -38,6 +38,7 @@ internal sealed class TestBackupProvider(
     public RestoreBackupResource? RestoreResource { get; private set; }
     public Func<RestoreBackupRequest, CancellationToken, Task<RestoreBackupOutcome>>? CreateTarget { get; set; }
     public ReadBackupCatalogOutcome? CatalogResponse { get; set; }
+    public ListBackupCatalogRequest? LastCatalogRequest { get; private set; }
     private int _catalogCount;
     public int CatalogCount => Volatile.Read(ref _catalogCount);
     private int _applyCount;
@@ -54,6 +55,7 @@ internal sealed class TestBackupProvider(
     public Task<ReadBackupCatalogOutcome> ListAsync(ListBackupCatalogRequest request, CancellationToken ct)
     {
         Interlocked.Increment(ref _catalogCount);
+        LastCatalogRequest = request;
         return Task.FromResult(CatalogResponse ?? new BackupCatalogContents(Catalog));
     }
 

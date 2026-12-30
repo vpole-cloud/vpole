@@ -17,6 +17,13 @@ open Amazon.S3
 open Amazon.S3.Model
 open Pole.Features.Backups.Contracts
 
+/// Gives every client of one catalog read the same HTTP client, which the caller disposes.
+type private CatalogHttpClientFactory(http: HttpClient) =
+    inherit HttpClientFactory()
+    override _.CreateHttpClient _ = http
+    override _.UseSDKHttpClientCaching _ = false
+    override _.DisposeHttpClientsAfterUse _ = false
+
 [<RequireQualifiedAccess>]
 module BarmanCatalog =
     let private validBackupId id =
@@ -104,7 +111,7 @@ module BarmanCatalog =
                 |> Option.filter (fun value -> System.Text.RegularExpressions.Regex.IsMatch(value, "^[a-z0-9-]{1,64}$"))
             with :? System.Xml.XmlException -> None
 
-    let read (request: ListBackupCatalogRequest) (ct: CancellationToken) =
+    let read (http: HttpClient) (request: ListBackupCatalogRequest) (ct: CancellationToken) =
         task {
             use deadline = CancellationTokenSource.CreateLinkedTokenSource(ct)
             deadline.CancelAfter(TimeSpan.FromSeconds(30.))
@@ -114,7 +121,8 @@ module BarmanCatalog =
                 task {
                     let config =
                         AmazonS3Config(ServiceURL = endpoint, AuthenticationRegion = signingRegion,
-                                       ForcePathStyle = true, AllowAutoRedirect = false, MaxErrorRetry = 1)
+                                       ForcePathStyle = true, AllowAutoRedirect = false, MaxErrorRetry = 1,
+                                       HttpClientFactory = CatalogHttpClientFactory(http))
                     use client = new AmazonS3Client(BasicAWSCredentials(request.Credentials.AccessKeyId, request.Credentials.SecretAccessKey), config)
                     return! readWith client request.Archive deadline.Token
                 }

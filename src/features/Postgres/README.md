@@ -124,7 +124,9 @@ writes. Superseded schedules remain suspended until Kubernetes garbage-collects 
 
 The control plane reads each catalog directly from the tenant's S3 endpoint. The list contains completed
 Barman backup IDs and their completion times. Failed requests and unreadable catalog entries produce
-an error. The endpoint must be reachable from the control plane as well as from the workload cluster.
+an error. The endpoint must be reachable from the control plane as well as from the workload cluster. The control plane
+connects only to public addresses and to those in the CIDR destination
+[`backup-storage`](../../../docs/deployment-targets.md#backup-storage).
 
 Recovery creates a new manually managed PostgreSQL resource in the original RuntimeCell. Its persisted
 bootstrap selects either the exact backup ID and immediate consistency target, or the requested UTC

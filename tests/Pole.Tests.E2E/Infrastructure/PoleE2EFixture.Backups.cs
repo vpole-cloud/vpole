@@ -121,16 +121,12 @@ public sealed partial class PoleE2EFixture
             TimeSpan.FromMinutes(3),
             "S3 test pod did not start.",
             ct);
-        var forward = await KubernetesPortForwardSession.StartAsync(
-            KubernetesTarget,
-            name,
-            "service/s3",
-            BackupStoragePort,
-            ct,
-            port);
-        scope.Defer("stop test S3 loopback forwarding", _ => forward.DisposeAsync().AsTask());
-        // The full lab already resolves this name to the primary node in Pods and to loopback on the host.
-        var endpoint = $"http://harbor.pole.localhost:{port}";
+        // vPole and the pods use the same address, which the backup-storage destination of the lab lists.
+        var nodes = await KubernetesClient.CoreV1.ListNodeAsync(
+            labelSelector: "node-role.kubernetes.io/control-plane",
+            cancellationToken: ct);
+        var address = nodes.Items.Single().Status.Addresses.First(item => item.Type == "InternalIP").Address;
+        var endpoint = $"http://{address}:{port}";
         using var client = new AmazonS3Client(
             new BasicAWSCredentials(access, secret),
             new AmazonS3Config

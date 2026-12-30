@@ -497,7 +497,8 @@ public sealed class PostgresBackupReconciliationTests
         IBackupProvider provider = new PostgresBackupProvider(
             new Clients(client),
             load,
-            new PostgresBackupRecovery(load, null!, null!, new PostgresSettings(), null!));
+            new PostgresBackupRecovery(load, null!, null!, new PostgresSettings(), null!),
+            null!);
         var archive = fault == "version" ? Archive with { Service = Archive.Service with { Version = "18" } } : Archive;
         BackupRecoveryTarget target = fault == "precision"
             ? new BackupTimeRecoveryTarget(new DateTimeOffset(2026, 11, 12, 14, 0, 0, TimeSpan.Zero).AddTicks(1))
@@ -529,7 +530,8 @@ public sealed class PostgresBackupReconciliationTests
         IBackupProvider provider = new PostgresBackupProvider(
             new Clients(client),
             load,
-            new PostgresBackupRecovery(load, null!, null!, new PostgresSettings(), null!));
+            new PostgresBackupRecovery(load, null!, null!, new PostgresSettings(), null!),
+            null!);
         var request = new ObserveBackupRestoreRequest(
             "operation",
             Archive,
@@ -621,7 +623,8 @@ public sealed class PostgresBackupReconciliationTests
         IBackupProvider provider = new PostgresBackupProvider(
             new Clients(client),
             load,
-            new PostgresBackupRecovery(load, loadPlacement, null!, new PostgresSettings(), null!));
+            new PostgresBackupRecovery(load, loadPlacement, null!, new PostgresSettings(), null!),
+            null!);
         var native = api.Get("clusters", "pg-service");
         if (fault == "identity")
             native["metadata"]!["uid"] = null;
@@ -647,6 +650,7 @@ public sealed class PostgresBackupReconciliationTests
 
     private static IBackupProvider Provider(IKubernetes client) => new PostgresBackupProvider(
         new Clients(client),
+        null!,
         null!,
         null!);
 

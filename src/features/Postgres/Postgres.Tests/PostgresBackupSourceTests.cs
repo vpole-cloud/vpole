@@ -25,7 +25,7 @@ public sealed class PostgresBackupSourceTests
             reads++;
             return Task.FromResult<FSharpOption<PostgresCluster>>(null!);
         };
-        IBackupProvider provider = new PostgresBackupProvider(null!, load, null!);
+        IBackupProvider provider = new PostgresBackupProvider(null!, load, null!, null!);
         Assert.IsType<BackupSourceUnsupported>(
             (await provider.DescribeAsync(new("tenant", "other/database", "source"), default)).Value);
         Assert.Equal(0, reads);
@@ -39,7 +39,7 @@ public sealed class PostgresBackupSourceTests
     [Fact]
     public void A_restored_cluster_gets_the_name_rule_of_a_new_one()
     {
-        IBackupProvider provider = new PostgresBackupProvider(null!, null!, null!);
+        IBackupProvider provider = new PostgresBackupProvider(null!, null!, null!, null!);
         Assert.IsType<BackupRestoreNameAccepted>(
             provider.ValidateRestoreName(new('a', PostgresName.MaximumLength)).Value);
         foreach (var refused in new[] { "", "Orders", "orders-", new string('a', PostgresName.MaximumLength + 1) })
@@ -56,7 +56,7 @@ public sealed class PostgresBackupSourceTests
         LoadPostgresClusterById load = (
             _, _,
             token) => Task.FromCanceled<FSharpOption<PostgresCluster>>(token);
-        IBackupProvider provider = new PostgresBackupProvider(null!, load, null!);
+        IBackupProvider provider = new PostgresBackupProvider(null!, load, null!, null!);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => provider.DescribeAsync(
             new("tenant", "pole/postgresql", "source"),
             cancellation.Token));

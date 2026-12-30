@@ -4,6 +4,7 @@
 namespace Pole.Features.Postgres.Application
 
 open System
+open System.Net
 open Microsoft.Extensions.Configuration
 open Microsoft.Extensions.DependencyInjection
 open Microsoft.Extensions.DependencyInjection.Extensions
@@ -100,6 +101,18 @@ type PostgresFeatureRegistration =
         )
         |> ignore
 
+        services.TryAddSingleton<ResolveBackupStorageHost>(
+            Func<IServiceProvider, ResolveBackupStorageHost>(fun _ ->
+                ResolveBackupStorageHost(fun host ct -> Dns.GetHostAddressesAsync(host, ct)))
+        )
+        |> ignore
+
+        services.TryAddSingleton<DialBackupStorage>(
+            Func<IServiceProvider, DialBackupStorage>(fun _ -> DialBackupStorage(BackupStorageConnection.dial))
+        )
+        |> ignore
+
+        services.TryAddScoped<PostgresBackupCatalog>() |> ignore
         services.AddScoped<PostgresBackupRecovery>() |> ignore
         services.AddScoped<IBackupProvider, PostgresBackupProvider>() |> ignore
         services.TryAddScoped<RestoredPostgresCreator>() |> ignore

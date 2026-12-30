@@ -767,6 +767,7 @@ public sealed class BackupApiTests(
         provider.CatalogResponse = new BackupCatalogUnavailable();
         using var outage = await client.GetAsync(path);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, outage.StatusCode);
+        Assert.Equal(TestPlatformDefaults.DeploymentTargetId, provider.LastCatalogRequest?.DeploymentTargetId);
         using var forgotten = await client.DeleteAsync(archiveRoute + "?confirmed=true");
         Assert.True(forgotten.StatusCode == HttpStatusCode.NoContent, await forgotten.Content.ReadAsStringAsync());
         using var missing = await client.GetAsync(path);

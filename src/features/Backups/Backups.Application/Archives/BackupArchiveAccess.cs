@@ -46,7 +46,10 @@ public sealed class BackupArchiveAccess(
         if (access is not ConsumerSecretValues credentials)
             return new BackupCatalogCredentialUnavailable();
         var result = await provider.ListAsync(
-            new(Location(archive), new(credentials.Values[s.AccessKeyIdKey], credentials.Values[s.SecretAccessKeyKey])),
+            new(
+                archive.Placement.DeploymentTargetId,
+                Location(archive),
+                new(credentials.Values[s.AccessKeyIdKey], credentials.Values[s.SecretAccessKeyKey])),
             ct);
         return result switch
         {
