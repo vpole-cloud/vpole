@@ -435,6 +435,39 @@ test('a save whose answer was lost is not sent twice', async ({ page, api }) => 
   expect(api.requestsTo('POST', networks)).toHaveLength(1)
 })
 
+test('a connection without variables is complete although its answer was lost', async ({
+  page,
+  api,
+}) => {
+  const state = world(api, {
+    connected: false,
+    releases: [release(5, { ...configuration, secretReferences: {} })],
+  })
+  await page.goto(`${list}/new?type=pole%2Fpostgresql&resource=${reports.id}`)
+  const fields = form(page, 'reports-db')
+  for (const label of ['Host', 'Port', 'Database', 'User', 'Password'])
+    await fields.getByLabel(label, { exact: true }).fill('')
+  await expect(fields).toContainText('reports-db on port 5432')
+  // The request arrives, and its answer does not.
+  api.on(
+    'POST',
+    networks,
+    () => {
+      state.networks.push(network('network-new', source, { ...reports, group: group.id }))
+      return { status: 502, body: {} }
+    },
+    1,
+  )
+  await fields.getByRole('button', { name: 'Connect', exact: true }).click()
+  await expect(fields).toContainText('Everything in this form is saved already.')
+  await expect(fields).not.toContainText('Name a variable')
+  await expect(fields.getByRole('alert')).toHaveCount(0)
+  // Nothing is left to save, so the page does not ask before it leaves the form.
+  await fields.getByRole('link', { name: 'Show the connections' }).click()
+  await expect(row(page, 'reports-db')).toBeVisible()
+  expect(api.requestsTo('POST', networks)).toHaveLength(1)
+})
+
 test('"Disconnect" takes the access only when the release without the variables is live', async ({
   page,
   api,

@@ -297,11 +297,6 @@ function ConnectionForm({
     ownName !== null ||
     chosenEndpoint !== null ||
     Object.keys(ownAccess).length > 0
-  // A refusal is not read yet while the reader looks at something else, so the form keeps it.
-  const state = writes.busy ? 'saving' : dirty || writes.error ? 'dirty' : 'clean'
-  useEffect(() => {
-    onStateChange(state)
-  }, [state, onStateChange])
   // A form that is gone, such as after the loss of the permission, holds nothing.
   useEffect(() => () => onStateChange('clean'), [onStateChange])
   const change = (next: VariableRow[]) => {
@@ -372,6 +367,19 @@ function ConnectionForm({
         : null
   const waits = releases ? blocked : undefined
   const nothing = !opensNetwork && !newSecrets.length && !changesVariables
+  // A change of the form clears the error, so what the failed request wanted is there: only its answer was lost.
+  const complete = nothing && Boolean(writes.error) && !(writes.error instanceof VariablesChanged)
+  // A refusal is not read yet while the reader looks at something else, so the form keeps it.
+  const state = writes.busy
+    ? 'saving'
+    : complete
+      ? 'clean'
+      : dirty || writes.error
+        ? 'dirty'
+        : 'clean'
+  useEffect(() => {
+    onStateChange(state)
+  }, [state, onStateChange])
   const failure = writes.error ? writes.refusal(writes.error) : ''
   const code = writes.error instanceof ApiError ? writes.error.code : ''
   const nameRefused = code === 'resource-connections.name-exists'
@@ -697,8 +705,12 @@ function ConnectionForm({
           )}
           {nothing && (
             <div>
-              <dt>Nothing yet</dt>
-              <dd>Name a variable to use this resource.</dd>
+              <dt>{complete ? 'Nothing more' : 'Nothing yet'}</dt>
+              <dd>
+                {complete
+                  ? 'Everything in this form is saved already.'
+                  : 'Name a variable to use this resource.'}
+              </dd>
             </div>
           )}
         </dl>
@@ -714,7 +726,13 @@ function ConnectionForm({
         )}
         {waits && !obstacle && <Notice>{waits}</Notice>}
         {tooMany && <Notice tone="error">{tooMany}</Notice>}
-        {failure && (
+        {complete && (
+          <Notice>
+            {name} is connected to {source.name}, although the answer was lost.{' '}
+            <a href={listHref}>Show the connections</a>
+          </Notice>
+        )}
+        {failure && !complete && (
           <Notice tone="error">
             {failure}
             {writes.done.length > 0 &&
