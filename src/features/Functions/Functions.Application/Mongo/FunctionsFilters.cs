@@ -177,6 +177,17 @@ internal static class FunctionInvocationRetryFilters
             Builders<FunctionInvocation>.Filter.Eq(candidate => candidate.UpdatedAtUtc, invocation.UpdatedAtUtc));
 }
 
+internal static class FunctionInvocationStartFilters
+{
+    public static FilterDefinition<FunctionTimerState> ActiveTimer(
+        FunctionApp app,
+        string revisionId,
+        string triggerId) => Builders<FunctionTimerState>.Filter.And(
+        FunctionTimerFilters.EnabledByFunctionApp(app),
+        Builders<FunctionTimerState>.Filter.Eq(timer => timer.RevisionId, revisionId),
+        Builders<FunctionTimerState>.Filter.Eq(timer => timer.TriggerId, triggerId));
+}
+
 internal static class FunctionInvocationFilters
 {
     public static FilterDefinition<FunctionInvocation> ByFunctionApp(string tenantId, string functionAppId) =>

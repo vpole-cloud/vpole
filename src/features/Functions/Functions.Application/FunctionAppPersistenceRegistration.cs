@@ -60,6 +60,8 @@ public static class FunctionAppPersistenceRegistration
             implementation.InvokeAsync);
         services.AddCapability<MongoRetryFunctionInvocation, RetryFunctionInvocation>(implementation =>
             implementation.InvokeAsync);
+        services.AddCapability<MongoStartFunctionInvocation, StartFunctionInvocation>(implementation =>
+            implementation.InvokeAsync);
         services.AddSingletonCapability<MongoClaimNextFunctionTimer, ClaimNextFunctionTimer>(implementation =>
             implementation.InvokeAsync);
         services.AddSingletonCapability<
@@ -96,6 +98,8 @@ public static class FunctionAppPersistenceRegistration
             MongoLoadFunctionRevisionProvisioningSubject, LoadFunctionRevisionProvisioningSubject>(implementation =>
             implementation.InvokeAsync);
         services.AddSingleton<RunMongoOutcomeTransaction<PersistRetriedFunctionInvocationOutcome>>(serviceProvider =>
+            serviceProvider.GetRequiredService<MongoRunTransaction>().InvokeOutcomeAsync);
+        services.AddSingleton<RunMongoOutcomeTransaction<StartFunctionInvocationOutcome>>(serviceProvider =>
             serviceProvider.GetRequiredService<MongoRunTransaction>().InvokeOutcomeAsync);
         services.AddSingleton<RunMongoOutcomeTransaction<FunctionRevisionLifecycleOutcome>>(serviceProvider =>
             serviceProvider.GetRequiredService<MongoRunTransaction>().InvokeOutcomeAsync);
