@@ -383,6 +383,10 @@ public sealed class FunctionRevisionCoordinatorGrain(
         FunctionQuiescingIntent? quiescing = null;
         await PersistAsync(state =>
         {
+            // An expired stop can still have a write on its way. A call that cancels this new stop needs a newer write.
+            if (HasExpiredScaleDownBarrier(state, now))
+                state.AdmissionFenceRequired = true;
+
             // The epoch can reach the number on the Deployment and hide that this state was behind. The number itself
             // follows with the stop, from an observation behind the closed admissions.
             if (IsBehind(state, request.ObservedGeneration))

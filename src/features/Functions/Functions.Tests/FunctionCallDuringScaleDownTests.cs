@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
-using System.Diagnostics;
 using System.Net;
 using System.Text;
 using k8s.Models;
@@ -181,21 +180,68 @@ public sealed class FunctionCallDuringScaleDownTests(
     [Fact]
     public async Task Wait_for_the_scale_down_and_for_the_new_pod_share_one_limit()
     {
-        var function = new Function(silo.Client, timeoutSeconds: 3);
+        var clock = new ShiftedClock();
+        var function = new Function(silo.Client, timeoutSeconds: 30, gatewayClock: clock);
         await function.LookAsync();
         function.Cluster.StartsPods = false;
 
-        var watch = Stopwatch.StartNew();
         var call = function.CallAsync();
-        await Task.Delay(TimeSpan.FromSeconds(2));
+        await AssertWaitsAsync(call);
+        clock.StopwatchShift = TimeSpan.FromSeconds(25);
         function.Cluster.RemoveStoppingPods();
         await function.LookAsync();
-        var answer = await call;
 
+        // About 5 seconds are left. A limit of its own would give the new pod 30.
+        var answer = await call.WaitAsync(TimeSpan.FromSeconds(20));
         Assert.Equal(503, answer.Status);
         Assert.Contains("\"activation_failed\"", answer.Body, StringComparison.Ordinal);
-        // Two separate limits would take five seconds.
-        Assert.InRange(watch.Elapsed, TimeSpan.FromSeconds(2.9), TimeSpan.FromSeconds(4.7));
+    }
+
+    /// <remarks>
+    ///     The old write can still arrive. Only a newer write of the activation makes Kubernetes refuse it, so without that
+    ///     it could stop the pod under the call.
+    /// </remarks>
+    [Fact]
+    public async Task Call_that_cancels_a_scale_down_is_protected_from_an_older_write_with_an_unknown_result()
+    {
+        var clock = new ShiftedClock();
+        var ownSilo = new FunctionCoordinatorSilo(clock, recoveryGraceSeconds: 0);
+        await ownSilo.InitializeAsync();
+        try
+        {
+            var coordinator = ownSilo.Client;
+            var key = new FunctionRevisionCoordinationKey("tenant", "app", "revision");
+            var (owner, stop) = await AnnounceAsync("first");
+            var write = await coordinator.BeginScaleAsync(
+                key,
+                new FunctionScaleBeginRequest("zero", owner, 0, stop.Epoch, 1, 0));
+            Assert.Equal(FunctionScaleBeginDecisionKind.Granted, write.Kind);
+
+            clock.DateShift = TimeSpan.FromSeconds(new FunctionCoordinationOptions().ScaleTransitionLeaseSeconds + 1);
+            await AnnounceAsync("second");
+            var call = await coordinator.AcquireAsync(
+                key,
+                new FunctionAdmissionRequest("call", "call", "webhook", FunctionAdmissionTriggerKind.Http, 0));
+
+            Assert.Equal(FunctionAdmissionDecisionKind.Granted, call.Kind);
+            Assert.True(call.RequiresActivationFence);
+
+            async Task<(FunctionScalerOwnershipToken Owner, FunctionQuiescingLease Stop)> AnnounceAsync(string name)
+            {
+                var ownership = await coordinator.TryAcquireOwnershipAsync(
+                    key,
+                    new FunctionScalerOwnershipRequest(name, "server"));
+                var token = Assert.IsType<FunctionScalerOwnershipToken>(ownership.Token);
+                var announced = await coordinator.BeginQuiescingAsync(
+                    key,
+                    new FunctionQuiescingBeginRequest(name, token, 0, 1, TimeSpan.Zero, IsServing: true));
+                return (token, Assert.IsType<FunctionQuiescingLease>(announced.Lease));
+            }
+        }
+        finally
+        {
+            await ownSilo.DisposeAsync();
+        }
     }
 
     [Fact]
@@ -254,7 +300,8 @@ public sealed class FunctionCallDuringScaleDownTests(
             FunctionCoordinationClient coordinator,
             int minInstances = 0,
             int pods = 1,
-            int timeoutSeconds = 30)
+            int timeoutSeconds = 30,
+            TimeProvider? gatewayClock = null)
         {
             Cluster = new FakeCluster(pods);
             Target = CreateTarget(new FunctionScalingPolicy(minInstances, 5, 4, 8, 0, timeoutSeconds));
@@ -295,7 +342,7 @@ public sealed class FunctionCallDuringScaleDownTests(
                 coordinator,
                 new NoMeterWriter(),
                 options,
-                TimeProvider.System);
+                gatewayClock ?? TimeProvider.System);
             Options = options;
         }
 
@@ -389,6 +436,21 @@ public sealed class FunctionCallDuringScaleDownTests(
             };
             return new FunctionScaleTarget(app, revision, true, new Dictionary<string, int>(StringComparer.Ordinal));
         }
+    }
+
+    /// <summary>The real clock, moved forward. Its timers do not jump.</summary>
+    private sealed class ShiftedClock : TimeProvider
+    {
+        /// <summary>Moves the measured durations, but not the leases, which compare dates with another clock.</summary>
+        public TimeSpan StopwatchShift { get; set; }
+
+        public TimeSpan DateShift { get; set; }
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override DateTimeOffset GetUtcNow() => System.GetUtcNow() + DateShift;
+
+        public override long GetTimestamp() => (System.GetElapsedTime(0) + StopwatchShift).Ticks;
     }
 
     /// <summary>One Deployment. Its stopping pods look ready until the test removes them.</summary>
