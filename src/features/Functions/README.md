@@ -110,7 +110,12 @@ A timer trigger defines a cron expression, `Allow` or `Forbid` overlap policy, `
 misfire policy, and retry attempts/backoff. Clients should send both policies explicitly; omitted
 enum values currently bind as `Allow` and `Skip`. Timer schedules use UTC only.
 
-Updating a Function App creates a new revision. It never mutates the active revision in place.
+Updating a Function App creates a new revision. It never mutates the active revision in place. A change with the values that
+the app runs already creates nothing: no revision, event or audit record, and timers keep their schedule. The comparison is the
+one of a repository plan: image, configuration, resources, scaling, handlers in any order, internet access, tags and compute
+profile. So a new image under the same tag is not deployed by saving again; use a new tag. If the newest revision failed, a
+user's change with its values is a new attempt, because the cause may have been fixed outside vPole. A repository does not
+repeat a failed revision by itself.
 
 The pods get `OTEL_SERVICE_NAME` (the name of the Function App) and `OTEL_RESOURCE_ATTRIBUTES`, unless the configuration sets
 them. The [rules](../WebServices/README.md#metrics-and-opentelemetry) are the same as for web services, also for OTLP.

@@ -203,7 +203,7 @@ public sealed class RuntimeCellVerificationReaderTests(
             created.RevisionId)).RequireLifecycleSuccess();
         await VerifyFunctionCellAsync(created);
 
-        (await Mediator.Send(Data.Change("verified-cell", RevisionRequest()))).RequireSuccess();
+        (await Mediator.Send(Data.Change("verified-cell", RevisionRequest(), ["changed"]))).RequireSuccess();
 
         var deployment = await DbContext.ResourceDeployments
             .Find(item => item.Id == created.Placement.DeploymentId)

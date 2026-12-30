@@ -88,6 +88,22 @@ public sealed class FunctionAppWriteApiTests(
     }
 
     [Fact]
+    public async Task Equal_values_answer_with_the_current_revision()
+    {
+        var id = await CreateAsync();
+        await PromotePendingAsync(id);
+        var (details, version) = await ReadAsync(id);
+
+        var saved = await AssertAcceptedAsync(await PutAsync(Body("v1"), version));
+
+        var active = details["activeRevision"]!;
+        Assert.Equal(active["id"]!.GetValue<string>(), saved["revisionId"]!.GetValue<string>());
+        Assert.Equal(active["revisionNumber"]!.GetValue<int>(), saved["revisionNumber"]!.GetValue<int>());
+        Assert.NotNull(saved["placement"]);
+        Assert.Equal(version, (await ReadAsync(id)).Version);
+    }
+
+    [Fact]
     public async Task A_change_waits_until_the_pending_revision_is_settled()
     {
         var id = await CreateAsync();
@@ -320,6 +336,20 @@ public sealed class FunctionAppWriteApiTests(
             app.Id,
             app.PendingRevisionId!,
             new FunctionRevisionFailure("image-pull", "Image unavailable"))).RequireLifecycleSuccess();
+    }
+
+    private async Task PromotePendingAsync(string id)
+    {
+        var app = await Fixture.DbContext.FunctionApps.Find(item => item.Id == id).SingleAsync();
+        using var scope = ApiServices.CreateScope();
+        (await scope.ServiceProvider.GetRequiredService<MarkFunctionRevisionReady>()(
+            app.TenantId,
+            app.Id,
+            app.PendingRevisionId!)).RequireLifecycleSuccess();
+        (await scope.ServiceProvider.GetRequiredService<PromoteFunctionRevision>()(
+            app.TenantId,
+            app.Id,
+            app.PendingRevisionId!)).RequireLifecycleSuccess();
     }
 
     private async Task<(JsonNode Details, string Version)> ReadAsync(string id)

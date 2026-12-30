@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using System.Text.Json;
 using FluentValidation;
 using MongoDB.Driver;
 using Pole.Actors;
@@ -14,6 +15,7 @@ using Pole.Features.Functions.Domain;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Mediator;
+using static Pole.Features.Functions.Application.Declarations.FunctionDeclarations;
 
 namespace Pole.Features.Functions.Application.Commands;
 
@@ -25,8 +27,9 @@ public sealed record AcceptedFunctionConfiguration(
 );
 
 /// <summary>
-///     States what an app should run; it becomes a new revision. The name, route, group and scope never change, so the
-///     command does not carry the last three. Without a compute profile the app keeps its own.
+///     States what an app should run; it becomes a new revision, unless the app runs exactly that already. The name,
+///     route, group and scope never change, so the command does not carry the last three. Without a compute profile the
+///     app keeps its own.
 /// </summary>
 [RequiresTenantPermission(FunctionsPermissions.Write)]
 public sealed record ConfigureFunctionApp(
@@ -62,6 +65,7 @@ internal sealed class ConfigureFunctionAppHandler(
     IActorContext actors,
     ChangeableFunctionApps apps,
     ReloadFunctionApp reloadApp,
+    LoadResourceDeployment loadSummary,
     FunctionReferenceResolver references,
     FunctionProvisioning provisioning,
     FunctionCommandTransaction transaction
@@ -108,6 +112,19 @@ internal sealed class ConfigureFunctionAppHandler(
             accepted.SecretIds,
             revisions.ActiveRevision ?? revisions.LatestConfiguration,
             revisions.LatestConfiguration?.Spec.Image);
+        if (revisions.LatestConfiguration is { } newest && newest.Id == app.ActiveRevisionId &&
+            compute.ComputeProfileId == placement.Compute.ComputeProfileId && app.Tags.SetEquals(command.Tags) &&
+            JsonElement.DeepEquals(ManagedSpec(newest.Spec), ManagedSpec(spec)))
+        {
+            var summary = await loadSummary(
+                new LoadResourceDeploymentRequest(app.TenantId, FunctionResourceDeployment.ResourceType, app.Id),
+                cancellationToken: cancellationToken);
+            return await transaction.RunUnchangedAsync(
+                app.TenantId,
+                (session, token) => provisioning.KeepAsync(app, newest, summary, session, token),
+                cancellationToken);
+        }
+
         var quota = FunctionQuotaAllocation.Peak(app.AdmittedQuota, FunctionQuotaAllocation.FromRevision(spec));
 
         return await transaction.RunAsync(

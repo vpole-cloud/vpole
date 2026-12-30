@@ -111,17 +111,15 @@ internal sealed class DeleteFunctionAppHandler(
         if (command.ExpectedVersions?.Contains(new ResourceVersion(app.Id, app.Revision)) == false)
             return new FunctionCommandError(new FunctionAppVersionChanged(app.Id));
         if (app.DesiredState == FunctionAppDesiredState.Deleting)
+        {
+            var summary = await loadSummary(
+                new LoadResourceDeploymentRequest(app.TenantId, FunctionResourceDeployment.ResourceType, app.Id),
+                cancellationToken: cancellationToken);
             return await transaction.RunUnchangedAsync(
-                new PlacedFunctionApp(
-                    app,
-                    null,
-                    await loadSummary(
-                        new LoadResourceDeploymentRequest(
-                            app.TenantId,
-                            FunctionResourceDeployment.ResourceType,
-                            app.Id),
-                        cancellationToken: cancellationToken)),
+                app.TenantId,
+                (_, _) => Task.FromResult<FunctionStepOutcome>(new PlacedFunctionApp(app, null, summary)),
                 cancellationToken);
+        }
 
         if (await loadPlacement(
                 new ResourceDeploymentPlanningRequest(app.TenantId, FunctionResourceDeployment.ResourceType, app.Id),
