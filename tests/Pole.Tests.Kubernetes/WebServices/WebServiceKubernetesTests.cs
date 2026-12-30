@@ -269,29 +269,58 @@ public sealed class WebServiceKubernetesTests(
     }
 
     [KubernetesFact]
-    public async Task Pod_becomes_ready_through_a_connection_and_a_command()
+    public async Task Pod_is_ready_only_while_its_connection_or_command_succeeds()
     {
-        var webService = BuildTestWebService();
-        var manifest = ToKubernetes(
-            webService with
-            {
-                Spec = webService.Spec with
-                {
-                    Probes = new ProbeSpec(
-                        Startup: new ProbeConfig(new TcpProbe("8080"), 0, 2, 2, 10, 1),
-                        Liveness: new ProbeConfig(new TcpProbe("8080"), 0, 10, 2, 3, 1),
-                        Readiness: new ProbeConfig(
-                            new CommandProbe(new ProcessArguments(["test", "-f", "/etc/nginx/nginx.conf"])),
-                            0,
-                            2,
-                            5,
-                            3,
-                            1)),
-                },
-            });
-        await ApplyAsync(manifest, generation: 1);
+        var silent = WithReadiness(new TcpProbe("9999"));
+        await ApplyAsync(silent, generation: 1);
+        await WaitForFailedReadinessAsync();
+        var waiting = Assert.IsType<ObservedWorkload>(
+            await KubernetesWorkloadObservation.DeploymentAsync(
+                Kubernetes,
+                silent.DeploymentName,
+                NamespaceName,
+                silent.PlacementIdentity,
+                generation: 1,
+                CancellationToken.None));
+        Assert.False(waiting.Ready);
 
-        await WaitForCurrentPodAsync(manifest, generation: 1);
+        var listening = WithReadiness(new TcpProbe("8080"));
+        await ApplyAsync(listening, generation: 2);
+        await WaitForCurrentPodAsync(listening, generation: 2);
+
+        var command = WithReadiness(new CommandProbe(new ProcessArguments(["test", "-f", "/etc/nginx/nginx.conf"])));
+        await ApplyAsync(command, generation: 3);
+        await WaitForCurrentPodAsync(command, generation: 3);
+
+        WebServiceInKubernetes WithReadiness(ProbeAction action)
+        {
+            var webService = BuildTestWebService();
+            return ToKubernetes(
+                webService with
+                {
+                    Spec = webService.Spec with
+                    {
+                        Probes = new ProbeSpec(null, null, new ProbeConfig(action, 0, 1, 2, 3, 1)),
+                    },
+                });
+        }
+    }
+
+    /// <summary>Kubelet reports a failed check as an event, so the pod is not merely still starting.</summary>
+    private async Task WaitForFailedReadinessAsync()
+    {
+        var elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(120))
+        {
+            var events = await Kubernetes.CoreV1.ListNamespacedEventAsync(NamespaceName);
+            if (events.Items.Any(item => item.Reason == "Unhealthy" &&
+                    item.Message?.StartsWith("Readiness probe failed", StringComparison.Ordinal) == true))
+                return;
+
+            await Task.Delay(TimeSpan.FromSeconds(1));
+        }
+
+        throw await CreateTimeoutExceptionAsync("The readiness check of a silent port did not fail.");
     }
 
     private WebServiceInKubernetes Worker(WebService webService, ProbeSpec probes) => ToKubernetes(

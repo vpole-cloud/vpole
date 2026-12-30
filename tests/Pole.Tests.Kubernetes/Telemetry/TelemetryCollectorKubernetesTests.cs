@@ -190,6 +190,15 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             cellB,
             Pod("c", c, "workload.py", nodes[^1], Environment("c", c, receiver, claimedByB, sink)),
             ct);
+        // b is a worker: without port mappings, its Service has only the metrics port.
+        await CreateServiceAsync(
+            cellB,
+            "worker",
+            b.Labels,
+            9090,
+            b.Labels,
+            new Dictionary<string, string> { ["vpole.cloud/metrics-path"] = "/custom" },
+            ct);
         var claimedByA = Claims(b, podB.Metadata.Uid);
         await CreateServiceAsync(
             cellA,
@@ -300,6 +309,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
                 podsOfA.Take(nodes.Length).All(pod => state.Count("a", pod.Metadata.Uid, "metrics/scraped") > 0) &&
                 gathered.All(kind => state.Count("a", podsOfA[0].Metadata.Uid, kind) > 0) &&
                 sentOverOtlp.All(kind => state.Count("b", podB.Metadata.Uid, kind) >= 20) &&
+                state.Count("b", podB.Metadata.Uid, "metrics/scraped") > 0 &&
                 // The queue of b could not keep these beside the rest while it refuses.
                 state.Finals.TryGetValue("large.b", out var large) &&
                 state.Numbers.TryGetValue("b/large/b", out var ofLarge) && ofLarge.Unique == large &&
