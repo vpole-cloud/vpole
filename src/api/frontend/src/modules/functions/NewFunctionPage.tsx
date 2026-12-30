@@ -408,7 +408,7 @@ function NewFunctionForm() {
           <div className="field-pair">
             <Field
               label={scalarLabels.compute}
-              hint="CPU and memory of each instance."
+              hint="CPU and memory of each instance, and the kind of servers it runs on."
               note={note('compute', computeProfile)}
               required
             >
