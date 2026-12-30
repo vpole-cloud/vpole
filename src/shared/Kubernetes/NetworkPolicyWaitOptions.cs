@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Pole.Features.Core.Kubernetes;
 
-/// <summary>The init container of web services and functions that waits for their network policy.</summary>
+/// <summary>The init container of web services, functions and Redis that waits for their network policy.</summary>
 public sealed class NetworkPolicyWaitOptions
 {
     public const string SectionName = "Kubernetes:NetworkPolicyWait";

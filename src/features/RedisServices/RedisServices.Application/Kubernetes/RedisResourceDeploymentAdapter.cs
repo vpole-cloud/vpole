@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using Microsoft.Extensions.Options;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.RedisServices.Application.Common;
@@ -15,7 +16,9 @@ namespace Pole.Features.RedisServices.Application.Kubernetes;
 
 public sealed class RedisResourceDeploymentAdapter(
     LoadRedisById loadRedisById,
-    IKubernetesClientProvider kubernetesClientProvider
+    IKubernetesClientProvider kubernetesClientProvider,
+    LookupDeploymentTarget lookupDeploymentTarget,
+    IOptions<NetworkPolicyWaitOptions> networkPolicyWait
 ) : IResourceDeploymentAdapter
 {
     public Task<ImmutableList<NetworkPort>> ResolveMetricsPortsAsync(
@@ -43,15 +46,26 @@ public sealed class RedisResourceDeploymentAdapter(
                 "The Redis resource is not activated.",
                 retryable: false);
 
+        // Without an answer the pod would lose its wait and restart.
+        if (await lookupDeploymentTarget(context.Deployment.Placement.DeploymentTargetId, cancellationToken) is not
+            DeploymentTargetLookupDto target)
+            return ResourceDeploymentAdapterResult.Failed.Create(
+                "DeploymentTargetNotFound",
+                "The cluster is unavailable.",
+                retryable: true);
+
         var kubernetes = await kubernetesClientProvider.GetAsync(
             context.Deployment.Placement.DeploymentTargetId,
             cancellationToken);
 
         var inKubernetes = redis.ToKubernetes(
-            context.Deployment.Placement.KubernetesNamespace,
-            context.Deployment.Placement.Storage!,
-            context.Deployment.Placement.Compute,
-            Identity(context));
+                context.Deployment.Placement.KubernetesNamespace,
+                context.Deployment.Placement.Storage!,
+                context.Deployment.Placement.Compute,
+                Identity(context)) with
+            {
+                NetworkPolicyWaitImage = target.NetworkPolicy.PodsWaitForPolicy ? networkPolicyWait.Value.Image : null,
+            };
         var metadata = RedisResourceDeploymentMetadata.Create(
             context.Deployment.DesiredGeneration,
             context.Deployment.UpdatedAtUtc);
@@ -64,6 +78,12 @@ public sealed class RedisResourceDeploymentAdapter(
             return ResourceDeploymentAdapterResult.Failed.Create(
                 "KubernetesApplyFailed",
                 "Kubernetes could not apply the Redis deployment.",
+                retryable: true);
+        if (applyResult is RedisKubernetesPodDeletionForbidden)
+            return ResourceDeploymentAdapterResult.Failed.Create(
+                "KubernetesPodDeletionForbidden",
+                "The pod waits for its network policy with outdated settings, and the cluster does not let vPole " +
+                "delete it. A platform administrator must allow vPole to delete pods.",
                 retryable: true);
         if (applyResult is RedisKubernetesOwnershipConflict applyConflict)
             return OwnershipConflict(applyConflict);

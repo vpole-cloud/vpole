@@ -111,6 +111,49 @@ public sealed class RedisKubernetesTests(
     }
 
     [KubernetesFact]
+    public async Task Data_survives_the_restarts_that_add_and_remove_the_wait_for_the_network_policy()
+    {
+        await AllowOnlyDnsAsync();
+        var manifest = BuildManifest("redis-wait-data");
+        var pods = new List<string> { await ApplyAndWaitForPodAsync(manifest, generation: 1) };
+        // Redis would write this key to its volume by itself only after an hour.
+        await UseDatabaseAsync(manifest, database => database.StringSetAsync("kept", "value"));
+
+        // The upgrade adds the wait, the administrator confirms the cluster, and then withdraws that.
+        string?[] images = [NetworkPolicyWait.DefaultImage, null, NetworkPolicyWait.DefaultImage];
+        foreach (var image in images)
+        {
+            pods.Add(
+                await ApplyAndWaitForPodAsync(
+                    manifest with { NetworkPolicyWaitImage = image },
+                    generation: pods.Count + 1));
+
+            var pod = await Kubernetes.CoreV1.ReadNamespacedPodAsync(manifest.PodName, NamespaceName);
+            Assert.Equal(image is null ? 0 : 1, pod.Spec.InitContainers?.Count ?? 0);
+            Assert.Equal("value", await UseDatabaseAsync(manifest, database => database.StringGetAsync("kept")));
+        }
+
+        Assert.Equal(pods.Count, pods.Distinct().Count());
+    }
+
+    [KubernetesFact]
+    public async Task Pod_that_waits_for_ever_is_replaced_after_the_wait_is_turned_off()
+    {
+        // Without a policy the API server stays open, so the wait never ends.
+        var manifest = BuildManifest("redis-wait-stuck");
+        Assert.IsType<RedisKubernetesApplied>(
+            (await RedisKubernetesResourceManager.ApplyAsync(
+                Kubernetes,
+                manifest with { NetworkPolicyWaitImage = NetworkPolicyWait.DefaultImage },
+                RedisResourceDeploymentMetadata.Create(1, DateTime.UtcNow))).Value);
+        var held = await WaitForHeldPodAsync(manifest);
+
+        var replaced = await ApplyAndWaitForPodAsync(manifest, generation: 2);
+
+        Assert.NotEqual(held, replaced);
+    }
+
+    [KubernetesFact]
     public async Task Deletion_releases_the_claim_after_a_graceful_Pod_shutdown_longer_than_thirty_seconds()
     {
         var (redis, storage, compute) = BuildTestRedis("redis-graceful-delete");
@@ -153,6 +196,90 @@ public sealed class RedisKubernetesTests(
         await AssertResourceDeletedAsync(
             $"Pod/{podName}",
             () => Kubernetes.CoreV1.ReadNamespacedPodAsync(podName, NamespaceName));
+    }
+
+    private RedisInKubernetes BuildManifest(string name)
+    {
+        var (redis, storage, compute) = BuildTestRedis(name);
+        return redis.ToKubernetes(
+            NamespaceName,
+            storage,
+            compute,
+            new WorkloadIdentityLabels(
+                redis.TenantId,
+                redis.ResourceGroupId,
+                "scope-44",
+                "cell-44",
+                "target-44",
+                "Redis",
+                redis.Id,
+                "deployment-44"));
+    }
+
+    /// <summary>The egress that Redis has in a cell of vPole.</summary>
+    private Task AllowOnlyDnsAsync() => Kubernetes.NetworkingV1.CreateNamespacedNetworkPolicyAsync(
+        new V1NetworkPolicy
+        {
+            Metadata = new V1ObjectMeta { Name = "only-dns" },
+            Spec = new V1NetworkPolicySpec
+            {
+                PodSelector = new V1LabelSelector(),
+                PolicyTypes = ["Egress"],
+                Egress =
+                [
+                    new V1NetworkPolicyEgressRule
+                    {
+                        Ports =
+                        [
+                            new V1NetworkPolicyPort { Protocol = "UDP", Port = 53 },
+                            new V1NetworkPolicyPort { Protocol = "TCP", Port = 53 },
+                        ],
+                    },
+                ],
+            },
+        },
+        NamespaceName);
+
+    private async Task<T> UseDatabaseAsync<T>(RedisInKubernetes manifest, Func<IDatabase, Task<T>> use)
+    {
+        await using var portForward = await KubernetesPortForwardSession.StartAsync(
+            Target,
+            NamespaceName,
+            $"service/{manifest.ServiceName}",
+            remotePort: 6379);
+        await using var connection = await ConnectionMultiplexer.ConnectAsync(
+            $"127.0.0.1:{portForward.LocalPort},connectTimeout=15000,syncTimeout=15000,abortConnect=false");
+        return await use(connection.GetDatabase());
+    }
+
+    /// <summary>Waits until the wait has checked the API server at least once and returns the UID of the pod.</summary>
+    private async Task<string> WaitForHeldPodAsync(RedisInKubernetes manifest)
+    {
+        var elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(180))
+        {
+            var pods = await Kubernetes.CoreV1.ListNamespacedPodAsync(
+                NamespaceName,
+                fieldSelector: $"metadata.name={manifest.PodName}");
+            if (pods.Items.SingleOrDefault() is { } pod &&
+                pod.Status.InitContainerStatuses?.Single().State?.Running is not null)
+            {
+                await using var log = await Kubernetes.CoreV1.ReadNamespacedPodLogAsync(
+                    manifest.PodName,
+                    NamespaceName,
+                    NetworkPolicyWait.WorkloadContainer);
+                using var reader = new StreamReader(log);
+                if ((await reader.ReadToEndAsync()).Contains("API server is still reachable", StringComparison.Ordinal))
+                {
+                    Assert.True(NetworkPolicyWait.Holds(pod));
+                    return pod.Metadata.Uid;
+                }
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(1));
+        }
+
+        throw await CreateTimeoutExceptionAsync("The wait for the network policy did not hold the pod.");
     }
 
     /// <summary>Waits until Pole reports the generation as ready and returns the UID of its current pod.</summary>

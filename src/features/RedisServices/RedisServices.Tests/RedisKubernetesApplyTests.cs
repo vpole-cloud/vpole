@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using System.Net;
 using k8s;
 using k8s.Models;
 using Pole.Features.Core.Kubernetes;
@@ -25,6 +26,7 @@ public sealed class RedisKubernetesApplyTests
     private const string Name = "cache";
     private const string StatefulSetName = "redis-cache";
     private const string ServiceName = "redis-cache-svc";
+    private const string PodName = "redis-cache-0";
     private const string ClaimName = "redis-data-redis-cache-0";
 
     private static readonly Redis Redis = RedisFactory.Create(
@@ -90,6 +92,146 @@ public sealed class RedisKubernetesApplyTests
 
         Assert.Equal(original, repeated);
         Assert.NotEqual(original, resized);
+    }
+
+    // A StatefulSet does not replace a pod that never became ready.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("registry.example.test/busybox")]
+    public async Task Pod_held_by_an_outdated_wait_is_replaced(string? wantedImage)
+    {
+        var api = new FakeKubernetesApi().AddNamespace(Namespace);
+        using var client = api.CreateClient();
+        var held = await ApplyAndHoldPodAsync(api, client);
+
+        Assert.IsType<RedisKubernetesApplied>((await ApplyWaitAsync(client, wantedImage)).Value);
+
+        Assert.Null(api.Get<V1Pod>(Namespace, PodName));
+        var options = Assert.Single(api.Requests, request => request.Is("delete", "pods", PodName)).Json!;
+        Assert.Equal(held.Metadata.Uid, options["preconditions"]!["uid"]!.GetValue<string>());
+        Assert.Equal(held.Metadata.ResourceVersion, options["preconditions"]!["resourceVersion"]!.GetValue<string>());
+        // A Redis that has started since the check needs its grace period to write a snapshot.
+        Assert.Null(options["gracePeriodSeconds"]);
+    }
+
+    [Fact]
+    public async Task Pod_held_again_after_a_restart_of_its_node_is_replaced()
+    {
+        var api = new FakeKubernetesApi().AddNamespace(Namespace);
+        using var client = api.CreateClient();
+        await ApplyAndHoldPodAsync(
+            api,
+            client,
+            pod =>
+            {
+                var redis = pod.Status.ContainerStatuses.Single(status => status.Name == "redis");
+                redis.RestartCount = 1;
+                redis.LastState = new V1ContainerState
+                    { Terminated = new V1ContainerStateTerminated { ExitCode = 255 } };
+            });
+
+        Assert.IsType<RedisKubernetesApplied>((await ApplyWaitAsync(client, image: null)).Value);
+
+        Assert.Null(api.Get<V1Pod>(Namespace, PodName));
+    }
+
+    public static TheoryData<string, Action<V1Pod>> PodsThatStay =>
+        new()
+        {
+            {
+                "Redis runs", pod =>
+                {
+                    Wait(pod).State = Ended(exitCode: 0);
+                    pod.Status.ContainerStatuses.Single(status => status.Name == "redis").State = Running();
+                }
+            },
+            {
+                "Redis runs although the wait looks unfinished",
+                pod => pod.Status.ContainerStatuses.Single(status => status.Name == "redis").State = Running()
+            },
+            { "The wait has ended", pod => Wait(pod).State = Ended(exitCode: 0) },
+            {
+                "Already being deleted", pod =>
+                {
+                    pod.Metadata.DeletionTimestamp = DateTime.UtcNow;
+                    pod.Metadata.Finalizers = ["pole.test/keep"];
+                }
+            },
+            { "Another StatefulSet owns it", pod => pod.Metadata.OwnerReferences.Single().Uid = "another" },
+            { "It has no owner", pod => pod.Metadata.OwnerReferences = null },
+            { "Another deployment", pod => pod.Metadata.Labels[PoleMetadataKeys.ResourceDeploymentId] = "another" },
+        };
+
+    [Theory]
+    [MemberData(nameof(PodsThatStay))]
+    public async Task Pod_stays_when_an_outdated_wait_does_not_hold_it_or_it_is_not_ours(
+        string reason,
+        Action<V1Pod> change)
+    {
+        var api = new FakeKubernetesApi().AddNamespace(Namespace);
+        using var client = api.CreateClient();
+        var pod = await ApplyAndHoldPodAsync(api, client, change);
+
+        Assert.IsType<RedisKubernetesApplied>((await ApplyWaitAsync(client, image: null)).Value);
+
+        Assert.False(api.Requests.Any(request => request.Is("delete", "pods", PodName)), reason);
+        AssertUnchanged(api, pod);
+    }
+
+    [Fact]
+    public async Task Pod_stays_while_its_wait_is_the_wanted_one()
+    {
+        var api = new FakeKubernetesApi().AddNamespace(Namespace);
+        using var client = api.CreateClient();
+        var pod = await ApplyAndHoldPodAsync(api, client);
+
+        Assert.IsType<RedisKubernetesApplied>((await ApplyWaitAsync(client, NetworkPolicyWait.DefaultImage)).Value);
+
+        AssertUnchanged(api, pod);
+    }
+
+    [Fact]
+    public async Task Pod_that_changes_after_the_check_stays()
+    {
+        var api = new FakeKubernetesApi().AddNamespace(Namespace);
+        using var client = api.CreateClient();
+        await ApplyAndHoldPodAsync(api, client);
+        var gate = api.Gate(request => request.Is("delete", "pods", PodName));
+
+        var apply = ApplyWaitAsync(client, image: null);
+        await gate.Reached.WaitAsync(TimeSpan.FromSeconds(10));
+        var changed = api.Modify<V1Pod>(Namespace, PodName, pod => Wait(pod).State = Ended(exitCode: 0))!;
+        gate.Release();
+
+        Assert.IsType<RedisKubernetesApplied>((await apply).Value);
+        AssertUnchanged(api, changed);
+    }
+
+    [Fact]
+    public async Task Missing_right_to_delete_a_held_pod_is_reported()
+    {
+        var api = new FakeKubernetesApi().AddNamespace(Namespace);
+        using var client = api.CreateClient();
+        var pod = await ApplyAndHoldPodAsync(api, client);
+        api.Fail(request => request.Is("delete", "pods", PodName), HttpStatusCode.Forbidden);
+
+        Assert.IsType<RedisKubernetesPodDeletionForbidden>((await ApplyWaitAsync(client, image: null)).Value);
+
+        AssertUnchanged(api, pod);
+    }
+
+    [Fact]
+    public async Task Missing_rights_to_pods_do_not_stop_an_instance_that_nothing_holds()
+    {
+        var api = new FakeKubernetesApi().AddNamespace(Namespace).SimulateControllers();
+        using var client = api.CreateClient();
+        api.Fail(request => request.Resource == "pods", HttpStatusCode.Forbidden, times: int.MaxValue);
+
+        // The first apply creates the pod, and the second one changes its wait.
+        foreach (var image in new[] { NetworkPolicyWait.DefaultImage, null })
+            Assert.IsType<RedisKubernetesApplied>((await ApplyWaitAsync(client, image)).Value);
+
+        Assert.Null(api.Get<V1StatefulSet>(Namespace, StatefulSetName)!.Spec.Template.Spec.InitContainers);
     }
 
     [Fact]
@@ -263,6 +405,67 @@ public sealed class RedisKubernetesApplyTests
         AssertUnchanged(api, foreign);
     }
 
+    /// <summary>Applies Redis with the default wait and adds its pod, which that wait holds.</summary>
+    private static async Task<V1Pod> ApplyAndHoldPodAsync(
+        FakeKubernetesApi api,
+        IKubernetes client,
+        Action<V1Pod>? change = null)
+    {
+        Assert.IsType<RedisKubernetesApplied>((await ApplyWaitAsync(client, NetworkPolicyWait.DefaultImage)).Value);
+        var statefulSet = api.Get<V1StatefulSet>(Namespace, StatefulSetName)!;
+        var template = statefulSet.Spec.Template;
+        var pod = new V1Pod
+        {
+            Metadata = new V1ObjectMeta
+            {
+                Name = PodName,
+                NamespaceProperty = Namespace,
+                Labels = template.Metadata.Labels,
+                OwnerReferences =
+                [
+                    new V1OwnerReference
+                    {
+                        ApiVersion = "apps/v1",
+                        Kind = "StatefulSet",
+                        Name = StatefulSetName,
+                        Uid = statefulSet.Metadata.Uid,
+                        Controller = true,
+                    },
+                ],
+            },
+            Spec = template.Spec,
+            Status = new V1PodStatus
+            {
+                Phase = "Pending",
+                InitContainerStatuses = [Status(NetworkPolicyWait.WorkloadContainer, Running())],
+                ContainerStatuses =
+                [
+                    .. template.Spec.Containers.Select(container => Status(
+                        container.Name,
+                        new V1ContainerState { Waiting = new V1ContainerStateWaiting { Reason = "PodInitializing" } })),
+                ],
+            },
+        };
+        change?.Invoke(pod);
+        return api.Seed(pod);
+    }
+
+    private static V1ContainerStatus Status(string name, V1ContainerState state) => new()
+    {
+        Name = name,
+        Image = "image",
+        ImageID = "",
+        State = state,
+    };
+
+    private static V1ContainerStatus Wait(V1Pod pod) => pod.Status.InitContainerStatuses.Single();
+
+    private static V1ContainerState Running() => new()
+        { Running = new V1ContainerStateRunning { StartedAt = DateTime.UnixEpoch } };
+
+    private static V1ContainerState Ended(int exitCode) => new()
+        { Terminated = new V1ContainerStateTerminated { ExitCode = exitCode } };
+
     private static T Disown<T>(
         FakeKubernetesApi api,
         string name,
@@ -306,17 +509,25 @@ public sealed class RedisKubernetesApplyTests
         return Assert.Single(api.List<V1Pod>(Namespace)).Metadata.Uid;
     }
 
+    private static Task<RedisKubernetesApplyOutcome> ApplyWaitAsync(IKubernetes client, string? image) =>
+        RedisKubernetesResourceManager.ApplyAsync(
+            client,
+            Manifest(Compute(250, 128, 1000, 256)) with { NetworkPolicyWaitImage = image },
+            RedisResourceDeploymentMetadata.Create(1, DateTime.UnixEpoch.AddDays(1)));
+
     private static Task<RedisKubernetesApplyOutcome> ApplyAsync(
         IKubernetes client,
         ResourceDeploymentComputeConfiguration compute,
         long generation = 1) => RedisKubernetesResourceManager.ApplyAsync(
         client,
-        Redis.ToKubernetes(
-            Namespace,
-            new ResourceDeploymentStorageConfiguration("507f1f77bcf86cd799439018", "standard"),
-            compute,
-            Identity),
+        Manifest(compute),
         RedisResourceDeploymentMetadata.Create(generation, DateTime.UnixEpoch.AddDays(generation)));
+
+    private static RedisInKubernetes Manifest(ResourceDeploymentComputeConfiguration compute) => Redis.ToKubernetes(
+        Namespace,
+        new ResourceDeploymentStorageConfiguration("507f1f77bcf86cd799439018", "standard"),
+        compute,
+        Identity);
 
     private static ResourceDeploymentComputeConfiguration Compute(
         int requestCpu,

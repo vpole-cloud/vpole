@@ -50,7 +50,10 @@ helm install pole-platform infrastructure/chart --set letsencrypt.email=you@exam
 The kubeconfig identity must be able to manage namespaces, NetworkPolicies, ServiceAccounts and workload
 resources. In a home lab, a cluster-admin context is the simplest choice. vPole checks the
 namespace, NetworkPolicy and ServiceAccount permissions when it validates the connection. An identity with fewer rights
-also needs to [read the address of the API server](deployment-targets.md#network-destinations).
+also needs to [read the address of the API server](deployment-targets.md#network-destinations), and to `get` and `delete`
+`pods` in the namespaces of resource groups. Without the right to pods, a Redis that an outdated
+[wait for its network policy](deployment-targets.md#upgrade-to-a-version-whose-redis-waits-for-its-network-policy) holds
+does not start by itself.
 
 The [Kubernetes test lab](../infrastructure/kubernetes-lab/README.md) builds disposable k3d clusters
 with this whole component set. Use it as a reference for working versions, or to run the test

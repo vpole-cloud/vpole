@@ -6,6 +6,7 @@ using k8s;
 using k8s.Autorest;
 using k8s.Models;
 using Pole.Features.Core.Kubernetes;
+using Pole.Features.RedisServices.Application.Common;
 
 namespace Pole.Features.RedisServices.Application.Kubernetes;
 
@@ -20,9 +21,13 @@ public sealed record RedisKubernetesOwnershipConflict(
     string Message
 );
 
+/// <summary>The objects are applied, but the cluster does not let vPole delete the pod that an outdated wait holds.</summary>
+public sealed record RedisKubernetesPodDeletionForbidden;
+
 public union RedisKubernetesApplyOutcome(
     RedisKubernetesApplied,
     RedisKubernetesApplyFailed,
+    RedisKubernetesPodDeletionForbidden,
     RedisKubernetesOwnershipConflict);
 
 public sealed record RedisKubernetesDeleted;
@@ -108,8 +113,9 @@ public static class RedisKubernetesResourceManager
                 return Conflict("PersistentVolumeClaim");
 
             stage = "applying the StatefulSet";
+            V1StatefulSet? applied = null;
             var statefulSetApplied = await CreateOrReplaceAsync(
-                () => kubernetes.AppsV1.CreateNamespacedStatefulSetAsync(
+                async () => applied = await kubernetes.AppsV1.CreateNamespacedStatefulSetAsync(
                     statefulSet,
                     redis.Namespace,
                     cancellationToken: cancellationToken),
@@ -123,7 +129,7 @@ public static class RedisKubernetesResourceManager
                         return false;
 
                     statefulSet.Metadata.ResourceVersion = existing.Metadata.ResourceVersion;
-                    await kubernetes.AppsV1.ReplaceNamespacedStatefulSetAsync(
+                    applied = await kubernetes.AppsV1.ReplaceNamespacedStatefulSetAsync(
                         statefulSet,
                         statefulSet.Metadata.Name,
                         redis.Namespace,
@@ -157,7 +163,13 @@ public static class RedisKubernetesResourceManager
                     return true;
                 });
 
-            return serviceApplied ? new RedisKubernetesApplied() : Conflict("Service");
+            if (!serviceApplied)
+                return Conflict("Service");
+
+            stage = "replacing a pod that waits for its network policy";
+            return await TryDeletePodHeldByOutdatedWaitAsync(kubernetes, redis, applied!, cancellationToken)
+                ? new RedisKubernetesApplied()
+                : new RedisKubernetesPodDeletionForbidden();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -206,6 +218,75 @@ public static class RedisKubernetesResourceManager
 
         return serviceDeleted ? new RedisKubernetesDeleted() : Conflict("Service");
     }
+
+    /// <summary>
+    ///     A StatefulSet does not replace a pod that never became ready, so a pod held by the wait would keep an old one
+    ///     for ever, for example after an administrator has turned the wait off.
+    /// </summary>
+    /// <returns>False when there is such a pod and the cluster forbids its deletion.</returns>
+    private static async Task<bool> TryDeletePodHeldByOutdatedWaitAsync(
+        IKubernetes kubernetes,
+        RedisInKubernetes redis,
+        V1StatefulSet statefulSet,
+        CancellationToken cancellationToken)
+    {
+        var name = redis.PodName;
+        V1Pod? pod;
+        try
+        {
+            pod = await ReadIfExistsAsync(() => kubernetes.CoreV1.ReadNamespacedPodAsync(
+                name,
+                redis.Namespace,
+                cancellationToken: cancellationToken));
+        }
+        catch (HttpOperationException ex) when (ex.Response?.StatusCode == HttpStatusCode.Forbidden)
+        {
+            // Nearly every Redis has no such pod, so the missing right must not stop its deployment.
+            return true;
+        }
+
+        if (pod is null || pod.Metadata.OwnerReferences?.Any(owner => owner.Uid == statefulSet.Metadata.Uid) != true ||
+            !KubernetesWorkloadObservation.Owns(pod.Metadata, redis.PlacementIdentity) ||
+            !NetworkPolicyWait.Holds(pod) ||
+            pod.Status.ContainerStatuses?.Any(status =>
+                status.Name == RedisResourceDeployment.ContainerName && status.State?.Running is not null) == true ||
+            HasWait(pod, NetworkPolicyWait.ForWorkload(redis.NetworkPolicyWaitImage)?.Single()))
+            return true;
+
+        // The status can be old, and Redis may have started since. The default grace period lets it write a snapshot
+        // before it ends, as at every other restart, so never delete this pod without one.
+        var options = new V1DeleteOptions
+        {
+            Preconditions = new V1Preconditions
+            {
+                Uid = pod.Metadata.Uid,
+                ResourceVersion = pod.Metadata.ResourceVersion,
+            },
+        };
+        try
+        {
+            await KubernetesExtensions.DeleteIfExistsAsync(() => kubernetes.CoreV1.DeleteNamespacedPodAsync(
+                name,
+                redis.Namespace,
+                body: options,
+                cancellationToken: cancellationToken));
+            return true;
+        }
+        catch (HttpOperationException ex) when (ex.Response?.StatusCode == HttpStatusCode.Conflict)
+        {
+            // The pod changed after the check. The next regular check of the deployment looks at it again.
+            return true;
+        }
+        catch (HttpOperationException ex) when (ex.Response?.StatusCode == HttpStatusCode.Forbidden)
+        {
+            return false;
+        }
+    }
+
+    private static bool HasWait(V1Pod pod, V1Container? wanted) => wanted is not null &&
+        pod.Spec.InitContainers.Any(container => container.Name == wanted.Name &&
+            container.Image == wanted.Image &&
+            container.Command?.SequenceEqual(wanted.Command, StringComparer.Ordinal) == true);
 
     private static RedisKubernetesOwnershipConflict Conflict(string kind) =>
         new($"A {kind} with the name of this Redis belongs to another resource.");

@@ -331,6 +331,37 @@ function stops for some seconds, and a request to it that needs more than 30 sec
 - If policies on your cluster are in effect from the start of a pod, you can confirm that and turn the wait off. This
   restarts the pods once more.
 
+#### Upgrade to a version whose Redis waits for its network policy
+
+After the upgrade, every Redis restarts once, at the next regular check of its deployment. A Redis has one instance, so
+its clients cannot reach it until the new pod is ready. The restart needs the image of
+[the wait](#the-start-of-a-pod), as above.
+
+A restart normally keeps the data: Redis writes a snapshot to its volume before it ends. Changes since the last snapshot
+are lost in these cases:
+
+- A client has turned snapshots off, for example with `CONFIG SET save ""`. Before the upgrade, run `BGSAVE` and wait
+  until it has finished; only changes after it are lost then.
+- The snapshot fails, for example because the volume is full, or takes longer than 30 seconds. Kubernetes then stops
+  Redis without it.
+
+The upgrade does not add these cases. They apply to every restart of a Redis, for example with another compute profile.
+
+An identity without cluster-admin rights now needs the right to `get` and `delete` `pods` in the namespaces of resource
+groups. vPole deletes a Redis pod only while an outdated wait holds it, because Kubernetes does not replace such a pod.
+
+- Without `delete`, the deployment of that Redis fails with `KubernetesPodDeletionForbidden`. After you add the right, it
+  recovers on its own within 15 minutes.
+- Without `get`, vPole does not notice such a pod. It stays not ready with the reason `WaitingForNetworkPolicy` until you
+  delete it yourself.
+
+Every other Redis works without this right.
+
+If something in your cluster rewrites the images of pods, for example to use a mirror, every pod held by the wait looks
+outdated. vPole then replaces it at each regular check while the wait holds it. Without `delete`, the deployment can fail
+with `KubernetesPodDeletionForbidden` during a normal wait; the next attempt after the wait succeeds. To avoid both, set
+`Kubernetes:NetworkPolicyWait:Image` to the rewritten name.
+
 ## Platform API
 
 All deployment-target endpoints require the platform-admin role:
@@ -430,10 +461,11 @@ first moment of a pod:
 | `true`   | An administrator has confirmed it. Pods do not wait. Accepted only with `"enforcement": "Supported"` |
 | Left out | The stored value stays                                                                               |
 
-The wait is an init container, `vpole-wait-for-the-network-policy`, in the pods of web services and functions. The code
-of the tenant starts after it. It ends when the DNS server answers and the API server, which these pods may never reach,
-is closed three times in a row. This took 6 to 9 seconds on K3s in our tests. There is no limit: when the policy never takes effect, the
-code never starts, and the instance shows the reason `WaitingForNetworkPolicy`.
+The wait is an init container, `vpole-wait-for-the-network-policy`, in the pods of web services, functions and
+Redis. The code of the tenant, or Redis, starts after it. It ends when the DNS server answers and the API server, which
+these pods may never reach, is closed three times in a row. This took 6 to 9 seconds on K3s in our tests. There is no
+limit: when the policy never takes effect, the code or Redis never starts, and the instance shows the reason
+`WaitingForNetworkPolicy`.
 
 **Find the right value.** On K3s with its built-in controller, do not confirm. On another cluster, start pods that try a
 closed address from their first moment:
@@ -496,7 +528,8 @@ spec:
 What else to know:
 
 - **Restarts.** A change of the value restarts the pods of all web services and functions within minutes. A function
-  stops for some seconds, and a request to it that needs more than 30 seconds is cut.
+  stops for some seconds, and a request to it that needs more than 30 seconds is cut. Every Redis restarts too, see
+  [what happens to its data](#upgrade-to-a-version-whose-redis-waits-for-its-network-policy).
 - **What keeps and resets it.** It belongs to the connected cluster, so a new credential keeps it. A request with an
   `enforcement` other than `Supported` resets it to `false`.
 - **What the wait proves.** Only the start of a pod, and only through the address of the API server: with IPv4 and IPv6

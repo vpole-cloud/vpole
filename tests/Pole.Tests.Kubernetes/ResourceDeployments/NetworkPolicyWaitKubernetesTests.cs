@@ -10,6 +10,9 @@ using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Runtime.Kubernetes;
+using Pole.Features.RedisServices.Application.Common;
+using Pole.Features.RedisServices.Application.Kubernetes;
+using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceDeployments.Application.Kubernetes;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Application.Kubernetes;
@@ -30,8 +33,8 @@ using Xunit;
 namespace Pole.Tests.Kubernetes.ResourceDeployments;
 
 /// <summary>
-///     Starts pods as vPole builds them for web services and functions. Only the image and the command of the tenant's
-///     container are replaced: it tries closed addresses from its first moment.
+///     Starts pods as vPole builds them for web services, functions and Redis. A probe replaces the image and the command
+///     of the container that must wait: it tries closed addresses from its first moment.
 /// </summary>
 [Trait("Layer", "Kubernetes")]
 [Trait("Concern", "Feature")]
@@ -50,6 +53,8 @@ public sealed class NetworkPolicyWaitKubernetesTests(
     private const string ServiceDeploymentId = "507f1f77bcf86cd799439017";
     private const string FunctionDeploymentId = "507f1f77bcf86cd799439018";
     private const string FunctionId = "507f1f77bcf86cd799439021";
+    private const string RedisId = "507f1f77bcf86cd799439023";
+    private const string RedisDeploymentId = "507f1f77bcf86cd799439024";
     private const string StartLabel = "pole.test/start";
     private const string HostNameLabel = "kubernetes.io/hostname";
     private const int KubeletPort = 10250;
@@ -75,10 +80,9 @@ public sealed class NetworkPolicyWaitKubernetesTests(
                                  """;
 
     [KubernetesFact]
-    public async Task Pods_of_web_services_and_functions_never_reach_a_closed_address()
+    public async Task Pods_that_wait_never_reach_a_closed_address()
     {
-        using var evidence
-            = new TestPhaseJournal(nameof(Pods_of_web_services_and_functions_never_reach_a_closed_address)).Activate();
+        using var evidence = new TestPhaseJournal(nameof(Pods_that_wait_never_reach_a_closed_address)).Activate();
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(15));
         var ct = timeout.Token;
         await using var outside = new OutsideNamespace(clusterFixture);
@@ -88,11 +92,8 @@ public sealed class NetworkPolicyWaitKubernetesTests(
             .ToList();
         var targets = await TargetsAsync(outside.Name, nodes[^1], ct);
         await CreateCellAsync(ct);
-        var templates = new[] { WebServiceTemplate(null), FunctionTemplate(null) };
-        var waiting = new[]
-        {
-            WebServiceTemplate(NetworkPolicyWait.DefaultImage), FunctionTemplate(NetworkPolicyWait.DefaultImage),
-        };
+        var templates = Templates(waitImage: null);
+        var waiting = Templates(NetworkPolicyWait.DefaultImage);
 
         // Without policies every address answers. These pods also load the image on every node, because a pod that still
         // loads its image starts too late to show the gap.
@@ -111,8 +112,9 @@ public sealed class NetworkPolicyWaitKubernetesTests(
         Assert.Contains(early, pod => pod.ReachedClosedAddress);
         Assert.All(early, pod => Assert.DoesNotContain(pod.Open, item => item.Target > 0 && item.Round == pod.Rounds));
 
-        for (var index = 0; index < 20; index++)
-            AssertClosed(await RunAsync(Start.OneByOne, NamespaceName, [Pod(waiting[index % 2], targets)]));
+        for (var index = 0; index < 21; index++)
+            AssertClosed(
+                await RunAsync(Start.OneByOne, NamespaceName, [Pod(waiting[index % waiting.Length], targets)]));
         for (var index = 0; index < 2; index++)
             AssertClosed(await RunAsync(Start.AtOnce, NamespaceName, Pods(20, waiting)));
 
@@ -125,6 +127,11 @@ public sealed class NetworkPolicyWaitKubernetesTests(
         for (var index = 0; index < 2; index++)
             AssertClosed(await RunAsync(Start.BusyNode, NamespaceName, Pods(20, waiting, busy)));
         return;
+
+        V1PodTemplateSpec[] Templates(string? waitImage) =>
+        [
+            WebServiceTemplate(waitImage), FunctionTemplate(waitImage), RedisTemplate(waitImage)
+        ];
 
         IEnumerable<V1Pod> Pods(
             int count,
@@ -295,6 +302,38 @@ public sealed class NetworkPolicyWaitKubernetesTests(
                     KubernetesComputeTestData.ContractCompute(TargetId)))
             .ToDeployment(networkPolicyWaitImage: waitImage)
             .Spec.Template;
+    }
+
+    private V1PodTemplateSpec RedisTemplate(string? waitImage)
+    {
+        var redis = RedisFactory.Create(
+            TenantId,
+            "cache",
+            GroupId,
+            new RedisSpec(new Storage(1, "507f1f77bcf86cd799439022")),
+            RedisFactory.DefaultCreateOptions with { Id = RedisId });
+        var manifest = redis.ToKubernetes(
+                NamespaceName,
+                new ResourceDeploymentStorageConfiguration("507f1f77bcf86cd799439022", "unused"),
+                KubernetesComputeTestData.ContractCompute(TargetId),
+                new WorkloadIdentityLabels(
+                    TenantId,
+                    GroupId,
+                    ScopeId,
+                    CellId,
+                    TargetId,
+                    RedisResourceDeployment.KubernetesResourceTypeLabel,
+                    RedisId,
+                    RedisDeploymentId)) with
+            {
+                NetworkPolicyWaitImage = waitImage,
+            };
+        var template = manifest.ToStatefulSet().Spec.Template;
+        // The probe needs neither the metrics nor the volume, which only a StatefulSet would add.
+        var container = template.Spec.Containers.Single(item => item.Name == RedisResourceDeployment.ContainerName);
+        container.VolumeMounts = null;
+        template.Spec.Containers = [container];
+        return template;
     }
 
     /// <summary>A pod from the template of vPole. Its init containers stay as they are.</summary>
