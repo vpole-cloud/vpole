@@ -278,7 +278,7 @@ test('the panel changes content, user and deployments', async ({ page }) => {
 
   await select(page, 'Content', 'many')
   await page.getByRole('main').getByRole('button', { name: 'Next page' }).click()
-  await expect(page.getByRole('main').getByText('Page 2 of 8')).toBeVisible()
+  await expect(page.getByRole('main').getByText('Page 2 of 9')).toBeVisible()
   await page.getByRole('main').getByPlaceholder('Find by name').fill('worker-60')
   await page.getByRole('main').getByRole('button', { name: 'Search', exact: true }).click()
   await expect(names).toHaveCount(1)
