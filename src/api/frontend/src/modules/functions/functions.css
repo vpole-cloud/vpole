@@ -40,6 +40,30 @@
   border: 1px solid var(--color-line);
   border-radius: var(--corner-inner);
 }
+.function-handlers--actions > li {
+  grid-template-columns: auto minmax(0, 1fr) minmax(120px, auto) 170px;
+}
+.function-handlers__run {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-column: 4;
+  justify-items: end;
+  gap: var(--space-1);
+}
+/* Only the reason: the question is in here too. */
+.function-handlers__run > p {
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+.function-handlers__run:focus {
+  outline: none;
+}
+.function-facts {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
+  padding-inline-start: var(--space-5);
+}
 .function-handlers__usage {
   display: grid;
 }
@@ -168,6 +192,13 @@
     flex-wrap: wrap;
     gap: 0 var(--space-3);
     grid-column: 2;
+  }
+  .function-handlers__run {
+    grid-column: 2;
+    justify-items: start;
+  }
+  .function-handlers__run > p {
+    text-align: start;
   }
 }
 

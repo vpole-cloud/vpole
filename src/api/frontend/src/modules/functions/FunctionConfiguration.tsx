@@ -503,7 +503,7 @@ function Settings({
                   <Field
                     label={scalarLabels.compute}
                     note={changed.compute && `was ${computeName(saved.compute)}`}
-                    hint="CPU and memory of each instance."
+                    hint="CPU and memory of each instance, and the kind of servers it runs on."
                   >
                     <select
                       className="field__control"

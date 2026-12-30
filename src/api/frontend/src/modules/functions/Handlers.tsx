@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { ReactNode } from 'react'
 import { nextPlannedTime } from '../../data/cronSchedule'
 import { useNow } from '../../hooks/useNow'
 import { CopyButton } from '../../ui/CopyButton'
@@ -17,6 +18,7 @@ export function Handlers({
   functionRoute,
   publicUrl,
   usage,
+  timerAction,
 }: {
   release: FunctionRelease
   live: boolean
@@ -24,6 +26,8 @@ export function Handlers({
   publicUrl: string | null
   /** Undefined until the counts are read. */
   usage?: ReturnType<typeof usageByHandler>
+  /** What the reader can do with a timer. */
+  timerAction?: (handler: string, trigger: TimerTrigger) => ReactNode
 }) {
   const { handlers } = release.spec
   const uses = (exposure: HttpTrigger['exposure']) =>
@@ -36,7 +40,7 @@ export function Handlers({
           starts them now.
         </p>
       )}
-      <ul className="function-handlers">
+      <ul className={`function-handlers${timerAction ? ' function-handlers--actions' : ''}`}>
         {handlers.map(({ name, trigger }) => {
           const isHttp = trigger.type === 'http'
           return (
@@ -59,6 +63,7 @@ export function Handlers({
                 )}
               </div>
               {usage && <Usage isHttp={isHttp} usage={usage(name, isHttp ? 'Http' : 'Timer')} />}
+              {trigger.type === 'timer' && timerAction?.(name, trigger)}
             </li>
           )
         })}

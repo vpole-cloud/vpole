@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { ApiError } from '../../api/transport'
-import { accessRefusal } from '../connections/commands'
+import { accessRefusal, hasNoAnswer } from '../connections/commands'
 import {
   connectedResources,
   type BoundVariable,
@@ -245,9 +245,7 @@ export function connectionRefusal(error: unknown) {
     if (known) return known
     if (Object.hasOwn(refusals, error.code)) return refusals[error.code]
   }
-  // A gateway in front of vPole can also lose the answer after the request arrived. A request that got none fails
-  // with a TypeError; the other errors are what the page itself found.
-  if (error instanceof ApiError ? [502, 504].includes(error.status) : error instanceof TypeError)
+  if (hasNoAnswer(error))
     return 'vPole did not answer, so a step can be done already. Try again: only the rest is done then.'
   return error.message
 }

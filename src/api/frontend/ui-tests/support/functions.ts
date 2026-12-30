@@ -285,13 +285,35 @@ export const functionRun = (
     updatedAtUtc: planned,
     attemptStartedAtUtc: started ? planned : null,
     completedAtUtc: ended ? new Date(Date.parse(planned) + 38000).toISOString() : null,
+    startedBy: null,
     ...changes,
     nextAttemptAtUtc,
     error: changes.error ? { retryable: state === 'RetryScheduled', ...changes.error } : null,
-    startedBy: null,
   }
 }
 export type RunFixture = ReturnType<typeof functionRun>
+
+/** A run that a person started by hand `ago` minutes before now. */
+export const startedRun = (
+  id: string,
+  release: Release,
+  handler: FunctionHandler,
+  ago: number,
+  state: RunState,
+  startedBy: NonNullable<FunctionRun['startedBy']>,
+  changes: Partial<FunctionRun> = {},
+) => {
+  const at = minutesAgo(ago)
+  const run = functionRun(id, release, handler, ago, state, { startedBy, ...changes })
+  return {
+    ...run,
+    scheduledForUtc: at,
+    createdAtUtc: at,
+    updatedAtUtc: at,
+    attemptStartedAtUtc: run.attemptStartedAtUtc && at,
+    completedAtUtc: run.completedAtUtc && new Date(Date.parse(at) + 38000).toISOString(),
+  }
+}
 
 /** The runs of the mockup: every result, and one failed run of a release that was replaced. */
 export const shopRuns = (release: Release, replaced: Release) => {

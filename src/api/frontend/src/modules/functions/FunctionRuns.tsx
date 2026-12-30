@@ -24,12 +24,13 @@ import {
 } from './runModel'
 import { plannedAt } from './times'
 import type { FunctionApp, FunctionRelease, FunctionRun } from './types'
+import { useRunStarters } from './useRunStarters'
 import './functions.css'
 
 const runs: ListKind = {
   one: 'run',
   many: 'runs',
-  purpose: 'Every run that a timer starts appears here with its result.',
+  purpose: 'Every run of a timer appears here with its result.',
 }
 const filterName = 'failedOnly'
 
@@ -80,6 +81,7 @@ function Runs({ app, releases, onRefresh }: Parameters<typeof FunctionRuns>[0]) 
       fetchFunctionRuns(api.baseUrl, id, failedOnly, credential(), api.tenantId, signal),
   })
   const items = read.resource ?? []
+  const starter = useRunStarters(items)
   useVisibleRefresh(items.some(isUnfinished), read.refresh, 5000)
   const mayRetry =
     app.status !== 'Deleting' && tenant.can(functionPermissions.write, { resourceGroupId })
@@ -112,8 +114,8 @@ function Runs({ app, releases, onRefresh }: Parameters<typeof FunctionRuns>[0]) 
       </div>
       {retried && !endedAgain && (
         <Notice>
-          vPole accepted the retry of the run of {retried.handlerName} planned for{' '}
-          {plannedTime(retried)}.
+          vPole accepted the retry of the run of {retried.handlerName}{' '}
+          {retried.startedBy ? 'started by hand on' : 'planned for'} {plannedTime(retried)}.
           {failedOnly && ' It leaves this list, and comes back only if it fails again.'}
         </Notice>
       )}
@@ -142,8 +144,8 @@ function Runs({ app, releases, onRefresh }: Parameters<typeof FunctionRuns>[0]) 
             },
             {
               id: 'planned',
-              label: 'Planned for',
-              render: (run) => <Planned run={run} releases={releases} />,
+              label: 'Time',
+              render: (run) => <Planned run={run} releases={releases} starter={starter(run)} />,
             },
             {
               id: 'result',
@@ -209,17 +211,24 @@ const releaseName = (run: FunctionRun, releases: readonly FunctionRelease[] | nu
 function Planned({
   run,
   releases,
+  starter,
 }: {
   run: FunctionRun
   releases: readonly FunctionRelease[] | null
+  /** Who started it by hand. */
+  starter?: string
 }) {
   const timer = timerOf(run, releases)
   const missed = run.missedOccurrenceCount
   return (
     <>
       <time dateTime={run.scheduledForUtc}>{plannedTime(run)}</time>
-      {timer && (
-        <p className="field__hint function-note">{scheduleText(timer.cron, timer.timeZone)}</p>
+      {starter ? (
+        <p className="field__hint function-note function-text">Run now by {starter}</p>
+      ) : (
+        timer && (
+          <p className="field__hint function-note">{scheduleText(timer.cron, timer.timeZone)}</p>
+        )
       )}
       {missed > 0 && (
         <p className="field__hint function-note">

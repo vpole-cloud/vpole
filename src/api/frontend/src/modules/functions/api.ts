@@ -14,7 +14,7 @@ import type {
 } from './types'
 
 const root = (base: string) => `${base}/api/v1/function-apps`
-/** Reads and runs take the ID of the function; commands take its name. */
+/** Reads and the retry of a run take the ID of the function; everything else takes its name. */
 const one = (base: string, idOrName: string) => `${root(base)}/${encodeURIComponent(idOrName)}`
 
 export function fetchFunctions(
@@ -102,6 +102,29 @@ export const retryFunctionRun = (
   fetchJson<{ invocationId: string; nextAttemptNumber: number }>(
     `${one(base, id)}/invocations/${encodeURIComponent(runId)}:retry`,
     { method: 'POST', headers: buildHeaders(token, tenantId), signal },
+  )
+
+/**
+ * Starts a timer of the live release. The same key always means the same run. The server compares only the ID in
+ * `If-Match`: a new release does not refuse the run, but another function that has the name now does.
+ */
+export const runFunctionTimer = (
+  base: string,
+  app: ReadFunction,
+  handler: string,
+  idempotencyKey: string,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) =>
+  sendJson<{ invocationId: string }>(
+    `${one(base, app.name)}/handlers/${encodeURIComponent(handler)}:run`,
+    {
+      method: 'POST',
+      headers: { ...buildHeaders(token, tenantId), ...ifUnchanged(app) },
+      body: JSON.stringify({ idempotencyKey }),
+      signal,
+    },
   )
 
 type ReadFunction = Pick<FunctionApp, 'id' | 'name' | 'revision'>

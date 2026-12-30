@@ -15,6 +15,7 @@ import {
   shopHandlers,
   shopRuns,
   shopUsage,
+  startedRun,
   timerHandler,
   type Release,
 } from '../ui-tests/support/functions'
@@ -525,7 +526,13 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     functionOf('fn-shop-jobs', [shopJobs, ...earlierShopJobs], {
       name: 'shop-jobs',
       usage: shopUsage(shopJobs),
-      runs: shopRuns(shopJobs, earlierShopJobs[0]),
+      runs: [
+        startedRun('run-by-hand', shopJobs, report, 90, 'Succeeded', {
+          userId: 'user-ada',
+          email: 'ada@example.com',
+        }),
+        ...shopRuns(shopJobs, earlierShopJobs[0]),
+      ],
     }),
     // The update failed, and the release before it stays live.
     functionOf(

@@ -173,4 +173,6 @@ export interface FunctionRun {
   nextAttemptAtUtc: string | null
   /** Both texts can come from the code of the tenant, so they are only text. */
   error: { code: string; message: string } | null
+  /** Who started this run by hand. Null for a planned run. */
+  startedBy: { userId: string; email: string | null } | null
 }

@@ -280,7 +280,9 @@ function OpenFunction({
             : item,
       )}
     >
-      {section === 'overview' && <FunctionOverview details={details} releases={releases} />}
+      {section === 'overview' && (
+        <FunctionOverview details={details} releases={releases} onRefresh={onRefresh} />
+      )}
       {section === 'runs' && (
         <FunctionRuns app={functionApp} releases={releases.resource} onRefresh={onRefresh} />
       )}

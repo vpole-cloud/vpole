@@ -81,18 +81,34 @@ export function runResult(run: FunctionRun, most?: number): RunResult {
   }
 }
 
+/**
+ * Whether the error is of vPole itself, because the code of the tenant had no part in it. It can use the same codes.
+ * A run that waits for its next attempt does not say whether the last one started. Its error stays while the next one
+ * is starting, so only the first attempt is sure then.
+ */
+const neverStarted = ({ state, attemptNumber, attemptStartedAtUtc }: FunctionRun) =>
+  !attemptStartedAtUtc &&
+  (state === 'Pending' || state === 'Failed' || (state === 'Dispatching' && attemptNumber === 1))
+
 /** Why a run did not succeed. The code of the tenant can write the message, so it is only text. */
-export function runMessage({ state, error }: FunctionRun) {
+export function runMessage(run: FunctionRun) {
+  const { state, error } = run
   // The server keeps this note until the new attempt ends. It is no reason.
   if (!error || (isUnfinished({ state }) && error.code === 'manual_retry')) return undefined
   if (state === 'Skipped' && error.code === 'timer_concurrency_forbid')
     return 'The previous run was still going, and the timer allows one run at a time.'
+  if (error.code === 'capacity_exhausted' && neverStarted(run))
+    return `No instance of the function could take this run.${isUnfinished(run) ? ' vPole tries again.' : ''}`
   return error.message
 }
 
 const changed = 'It changed at the same moment, so nothing was started. Try again.'
-/** Why the server refused to repeat a run. `final` when another try cannot help. */
-const refusals: Record<string, { text: string; final?: true }> = {
+/** Why the server refused something. `final` when another try cannot help. */
+export interface Refusal {
+  text: string
+  final?: true
+}
+const refusals: Record<string, Refusal> = {
   'not-retryable': {
     text: 'This run is not failed any more, so it cannot be retried.',
     final: true,
@@ -114,7 +130,8 @@ const refusals: Record<string, { text: string; final?: true }> = {
   changed: { text: changed },
 }
 const prefix = 'function-apps.invocation.'
-export function retryRefusal(error: unknown): { text: string; final?: true } | undefined {
+/** Why a run is not repeated. */
+export function retryRefusal(error: unknown): Refusal | undefined {
   if (!error) return undefined
   const code =
     error instanceof ApiError && error.code.startsWith(prefix)
