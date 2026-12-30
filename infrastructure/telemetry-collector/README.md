@@ -72,7 +72,7 @@ GET /api/v1/platform/telemetry/collector
 | `ReceiverNotReady`          | Look at the pods of the receiver                                                                                                                                                                                                                              |
 | `ExporterNotStarted`        | Solve the problems above, then wait up to five minutes. If it stays, look at the log of vPole                                                                                                                                                                 |
 | `ExporterNetworkOpen`       | Look at the log of the init container `wait-for-network-policy`. Mostly the API server has a public address: list it as a [network destination](../../docs/deployment-targets.md#network-destinations). See also [the wait for the network policy](#exporter) |
-| `ExporterNotReady`          | Wait for a rollout to end, then look at the pods in `vpole-telemetry-export` and at the log of vPole                                                                                                                                                          |
+| `ExporterNotReady`          | Look at the pods in `vpole-telemetry-export` and at the log of vPole. While a pod is being replaced, this is normal for some seconds                                                                                                                          |
 | `DestinationsLeftOut`       | `exporter.leftOut` counts destinations without data by reason. For `NoCapacity`, see [storage](#exporter), the rest is up to the tenants                                                                                                                      |
 
 ## Exporter
@@ -92,6 +92,10 @@ vPole creates everything in the namespace of the exporter. Its settings are in t
   StatefulSet `vpole-telemetry-exporter`. Its volumes and the data that waits there go with it, and vPole creates it again.
 - **Changes** of destinations, bindings and credentials reach the exporter together, after ten quiet seconds and at most a
   minute after the first one. Its pods are replaced one at a time, at most every two minutes.
+- **A rollout** takes about two minutes. The second old pod stays until the first new one has been ready for 45 seconds,
+  because the agent and the receiver find the pods through DNS and ask again only after 30 seconds. The next rollout waits in
+  the same way, also an urgent one. When the DNS server of the cluster keeps an answer for more than about ten seconds, applications can get
+  errors for some seconds during a rollout.
 - **Urgent changes** skip the ten seconds and need only one minute between rollouts: changed cluster settings, such as the
   network source or an allowed address, and a consumer that gets or loses access to a Secret of a destination, or to some of
   its keys. The new consumer does not have to be a destination.
@@ -100,7 +104,8 @@ vPole creates everything in the namespace of the exporter. Its settings are in t
   Kubernetes allows that. On a node that runs the API server, the exporter then waits for ever, and it needs another node.
 - **A slow rollout** gets up to five minutes before the next one starts, also before an urgent one.
 - **Credentials that must go.** When a destination is removed or loses its access, the next revision deletes the old
-  configuration at once. Old pods that still run five minutes later are deleted too.
+  configuration at once. The second old pod still sends with the old value for about a minute. Old pods that still run five
+  minutes later are deleted too.
 - **Wrong settings.** When the collector does not start and names a destination, vPole leaves that destination out until its
   settings change. When it names none, vPole leaves out all destinations that changed since the last working revision and tests
   them one by one, every ten minutes. One that fails twice stays out. The old pod keeps working meanwhile.
@@ -140,10 +145,16 @@ vPole creates everything in the namespace of the exporter. Its settings are in t
 
 - **Destination down:** the exporter keeps data on its volume and tries again for up to one hour. A full queue drops data of
   this destination only.
-- **Exporter replaced:** nothing is lost, also for a destination that refuses data at this moment.
+- **Exporter replaced:** nothing is lost, also for a destination that refuses data at this moment. Applications
+  get no error, also when they never repeat a request. Only when the next rollout has to start before the last one is finished,
+  after [five minutes](#exporter), errors for some seconds are possible.
+- **New service:** the exporter drops data of a service that its configuration does not know yet. Everything that a new
+  service writes before the next rollout is lost, and about half of it until that rollout ends.
 - **Exporter killed:** nothing that it accepted was lost in tests. A request that it was reading is sent again.
 - **Exporter not reachable:** logs wait in their files until Kubernetes rotates them, also when the agent is replaced
-  meanwhile. The agent keeps metrics for up to two minutes. An application that sends OTLP gets an error.
+  meanwhile. The agent keeps metrics for up to two minutes. An application that sends OTLP gets an error after some
+  seconds. Its text can contain the internal address of a pod of the exporter, because the collector passes the text on and
+  has no setting for it. Only the agent and the receiver can reach this address.
 - **Large data:** a log line of more than 256 KiB becomes several records. The receiver refuses requests of more than 4 MiB.
 - **Metrics and OTLP while an agent or a receiver restarts:** scrapes of that node are skipped, and applications send to the
   other receiver.

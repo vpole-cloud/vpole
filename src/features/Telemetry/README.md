@@ -122,7 +122,8 @@ objects.
   data of everyone until it has memory again; the agent and the applications then repeat it.
 - **Size:** each file is one Secret of at most 1 MiB. Destinations are split over several files. The routes of one signal are
   not, which allows about 19,000 resources.
-- The same input gives the same files. A new revision gets new Secrets, and the pods are replaced one by one.
+- The same input gives the same files. A new revision gets new Secrets, and the pods are replaced one by one, with
+  45 seconds between them (`SecondsBetweenPods`), so that the senders always know a pod that runs.
 
 `TelemetryExporterReconciler` keeps the exporter equal to the routes that `LoadTelemetryRoutes` returns, on one server at a
 time:

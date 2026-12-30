@@ -40,6 +40,11 @@ public static class TelemetryExporterManifest
     public const string TlsSecretName = Name + "-tls";
     public const int Replicas = 2;
 
+    // The senders find the pods through DNS. When they lose a connection, gRPC asks again, but not sooner than 30 seconds
+    // after the last question. Until then they know only the pods that ran at that time, so an old pod has to stay. The rest
+    // is for answers that a DNS server keeps and for the time until a ready pod is in them.
+    internal const int SecondsBetweenPods = 45;
+
     // A destination that does not answer keeps the requests of its queues in memory: 11 MB for each queue were measured with
     // requests of full size. More than the maximum is not reserved for it; the exporter then refuses data until it can
     // send some, and the agent waits.
@@ -163,6 +168,7 @@ public static class TelemetryExporterManifest
             // Updates still replace one pod at a time. With the default policy, a pod that never became ready would also
             // stop the update that repairs it.
             PodManagementPolicy = "Parallel",
+            MinReadySeconds = SecondsBetweenPods,
             // The queues hold data of tenants.
             PersistentVolumeClaimRetentionPolicy = new V1StatefulSetPersistentVolumeClaimRetentionPolicy
             {
