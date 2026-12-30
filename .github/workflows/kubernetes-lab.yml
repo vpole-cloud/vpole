@@ -19,7 +19,82 @@ permissions:
   contents: read
 
 jobs:
+  # MEASUREMENT BRANCH ONLY, never for master (#516). A manual run of this branch starts a small lab and restarts its
+  # nodes for one test. It verifies nothing else: the selection below is skipped, so "Required verification" fails.
+  measurement:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    name: Measurement of PostgreSQL starts after a node restart
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    env:
+      POLE_K8S_LAB_RUNTIME: docker
+      POLE_TEST_WORKTREE_ID: ci-${{ github.run_id }}
+      POLE_TEST_RUN_ID: attempt-${{ github.run_attempt }}
+      POLE_TEST_EVIDENCE_DIRECTORY: ${{ github.workspace }}/.artifacts/test-phases
+      POLE_LAB_NODE_RESTART_RUN: ${{ github.run_id }}
+      TEST_PROJECT: tests/Pole.Tests.Kubernetes/Pole.Tests.Kubernetes.csproj
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Reclaim runner disk space
+        run: |
+          sudo rm -rf -- /usr/local/lib/android
+          docker system prune --all --force
+          df -h /
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.101
+
+      - name: Restore the test project
+        run: dotnet restore "$TEST_PROJECT" --disable-build-servers --nologo -maxcpucount:2 -nodeReuse:false
+
+      - name: Build the test project
+        run: dotnet build "$TEST_PROJECT" --no-restore --disable-build-servers --nologo -maxcpucount:2 -nodeReuse:false
+
+      - name: Start and verify a lab with four nodes
+        run: |
+          ./infrastructure/kubernetes-lab/lab.sh up topology --overlay cert-manager --overlay cnpg
+          ./infrastructure/kubernetes-lab/lab.sh verify
+
+      - name: Measure the starts after a node restart
+        run: >-
+          dotnet test "$TEST_PROJECT" --no-build --no-restore --nologo
+          --filter "FullyQualifiedName~after_a_node_restart"
+          --logger "trx;LogFileName=results.trx" --results-directory .artifacts/coverage/backend/raw
+          -- RunConfiguration.TreatNoTestsAsError=true
+
+      - name: Reject leaked test resources
+        if: always()
+        run: ./infrastructure/kubernetes-lab/lab.sh audit-tests
+
+      - name: Export safe test evidence
+        if: always()
+        run: >-
+          python3 scripts/export_test_evidence.py
+          --input .artifacts/coverage/backend/raw
+          --phases-directory .artifacts/test-phases
+          --output .artifacts/ci-safe
+
+      - name: Require both tests without a skip
+        run: >-
+          jq --exit-status '.reports | length == 1 and
+          (.[0].counts | .total == 2 and .executed == 2 and .passed == 2)' .artifacts/ci-safe/summary.json
+
+      - name: Upload safe test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: measurement-test-evidence
+          path: .artifacts/ci-safe
+          retention-days: 14
+
   selection:
+    if: ${{ github.event_name != 'workflow_dispatch' }}
     name: Scope and structural checks
     runs-on: ubuntu-24.04
     timeout-minutes: 20
