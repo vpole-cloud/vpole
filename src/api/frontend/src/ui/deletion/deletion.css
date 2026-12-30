@@ -1,0 +1,139 @@
+/* Copyright (C) 2026 Victor Shnaider and vPole contributors */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* The plan of a deletion, its progress and a deleted resource whose data is kept. */
+.ui-dialog.deletion-dialog {
+  width: min(600px, calc(100vw - 32px));
+  padding: 0;
+}
+.deletion-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  max-height: calc(100vh - 32px);
+  overflow: hidden;
+}
+.ui-dialog.deletion-dialog > h2 {
+  margin: 0;
+  padding: var(--space-5) var(--space-6) var(--space-4);
+}
+.deletion-dialog__content {
+  padding: 0 var(--space-6) var(--space-5);
+  overflow: auto;
+}
+.deletion-dialog__content:focus-visible {
+  outline-offset: -2px;
+}
+.deletion-dialog__name:not(:empty) {
+  padding: var(--space-4) var(--space-6) 0;
+  border-top: 1px solid var(--color-line);
+}
+.ui-dialog.deletion-dialog > .deletion-dialog__name:not(:empty) + .ui-dialog__actions {
+  border-top: 0;
+}
+.create-layout__summary > .create-summary + .field {
+  margin-block: var(--space-4);
+}
+.ui-dialog.deletion-dialog > .ui-dialog__actions {
+  margin: 0;
+  padding: var(--space-4) var(--space-6);
+  border-top: 1px solid var(--color-line);
+}
+.deletion-plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ui-notice + .deletion-plan,
+.deletion-plan + * {
+  margin-top: var(--space-4);
+}
+.deletion-part {
+  padding-block: var(--space-4);
+  border-top: 1px solid var(--color-line);
+}
+.deletion-part:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.deletion-part:last-child {
+  padding-bottom: 0;
+}
+.deletion-part > h3 {
+  margin-bottom: var(--space-2);
+}
+.deletion-part > .deletion-part__hint {
+  margin-top: 0;
+  color: var(--color-text-soft);
+}
+.deletion-part > :last-child {
+  margin-bottom: 0;
+}
+.deletion-resources,
+.deletion-steps,
+.deletion-blockers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.deletion-resources,
+.deletion-blockers {
+  display: grid;
+  gap: var(--space-3);
+}
+.deletion-resources li {
+  display: flex;
+  align-items: start;
+  gap: var(--space-3);
+}
+.deletion-resources .ui-icon {
+  color: var(--color-text-soft);
+}
+.deletion-resources li > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.deletion-resources p {
+  margin: 0;
+}
+.deletion-resources a {
+  font-weight: 600;
+}
+.deletion-resources .status {
+  margin-left: var(--space-2);
+}
+.deletion-notes {
+  margin: var(--space-3) 0 0;
+  padding-left: var(--space-5);
+}
+.deletion-notes li + li {
+  margin-top: var(--space-1);
+}
+.deletion-resources + .button--link {
+  margin-top: var(--space-3);
+}
+.deletion-steps li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding-block: var(--space-3);
+  border-top: 1px solid var(--color-line);
+}
+.deletion-steps li:first-child {
+  border-top: 0;
+}
+.deletion-steps li:last-child {
+  padding-bottom: 0;
+}
+.deletion-steps li > div {
+  flex: 1 1 260px;
+}
+.deletion-steps p {
+  margin: 0;
+}
+.kept-resource {
+  display: grid;
+  gap: var(--space-4);
+}
+.kept-resource .ui-notice {
+  margin-top: var(--space-3);
+}

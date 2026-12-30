@@ -4,7 +4,7 @@
 // Replaces src/main.tsx when the dev server runs in sandbox mode; see vitePlugin.ts.
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { Theme } from '../src/shell/contracts'
+import type { AppView, Theme } from '../src/shell/contracts'
 import type { UiTestIdentity } from '../src/test/uiTestKeycloak'
 import { currentState, watchRequests } from './browser'
 import { Panel } from './Panel'
@@ -45,6 +45,11 @@ async function start() {
   }
   window.__POLE_UI_TEST__ = { identity: identities[state.user] }
   const { appRegistry } = await import('../src/modules')
+  // The mockup of issue #494 stands in the real shell, but only for somebody who opens its address.
+  if (window.location.pathname.startsWith('/deletion-mockup')) {
+    const { deletionMockupView } = await import('./deletionMockupView')
+    ;(appRegistry.views as AppView[]).push(deletionMockupView)
+  }
   window.__POLE_SANDBOX__ = {
     views: appRegistry.views.map(({ id, label, path, access, navigation }) => ({
       id,
