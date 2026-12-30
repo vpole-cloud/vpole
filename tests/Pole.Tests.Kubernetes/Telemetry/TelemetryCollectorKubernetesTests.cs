@@ -222,6 +222,17 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             });
         overGrpc.Spec.Containers.Add(GrpcClient($"{receiver}:4317", aOverGrpc.DeploymentId));
         podsOfA.Add(await CreatePodAsync(cellA, overGrpc, ct));
+        podsOfA.Add(
+            await CreatePodAsync(
+                cellA,
+                Pod(
+                    "a-once",
+                    a,
+                    "workload.py",
+                    nodes[^1],
+                    new Dictionary<string, string>(Environment("a-once", a, receiver, claimedByA, sink))
+                        { ["ONCE"] = "1" }),
+                ct));
         // It carries the labels of a resource, but no feature declares that this container has logs or metrics.
         var internalPart = await CreatePodAsync(
             cellA,
@@ -303,13 +314,26 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         Record(Fact.SlowestMillisecondsBesideFailingDestinations, (long)(isolated.Slowest["a"] * 1000));
         Assert.InRange(isolated.Slowest["a"], 0, 10);
 
-        // One destination less, so that the new pods also delete its queues.
+        // One destination less, so that the new pods also delete its queues. An application that sends all the time and repeats
+        // nothing must not notice either rollout, also when the second one follows at once.
+        await CommandAsync("once/run", ct);
         for (var revision = 2; revision <= 3; revision++)
         {
             await ApplyExporterAsync(exporter, revision, destinations[..^1], ct);
             await WaitForExporterAsync(export, ct);
             Record(Fact.ExporterReplaced, revision);
         }
+
+        await CommandAsync("once/stop", ct);
+        var once = (await WaitForAsync(
+            Fact.RequestsSentOnceEnded,
+            state => state.Finals.ContainsKey("failed.a-once"),
+            ct)).Finals;
+        Record(Fact.RequestsSentOnce, once["stream.a-once"]);
+        Record(Fact.SlowestMillisecondsOfRequestSentOnce, once["slowest.a-once"]);
+        Record(Fact.FailedRequestsSentOnce, once["failed.a-once"]);
+        Assert.True(once["stream.a-once"] > 100);
+        Assert.True(once["failed.a-once"] == 0, await ReadFailedRequestsAsync(cellA, "a-once", ct));
 
         // The agent beside a and b is replaced while nothing takes its data.
         await ScaleExporterAsync(export, 0, ct);
@@ -325,7 +349,8 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         (Fact Fact, string Stream)[] streams =
         [
             (Fact.RecordsOverHttp, "a/stream/a-0"), (Fact.LogLinesBesideHttp, "a/stdout/a-0"),
-            (Fact.RecordsOverGrpc, "a/stream/a-grpc"), (Fact.LogLinesBesideGrpc, "a/stdout/a-grpc"),
+            (Fact.RecordsSentOnce, "a/stream/a-once"), (Fact.RecordsOverGrpc, "a/stream/a-grpc"),
+            (Fact.LogLinesBesideGrpc, "a/stdout/a-grpc"),
             (Fact.RecordsToRefusingDestination, "b/stream/b"), (Fact.LogLinesToRefusingDestination, "b/stdout/b"),
             (Fact.LongLogLines, "b/long/b"), (Fact.RecordsOfLargeRequest, "b/large/b"),
         ];
@@ -801,7 +826,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
                 cancellationToken: ct);
             if (current.Status is { } status && status.ObservedGeneration >= current.Metadata.Generation &&
                 status.UpdateRevision == status.CurrentRevision &&
-                status.ReadyReplicas == TelemetryExporterManifest.Replicas)
+                status.AvailableReplicas == TelemetryExporterManifest.Replicas)
                 return;
             await Task.Delay(TimeSpan.FromSeconds(1), ct);
         }
@@ -851,6 +876,24 @@ public sealed partial class TelemetryCollectorKubernetesTests(
 
         throw await CreateTimeoutExceptionAsync(
             $"Telemetry did not reach '{fact}': {JsonSerializer.Serialize(state, SinkState.Json)}");
+    }
+
+    /// <summary>The first errors that an application got. They can contain addresses of the test cluster only.</summary>
+    private async Task<string> ReadFailedRequestsAsync(
+        string namespaceName,
+        string pod,
+        CancellationToken ct)
+    {
+        await using var log = await Kubernetes.CoreV1.ReadNamespacedPodLogAsync(
+            pod,
+            namespaceName,
+            cancellationToken: ct);
+        using var reader = new StreamReader(log);
+        return string.Join(
+            '\n',
+            (await reader.ReadToEndAsync(ct)).Split('\n')
+            .Where(line => line.StartsWith("once-failed-", StringComparison.Ordinal))
+            .Take(5));
     }
 
     private Task CommandAsync(string path, CancellationToken ct) => ReadSinkAsync(path, ct);
@@ -1036,6 +1079,13 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         /// <summary>Destinations that deliver after a corrected credential and a moved service.</summary>
         DeliveryStatesAfterChange = 39,
         ConflictsOfFullTurn = 40,
+
+        /// <summary>Seconds until the application that repeats nothing had an answer to every request.</summary>
+        RequestsSentOnceEnded = 41,
+        RequestsSentOnce = 42,
+        SlowestMillisecondsOfRequestSentOnce = 43,
+        FailedRequestsSentOnce = 44,
+        RecordsSentOnce = 45,
     }
 
     [Flags]

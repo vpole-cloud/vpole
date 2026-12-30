@@ -14,7 +14,7 @@ numbers = collections.defaultdict(collections.Counter)
 delays = collections.defaultdict(list)
 finals = {}
 earliest = {}
-control = {"stream": "run"}
+control = {"stream": "run", "once": "wait"}
 IDENTITY = ("vpole.tenant.id", "vpole.resource_group.id", "vpole.resource.id", "vpole.resource_deployment.id",
             "vpole.namespace.tenant.id", "vpole.resource.type", "k8s.pod.uid", "k8s.pod.name", "k8s.namespace.name")
 KINDS = {"logs": "Logs", "metrics": "Metrics", "traces": "Spans"}
@@ -107,8 +107,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         with lock:
             if parts[0] == "mode":
                 modes[parts[1]] = parts[2]
-            elif parts[0] == "stream":
-                control["stream"] = parts[1]
+            elif parts[0] in control:
+                control[parts[0]] = parts[1]
             elif parts[0] == "final":
                 finals[parts[1]] = int(parts[2])
             elif parts[0] == "forget-delays":
