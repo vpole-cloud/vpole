@@ -115,6 +115,23 @@ for (const theme of ['light', 'dark'] as const)
     await expectReadableText(page.getByRole('main'))
   })
 
+test('a worker is created without a port and without a check', async ({ page, api }) => {
+  world(api)
+  accepts(api)
+  await page.goto(newService)
+  await page.getByLabel('Registry').fill('docker.io')
+  await page.getByLabel('Image', { exact: true }).fill('example/mail-worker')
+  await page.getByLabel('Name', { exact: true }).fill('mail-worker')
+  await page.getByRole('radio', { name: 'Works in the background' }).check()
+  await expect(page.getByLabel('Application port')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Create service' }).click()
+  await expect(page).toHaveURL(`/web-services/${service.id}`)
+  const [sent] = posts(api, '/api/v1/web-services')
+  expect(sent.body).toMatchObject({ exposure: 'Private', spec: { config: { portMappings: [] } } })
+  const { probes } = (sent.body as { spec: { probes: Record<string, unknown> } }).spec
+  expect(Object.values(probes).filter(Boolean)).toEqual([])
+})
+
 test('a service from an image needs a name and an image', async ({ page, api }) => {
   world(api)
   accepts(api)
@@ -142,7 +159,7 @@ test('a service from an image needs a name and an image', async ({ page, api }) 
     spec: {
       image: { server: 'docker.io', name: 'library/nginx', tag: 'latest' },
       internetAccess: false,
-      probes: { readiness: { path: '/', port: '8080' } },
+      probes: { readiness: { http: { path: '/', port: '8080' } } },
       config: { portMappings: [{ servicePort: 80, targetPort: '8080' }] },
     },
   })

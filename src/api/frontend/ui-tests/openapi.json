@@ -16333,6 +16333,19 @@
           }
         }
       },
+      "HttpProbeDto": {
+        "required": ["path", "port"],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "port": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "ImageInfoDto": {
         "required": ["server", "name", "tag"],
         "type": "object",
@@ -18441,6 +18454,31 @@
         ],
         "type": "object",
         "properties": {
+          "initialDelaySeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "periodSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "timeoutSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "failureThreshold": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "successThreshold": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
           "http": {
             "oneOf": [
               {
@@ -18466,31 +18504,6 @@
             "items": {
               "type": "string"
             }
-          },
-          "initialDelaySeconds": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["integer", "string"],
-            "format": "int32"
-          },
-          "periodSeconds": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["integer", "string"],
-            "format": "int32"
-          },
-          "timeoutSeconds": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["integer", "string"],
-            "format": "int32"
-          },
-          "failureThreshold": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["integer", "string"],
-            "format": "int32"
-          },
-          "successThreshold": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["integer", "string"],
-            "format": "int32"
           }
         },
         "additionalProperties": false
@@ -21894,6 +21907,16 @@
         },
         "additionalProperties": false
       },
+      "TcpProbeDto": {
+        "required": ["port"],
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "TelemetryBindingDto": {
         "required": ["id", "delivery", "revision", "createdAtUtc", "updatedAtUtc", "gitOps"],
         "type": "object",
@@ -24959,29 +24982,6 @@
             "type": "string"
           }
         }
-      },
-      "HttpProbeDto": {
-        "required": ["path", "port"],
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": "string"
-          },
-          "port": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      },
-      "TcpProbeDto": {
-        "required": ["port"],
-        "type": "object",
-        "properties": {
-          "port": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
       }
     }
   },

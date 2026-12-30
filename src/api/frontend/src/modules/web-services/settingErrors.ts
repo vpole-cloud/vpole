@@ -69,7 +69,9 @@ export const settingRefusal = (
 
 /** Whether the server refused a change because a connection needs a port that it removes or renames. */
 export const isConnectedPortRefusal = (error: unknown) =>
-  error instanceof ApiError && error.code === 'web-services.connection-conflict'
+  error instanceof ApiError &&
+  error.code === 'web-services.connection-conflict' &&
+  error.problem?.reasonCode === 'EndpointMissing'
 
 /** Whether the server refused a change because of a variable from a connection or a Secret. */
 export const isVariablesRefusal = (error: unknown) =>

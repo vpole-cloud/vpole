@@ -127,8 +127,9 @@ public sealed class WebServiceSettingCoverageTests
             // The name of a subtype comes with its values.
             .Where(element => element.Name != "_t")
             .SelectMany(element => Values(element.Value, Below(path, element.Name))),
-        BsonArray { Count: > 0 } array => array.SelectMany((item, index) =>
-            Values(item, Below(path, index.ToString(CultureInfo.InvariantCulture)))),
+        BsonArray { Count: > 0 } array => array.SelectMany((item, index) => Values(
+            item,
+            Below(path, index.ToString(CultureInfo.InvariantCulture)))),
         _ => [(path, value)],
     };
 

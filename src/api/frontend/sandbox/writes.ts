@@ -586,6 +586,7 @@ export const answerWrites = (api: FakePoleApi, known: SandboxResources) => {
         status: 409,
         title: 'Web service change would break a resource connection',
         code: 'web-services.connection-conflict',
+        reasonCode: 'EndpointMissing',
       },
     }),
   )

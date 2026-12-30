@@ -234,7 +234,9 @@ public sealed class WebServiceKubernetesTests(
     {
         var image = new ImageInfo("mcr.microsoft.com", "dotnet/samples", "aspnetapp-10.0", SecretName: null);
         var worker = Worker(BuildTestWebService(image), new ProbeSpec(null, null, null));
-        await ApplyAsync(WithMetrics(worker, new WebServiceMetrics(9464, WebServiceMetrics.DefaultPath)), generation: 1);
+        await ApplyAsync(
+            WithMetrics(worker, new WebServiceMetrics(9464, WebServiceMetrics.DefaultPath)),
+            generation: 1);
         await WaitForCurrentPodAsync(worker, generation: 1);
         var metrics = await Kubernetes.CoreV1.ReadNamespacedServiceAsync(worker.ServiceName, NamespaceName);
         Assert.Equal(9464, Assert.Single(metrics.Spec.Ports).Port);
@@ -293,18 +295,18 @@ public sealed class WebServiceKubernetesTests(
     }
 
     private WebServiceInKubernetes Worker(WebService webService, ProbeSpec probes) => ToKubernetes(
-        webService with
-        {
-            Exposure = WebServiceExposure.Create(WebServiceExposureMode.Private),
-            Spec = webService.Spec with
+            webService with
             {
-                Probes = probes,
-                Config = webService.Spec.Config with { PortMappings = [] },
-            },
-        }) with
-    {
-        IngressConfiguration = null,
-    };
+                Exposure = WebServiceExposure.Create(WebServiceExposureMode.Private),
+                Spec = webService.Spec with
+                {
+                    Probes = probes,
+                    Config = webService.Spec.Config with { PortMappings = [] },
+                },
+            }) with
+        {
+            IngressConfiguration = null,
+        };
 
     private static WebServiceInKubernetes WithMetrics(WebServiceInKubernetes manifest, WebServiceMetrics metrics) =>
         manifest with

@@ -189,6 +189,7 @@ describe('the reason', () => {
     ['SecretKeysInUse', 'is still in use'],
     ['QuotaUnavailable', 'quota'],
     ['KeptConnectionConflict', 'write connectionEnvironment: {}'],
+    ['ConnectedPortRemoved', 'remove the connection first'],
     ['SecretUnavailable', 'cannot use its secret'],
     ['credential-grant-denied', 'cannot use its secret'],
     ['WebServiceLifecycleBuildInProgress', 'still running'],

@@ -289,6 +289,40 @@ A pod gets the variables of its configuration, its connections and telemetry. Ku
 The variables that it can add for every other Service of the namespace, such as `API_SERVICE_HOST`, are turned off: use
 the DNS name of a Service.
 
+## Health checks
+
+`spec.probes` has up to three checks: `startup`, `liveness` and `readiness`. Each one is optional and has exactly one kind:
+
+| Kind                                    | Succeeds when                                                                    |
+| --------------------------------------- | -------------------------------------------------------------------------------- |
+| `http: { path: /health, port: "8080" }` | The application answers this request with a status from 200 to 399               |
+| `tcp: { port: "5432" }`                 | The application accepts a connection                                             |
+| `command: [pg_isready, -q]`             | The program ends with the exit code 0. It runs in the container, without a shell |
+
+No kind, two kinds or a wrong value is refused with the name of the field, for example `spec.probes.readiness`.
+`WebServiceProbeSpecValidator` holds this rule for the API and for manifests. Use port numbers: the names of generated
+container ports are internal and can change. A command is not secret: everyone who may read the service sees it, also in
+its releases.
+
+Without a readiness check Kubernetes counts a container as ready when it has started. So that a version that ends right
+after its start does not replace the running one, the Deployment then waits until the instance has run for 10 seconds
+(`minReadySeconds`). vPole cannot know whether the application works.
+
+## Services without ports
+
+A private service may have no port mappings (`portMappings: []`, in a manifest `ports: []`), for example a queue worker:
+
+- It has no address, no endpoint for resource connections and no Kubernetes Service, because Kubernetes refuses one
+  without ports. With [metrics](#metrics-and-opentelemetry), it gets a Service with only that port.
+- When a change removes the last port, the Service of the earlier version is deleted. A Service of another owner with the
+  same name stays.
+- A public service needs a TCP port, so make it private in the same change.
+- A port that a resource connection uses cannot be removed or renamed. The API answers 409
+  `web-services.connection-conflict` with the reason `EndpointMissing`, and a Git plan is blocked with
+  `ConnectedPortRemoved`. Remove the connection first.
+
+It can still connect to other resources, use secrets and scale automatically.
+
 ## Pod restarts
 
 Kubernetes replaces pods when their template changes, so the template holds only what must restart them
@@ -325,9 +359,7 @@ the port is public.
 The setting adds a container port with the name `metrics` (`WebServiceInKubernetes.MetricsPortName`) and opens it to the
 [telemetry collector](../../../docs/deployment-targets.md#telemetry-collector) alone. The path stands on the Service as the
 annotation `vpole.cloud/metrics-path`, because the collector reads it there. A service without port mappings gets a
-Service with only the metrics port. It is not an endpoint for resource connections. Without port mappings and without
-metrics, Kubernetes refuses the Service and the deployment fails; see
-[#427](https://github.com/vpole-cloud/vpole/issues/427).
+Service with only the metrics port. It is not an endpoint for resource connections.
 
 A port that is also in the port mappings stays as reachable as the mapping makes it, so metrics on the port of a `Public`
 service are public. The collector can then also call everything else on that port. Use a separate port for metrics.
@@ -335,7 +367,6 @@ service are public. The collector can then also call everything else on that por
 When a release changes the port, the pods of the previous release are not scraped until they are replaced.
 
 When the metrics port is also in the port mappings, the container port has the name `metrics` instead of the generated one.
-Use port numbers in probes: the names of generated container ports are internal and can change.
 
 The pods also get two variables, which the OpenTelemetry SDKs read:
 
@@ -387,6 +418,9 @@ specification, isolation scope, exposure policy, active revision, tags, events, 
 revision, and lifecycle.
 Active and deleting lifecycle objects are closed because their discriminator-specific shape is a
 state invariant; ordinary nested objects remain open so additive fields can roll out safely.
+
+`WebServiceProbeKindsSchemaMigration` replaces the part for the probes. It is closed too, because a probe with an unknown
+kind cannot be read. It converts nothing, so services that were stored with the earlier shape cannot be read.
 
 `MongoDocumentContractTester<WebService>` verifies the independent schema against real driver
 serialization. Tests cover collection creation, `collMod`, strict/error settings, nullable and

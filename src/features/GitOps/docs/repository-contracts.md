@@ -333,8 +333,10 @@ WebService supports Private/Public exposure, with Private as the default. Public
 current ingress admission and generated-hostname workflows. `replicas` and `autoscaling` are mutually
 exclusive; omitting both means one fixed replica. Autoscaling accepts `minReplicas`, `maxReplicas`,
 `metric: { type: cpu|memory, targetAverageUtilization }`; observed replica counts are excluded from drift.
-Image, ordinary/logical-secret environment, numeric TCP/UDP ports, HTTP probes and tags remain managed.
-Probe `port` is numeric text, not a named port. Connection environment references and server credentials
+Image, ordinary/logical-secret environment, numeric TCP/UDP ports, probes and tags remain managed.
+`probes` is required and may be `{}`. Each of `startup`, `liveness` and `readiness` has exactly one of `http`, `tcp` and
+`command`; see [health checks](../../WebServices/README.md#health-checks). Probe `port` is numeric text, not a named port.
+`ports: []` declares a private [service without ports](../../WebServices/README.md#services-without-ports). Connection environment references and server credentials
 are preserved. Custom hostname/connectivity declarations are specified below.
 `metrics: { port, path }` declares where the pods serve Prometheus metrics; `path` defaults to `/metrics`, and removing the
 field turns the setting off. It [opens no port](../../WebServices/README.md#metrics-and-opentelemetry).

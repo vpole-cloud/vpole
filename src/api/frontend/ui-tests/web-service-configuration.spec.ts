@@ -230,6 +230,43 @@ test('the health check moves with the application port, and the bar says so', as
   await expect(page.getByText('The application has to listen on both.')).toBeVisible()
 })
 
+test('a check can ask for a connection, and a connected port cannot go away', async ({
+  page,
+  api,
+}) => {
+  world(api)
+  accepts(api)
+  await page.goto(settingsPage)
+  await page.getByText('Advanced: health check, ports').click()
+  await page.getByLabel('Check', { exact: true }).selectOption('TCP connection')
+  await expect(page.getByLabel('Path', { exact: true })).toHaveCount(0)
+  await saveButton(page).click()
+  await expect.poll(() => api.requestsTo('PUT', written).length).toBe(1)
+  expect(api.requestsTo('PUT', written)[0].body).toMatchObject({
+    spec: {
+      probes: {
+        startup: { tcp: { port: '80' } },
+        liveness: { tcp: { port: '80' } },
+        readiness: { tcp: { port: '80' } },
+      },
+    },
+  })
+
+  api.on('PUT', written, () => ({
+    status: 409,
+    body: {
+      title: 'Web service change would break a resource connection',
+      status: 409,
+      code: 'web-services.connection-conflict',
+      reasonCode: 'EndpointMissing',
+    },
+  }))
+  await page.getByRole('radio', { name: 'Works in the background' }).check()
+  await saveButton(page).click()
+  await expect(page.getByText('Other resources are connected to a port')).toBeVisible()
+  await expect(page.getByRole('radio', { name: 'Works in the background' })).toBeChecked()
+})
+
 test('a quota refusal is shown at the number of instances and keeps the draft', async ({
   page,
   api,

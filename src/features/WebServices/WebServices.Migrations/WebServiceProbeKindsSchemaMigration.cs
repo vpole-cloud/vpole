@@ -38,16 +38,15 @@ public sealed class WebServiceProbeKindsSchemaMigration : IMigration
     }
 
     private static BsonDocument Probe() => Closed(
-        ("Action",
-            new BsonDocument
+        ("Action", new BsonDocument
+        {
+            ["oneOf"] = new BsonArray
             {
-                ["oneOf"] = new BsonArray
-                {
-                    Action("HttpProbe", ("Path", Text(maximumLength: 200)), ("Port", Port)),
-                    Action("TcpProbe", ("Port", Port)),
-                    Action("CommandProbe", ("Command", Closed(("Values", Arguments())))),
-                },
-            }),
+                Action("HttpProbe", ("Path", Text(maximumLength: 200)), ("Port", Port)),
+                Action("TcpProbe", ("Port", Port)),
+                Action("CommandProbe", ("Command", Closed(("Values", Arguments())))),
+            },
+        }),
         ("InitialDelaySeconds", Number(minimum: 0, maximum: 300)),
         ("PeriodSeconds", Number(minimum: 1, maximum: 120)),
         ("TimeoutSeconds", Number(minimum: 1, maximum: 60)),
@@ -81,9 +80,9 @@ public sealed class WebServiceProbeKindsSchemaMigration : IMigration
         ["oneOf"] = new BsonArray { new BsonDocument("bsonType", "null"), schema },
     };
 
-    private static BsonDocument Text(int maximumLength) =>
-        new() { ["bsonType"] = "string", ["minLength"] = 1, ["maxLength"] = maximumLength };
+    private static BsonDocument Text(int maximumLength) => new()
+        { ["bsonType"] = "string", ["minLength"] = 1, ["maxLength"] = maximumLength };
 
-    private static BsonDocument Number(int minimum, int maximum) =>
-        new() { ["bsonType"] = "int", ["minimum"] = minimum, ["maximum"] = maximum };
+    private static BsonDocument Number(int minimum, int maximum) => new()
+        { ["bsonType"] = "int", ["minimum"] = minimum, ["maximum"] = maximum };
 }

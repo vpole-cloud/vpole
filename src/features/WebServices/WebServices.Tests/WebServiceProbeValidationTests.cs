@@ -20,24 +20,25 @@ public sealed class WebServiceProbeValidationTests
     private static readonly ProbeConfigDto Times = new(0, 10, 1, 3, 1);
     private static readonly ProbeConfigDto Http = Times with { Http = new HttpProbeDto("/", "8080") };
 
-    public static TheoryData<string, ProbeConfigDto> Refused => new()
-    {
-        { "Readiness", Times },
-        { "Readiness", Http with { Tcp = new TcpProbeDto("8080") } },
-        { "Readiness", Http with { Command = ["true"] } },
-        { "Readiness.Http.Path", Http with { Http = new HttpProbeDto("ready", "8080") } },
-        { "Readiness.Http.Path", Http with { Http = new HttpProbeDto(null!, "8080") } },
-        { "Readiness.Http.Port", Http with { Http = new HttpProbeDto("/", "http") } },
-        { "Readiness.Tcp.Port", Times with { Tcp = new TcpProbeDto("65536") } },
-        { "Readiness.Tcp.Port", Times with { Tcp = new TcpProbeDto(null!) } },
-        { "Readiness.Command", Times with { Command = [] } },
-        { "Readiness.Command", Times with { Command = ["", "--ready"] } },
-        { "Readiness.Command", Times with { Command = ["check", null!] } },
-        { "Readiness.Command", Times with { Command = ["check", "a\0b"] } },
-        { "Readiness.Command", Times with { Command = ["check", new string('a', 1025)] } },
-        { "Readiness.Command", Times with { Command = [.. Enumerable.Repeat("a", 65)] } },
-        { "Readiness.PeriodSeconds", Http with { PeriodSeconds = 0 } },
-    };
+    public static TheoryData<string, ProbeConfigDto> Refused =>
+        new()
+        {
+            { "Readiness", Times },
+            { "Readiness", Http with { Tcp = new TcpProbeDto("8080") } },
+            { "Readiness", Http with { Command = ["true"] } },
+            { "Readiness.Http.Path", Http with { Http = new HttpProbeDto("ready", "8080") } },
+            { "Readiness.Http.Path", Http with { Http = new HttpProbeDto(null!, "8080") } },
+            { "Readiness.Http.Port", Http with { Http = new HttpProbeDto("/", "http") } },
+            { "Readiness.Tcp.Port", Times with { Tcp = new TcpProbeDto("65536") } },
+            { "Readiness.Tcp.Port", Times with { Tcp = new TcpProbeDto(null!) } },
+            { "Readiness.Command", Times with { Command = [] } },
+            { "Readiness.Command", Times with { Command = ["", "--ready"] } },
+            { "Readiness.Command", Times with { Command = ["check", null!] } },
+            { "Readiness.Command", Times with { Command = ["check", "a\0b"] } },
+            { "Readiness.Command", Times with { Command = ["check", new string('a', 1025)] } },
+            { "Readiness.Command", Times with { Command = [.. Enumerable.Repeat("a", 65)] } },
+            { "Readiness.PeriodSeconds", Http with { PeriodSeconds = 0 } },
+        };
 
     public static TheoryData<ProbeSpecDto> Accepted =>
     [
