@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
+using k8s;
 using k8s.Models;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -26,6 +27,8 @@ public sealed class WebServiceManifestTests
     private const string WebServiceId = "507f1f77bcf86cd799439031";
     private const string ResourceGroupId = "507f1f77bcf86cd799439032";
     private const string IsolationScopeId = "507f1f77bcf86cd799439033";
+
+    private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
 
     [Fact]
     public void Awaiting_artifact_cannot_render_workload_or_routes_and_promotion_uses_digest()
@@ -472,6 +475,144 @@ public sealed class WebServiceManifestTests
             full.Keys.Order(StringComparer.Ordinal));
         Assert.Equal("hash", full["vpole.cloud/configuration-hash"]);
     }
+
+    /// <summary>
+    ///     Any difference here restarts the pods of every service like this one. Change the text only when that is intended.
+    /// </summary>
+    [Fact]
+    public void Pod_of_a_service_with_HTTP_probes_is_unchanged() => Assert.Equal(
+        """
+        {
+          "metadata": {
+            "annotations": {
+              "app.kubernetes.io/managed-by": "pole-server"
+            },
+            "labels": {
+              "vpole.cloud/tenant-id": "507f1f77bcf86cd799439011",
+              "vpole.cloud/resource-group-id": "507f1f77bcf86cd799439032",
+              "vpole.cloud/isolation-scope-id": "scope-44",
+              "vpole.cloud/runtime-cell-id": "cell-44",
+              "vpole.cloud/deployment-target-id": "target-44",
+              "vpole.cloud/resource-type": "WebService",
+              "vpole.cloud/resource-id": "507f1f77bcf86cd799439031",
+              "vpole.cloud/resource-deployment-id": "deployment-44"
+            }
+          },
+          "spec": {
+            "automountServiceAccountToken": false,
+            "containers": [
+              {
+                "env": [
+                  {
+                    "name": "OTEL_SERVICE_NAME",
+                    "value": "api-gateway"
+                  },
+                  {
+                    "name": "OTEL_RESOURCE_ATTRIBUTES",
+                    "value": "vpole.tenant.id=507f1f77bcf86cd799439011,vpole.resource_group.id=507f1f77bcf86cd799439032,vpole.resource.id=507f1f77bcf86cd799439031,vpole.resource_deployment.id=deployment-44"
+                  }
+                ],
+                "envFrom": [
+                  {
+                    "configMapRef": {
+                      "name": "web-api-gateway-config"
+                    }
+                  }
+                ],
+                "image": "registry.example.com/platform/api-gateway:2026.04.1",
+                "livenessProbe": {
+                  "failureThreshold": 3,
+                  "httpGet": {
+                    "path": "/health/live",
+                    "port": 8080
+                  },
+                  "initialDelaySeconds": 10,
+                  "periodSeconds": 10,
+                  "successThreshold": 1,
+                  "timeoutSeconds": 5
+                },
+                "name": "api-gateway",
+                "ports": [
+                  {
+                    "containerPort": 8080,
+                    "name": "p0-80",
+                    "protocol": "TCP"
+                  }
+                ],
+                "readinessProbe": {
+                  "failureThreshold": 3,
+                  "httpGet": {
+                    "path": "/health/ready",
+                    "port": 8080
+                  },
+                  "initialDelaySeconds": 10,
+                  "periodSeconds": 10,
+                  "successThreshold": 1,
+                  "timeoutSeconds": 5
+                },
+                "resources": {
+                  "limits": {
+                    "cpu": "2",
+                    "memory": "512Mi",
+                    "nvidia.com/gpu": "1"
+                  },
+                  "requests": {
+                    "cpu": "1",
+                    "memory": "256Mi",
+                    "nvidia.com/gpu": "1"
+                  }
+                },
+                "securityContext": {
+                  "allowPrivilegeEscalation": false,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  },
+                  "runAsNonRoot": true
+                },
+                "startupProbe": {
+                  "failureThreshold": 3,
+                  "httpGet": {
+                    "path": "/health/startup",
+                    "port": 8080
+                  },
+                  "initialDelaySeconds": 10,
+                  "periodSeconds": 10,
+                  "successThreshold": 1,
+                  "timeoutSeconds": 5
+                }
+              }
+            ],
+            "enableServiceLinks": false,
+            "imagePullSecrets": [
+              {
+                "name": "regcred"
+              }
+            ],
+            "nodeSelector": {
+              "kubernetes.io/os": "linux"
+            },
+            "runtimeClassName": "workload-runtime",
+            "securityContext": {
+              "runAsNonRoot": true,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              },
+              "sysctls": [
+                {
+                  "name": "net.ipv4.ip_unprivileged_port_start",
+                  "value": "0"
+                }
+              ]
+            }
+          }
+        }
+        """,
+        JsonSerializer.Serialize(
+            JsonElement.Parse(KubernetesJson.Serialize(CreateSubject().ToDeployment().Spec.Template)),
+            IndentedJson),
+        ignoreLineEndingDifferences: true);
 
     [Fact]
     public void ToService_UsesConfiguredPorts_AndLabels()

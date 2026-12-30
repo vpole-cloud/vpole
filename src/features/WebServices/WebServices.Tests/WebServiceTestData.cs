@@ -33,6 +33,28 @@ internal static class WebServiceTestData
             Metrics: null);
     }
 
+    /// <summary>A specification with a value for every setting, so that a test can change each of them.</summary>
+    internal static WebServiceSpec CompleteSpec() => new(
+        new ImageInfo("docker.io", "nginx", "1.27", "registry-credential"),
+        new WebServiceConfig
+        {
+            EnvironmentVariables = ImmutableDictionary<string, string>.Empty.Add("MODE", "production"),
+            PortMappings = [new PortMapping(80, "8080", "TCP", "http")],
+            ConnectionEnvironmentReferences = ImmutableDictionary<string, ConnectionEnvironmentReference>.Empty.Add(
+                "DB_NAME",
+                new ConnectionEnvironmentReference("507f1f77bcf86cd799439001", "Configuration", "database")),
+            SecretEnvironmentReferences = ImmutableDictionary<string, SecretEnvironmentReference>.Empty.Add(
+                "DB_PASSWORD",
+                new SecretEnvironmentReference("507f1f77bcf86cd799439002", "password")),
+        },
+        new AutoscalingSpec(1, 3, new AutoscalingMetric("cpu", 70)),
+        new ProbeSpec(
+            new ProbeConfig("/startup", "8080", 1, 2, 3, 4, 1),
+            new ProbeConfig("/live", "8081", 5, 6, 7, 8, 1),
+            new ProbeConfig("/ready", "8082", 9, 10, 11, 12, 2)),
+        InternetAccess: true,
+        new WebServiceMetrics(9090, "/stats"));
+
     /// <summary>The same specification as a command takes it.</summary>
     internal static WebServiceCommandSpec CommandSpec()
     {
