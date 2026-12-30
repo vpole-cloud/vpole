@@ -145,7 +145,7 @@ export function WebServicesListPage() {
             {
               id: 'address',
               label: 'Address',
-              render: ({ exposure, placement }) => {
+              render: ({ exposure, placement, spec }) => {
                 const hostname = placement?.ingress?.hostnames[0]
                 return exposure.mode === 'Public' && hostname ? (
                   <a href={`https://${hostname}`} target="_blank" rel="noopener noreferrer">
@@ -153,8 +153,10 @@ export function WebServicesListPage() {
                   </a>
                 ) : exposure.mode === 'Public' ? (
                   'No address yet'
-                ) : (
+                ) : spec.config.portMappings.length ? (
                   'Private'
+                ) : (
+                  'No ports'
                 )
               },
             },

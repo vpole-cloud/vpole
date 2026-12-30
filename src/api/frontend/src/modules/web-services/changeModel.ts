@@ -4,6 +4,7 @@
 import { fieldName, fromTo } from '../audit/fields'
 import type { ResourcePlacement, WorkloadObservation } from '../operations/types'
 import { deploymentStatus, podErrors } from '../operations/deploymentStatus'
+import type { ProbeConfig } from './types'
 import { workloadReason } from '../../ui/workloadReasons'
 import type { ChangeStep, RollbackAvailability, WebServiceChange } from './changeTypes'
 
@@ -180,15 +181,18 @@ export const instanceProblems = (observed: Observed | null) => [
   ),
 ]
 
-/** The path and port on which a running instance has not answered yet; null when that is not the reason. */
-export function unansweredProbe(observed: Observed | null, probe: { path: string; port: string }) {
+/** What the readiness check of a running instance still waits for; null when that is not the reason. */
+export function unansweredProbe(observed: Observed | null, probe: ProbeConfig | null | undefined) {
   const waiting = observed?.pods.some(
     (pod) =>
       pod.currentGeneration && !pod.ready && pod.phase === 'Running' && !podErrors(pod).length,
   )
-  return waiting
-    ? `The application has not answered on ${probe.path} at port ${probe.port} yet.`
-    : null
+  if (!waiting) return null
+  if (probe?.http)
+    return `The application has not answered on ${probe.http.path} at port ${probe.http.port} yet.`
+  if (probe?.tcp)
+    return `The application does not accept connections on port ${probe.tcp.port} yet.`
+  return probe?.command ? 'The command of the readiness check has not succeeded yet.' : null
 }
 
 /**

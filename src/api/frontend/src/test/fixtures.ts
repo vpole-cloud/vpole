@@ -19,9 +19,9 @@ const defaultService: WebService = {
       portMappings: [{ name: 'http', servicePort: 80, targetPort: '80', protocol: 'TCP' }],
     },
     probes: {
-      startup: { path: '/', port: '80' },
-      liveness: { path: '/', port: '80' },
-      readiness: { path: '/', port: '80' },
+      startup: { http: { path: '/', port: '80' } },
+      liveness: { http: { path: '/', port: '80' } },
+      readiness: { http: { path: '/', port: '80' } },
     },
   },
   lifecycle: 'Active',

@@ -7,6 +7,7 @@ import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import { accessDenied } from '../../shell/permissions'
+import { ChoiceCards } from '../../ui/ChoiceCards'
 import { Button, ConfirmationDialog, Field, Notice } from '../../ui/components'
 import {
   ConflictQuestion,
@@ -23,7 +24,7 @@ import {
   describeChanges,
   editedSettings,
   emptyDraft,
-  hasOneHealthCheck,
+  probeNames,
   problemsOf,
   resolveConflict,
   savedSettings,
@@ -36,8 +37,10 @@ import {
   type Settings,
 } from './configurationDraft'
 import { invalidateWebServiceState } from './invalidate'
-import { isVariablesRefusal, settingRefusal } from './settingErrors'
-import type { WebService } from './types'
+import { HealthCheckFields, type CheckFields } from './HealthCheckFields'
+import { serviceWork } from './serviceWork'
+import { isConnectedPortRefusal, isVariablesRefusal, settingRefusal } from './settingErrors'
+import type { PortMapping, WebService } from './types'
 import { useSourceBuildsManager } from './useSourceBuilds'
 import { useWebServiceEligibility } from './useWebServiceEligibility'
 import { VariableFields } from './VariableFields'
@@ -48,20 +51,10 @@ import { WebServiceSource } from './WebServiceSource'
 const advancedSettings: SettingName[] = [
   'servicePort',
   'portName',
-  'startupPath',
-  'startupPort',
-  'livenessPath',
-  'livenessPort',
-  'readinessPath',
-  'readinessPort',
+  ...probeNames.flatMap((probe) =>
+    (['Kind', 'Path', 'Port', 'Command'] as const).map((part) => `${probe}${part}` as const),
+  ),
 ]
-const healthChecks = [
-  ['Startup', ['startupPath'], ['startupPort']],
-  ['Liveness', ['livenessPath'], ['livenessPort']],
-  ['Readiness', ['readinessPath'], ['readinessPort']],
-] as const satisfies [string, SettingName[], SettingName[]][]
-const allPaths: SettingName[] = ['readinessPath', 'livenessPath', 'startupPath']
-const allPorts: SettingName[] = ['readinessPort', 'livenessPort', 'startupPort']
 
 export function WebServiceConfiguration({
   service,
@@ -203,31 +196,77 @@ export function WebServiceConfiguration({
   const text = (
     label: string,
     names: readonly SettingName[],
-    { hint, numeric, wide }: { hint?: string; numeric?: boolean; wide?: boolean } = {},
+    {
+      hint,
+      numeric,
+      wide,
+      lines,
+    }: { hint?: string; numeric?: boolean; wide?: boolean; lines?: boolean } = {},
   ) => {
     const [name] = names
     const value = String(settings[name])
     if (!canConfigure)
       return (
         <ReadOnlySetting key={label} label={label}>
-          {value || 'None'}
+          {lines ? <code className="command-lines">{value}</code> : value || 'None'}
+        </ReadOnlySetting>
+      )
+    const error = errorOf(names)
+    const control = {
+      className: 'field__control',
+      autoComplete: 'off',
+      spellCheck: false,
+      'aria-invalid': Boolean(error),
+      value,
+      onChange: (event: { target: { value: string } }) =>
+        change(Object.fromEntries(names.map((item) => [item, event.target.value]))),
+    }
+    return (
+      <EditedSetting key={label} changed={name in draft.settings} wide={wide || lines}>
+        <Field
+          label={label}
+          hint={hint}
+          // The lines of a command are too long for a note.
+          note={!lines ? was(name) : name in draft.settings && saved[name] ? 'changed' : undefined}
+        >
+          {lines ? (
+            <textarea rows={3} {...control} />
+          ) : (
+            <input inputMode={numeric ? 'numeric' : undefined} {...control} />
+          )}
+          {error && <span className="field-error">{error}</span>}
+        </Field>
+        {settingConflict(names)}
+      </EditedSetting>
+    )
+  }
+  const select: CheckFields['select'] = (label, names, options, { hint } = {}) => {
+    const [name] = names
+    const value = String(settings[name])
+    if (!canConfigure)
+      return (
+        <ReadOnlySetting key={label} label={label}>
+          {options.find(([option]) => option === value)?.[1]}
         </ReadOnlySetting>
       )
     const error = errorOf(names)
     return (
-      <EditedSetting key={label} changed={name in draft.settings} wide={wide}>
+      <EditedSetting key={label} changed={name in draft.settings}>
         <Field label={label} hint={hint} note={was(name)}>
-          <input
+          <select
             className="field__control"
-            inputMode={numeric ? 'numeric' : undefined}
-            autoComplete="off"
-            spellCheck={false}
             aria-invalid={Boolean(error)}
             value={value}
             onChange={(event) =>
               change(Object.fromEntries(names.map((item) => [item, event.target.value])))
             }
-          />
+          >
+            {options.map(([option, title]) => (
+              <option key={option} value={option}>
+                {title}
+              </option>
+            ))}
+          </select>
           {error && <span className="field-error">{error}</span>}
         </Field>
         {settingConflict(names)}
@@ -306,9 +345,6 @@ export function WebServiceConfiguration({
       ([id]) => tried || draft.variables.find((row) => row.id === id)?.name.trim(),
     ),
   )
-  const oneCheck = hasOneHealthCheck(saved) && hasOneHealthCheck(settings)
-  const checkedPorts = [settings.startupPort, settings.livenessPort, settings.readinessPort]
-  const otherPort = checkedPorts.find((port) => port.trim() !== settings.targetPort.trim())
   const { autoscaling, config } = service.spec
   const otherPorts = config.portMappings.slice(1)
   const fromElsewhere = [
@@ -330,6 +366,8 @@ export function WebServiceConfiguration({
     'Somebody else changed the service, so nothing was saved. Your changes are kept. Look at the page and save again.'
   ) : isVariablesRefusal(mutation.error) ? (
     <VariablesRefusal service={service} error={mutation.error} />
+  ) : isConnectedPortRefusal(mutation.error) ? (
+    'Other resources are connected to a port that this change removes or renames, so nothing was saved. Disconnect them first, then save again.'
   ) : mutation.error instanceof Error ? (
     mutation.error.message
   ) : undefined
@@ -404,28 +442,59 @@ export function WebServiceConfiguration({
         title="Network"
         description="Where the application listens and who can open it."
       >
-        {text('Application port', ['targetPort'], { numeric: true })}
+        {canConfigure ? (
+          <div className="settings-section__wide">
+            <EditedSetting changed={'listens' in draft.settings}>
+              <ChoiceCards
+                label="What the application does"
+                value={settings.listens ? 'requests' : 'background'}
+                choices={serviceWork}
+                onChange={(work) => change({ listens: work === 'requests' })}
+              />
+              {'listens' in draft.settings && <span className="field__note">{was('listens')}</span>}
+              {settingConflict(['listens'])}
+              {!settings.listens && errorOf(['listens', 'exposure']) && (
+                <span className="field-error">{errorOf(['listens', 'exposure'])}</span>
+              )}
+            </EditedSetting>
+            {!settings.listens && saved.listens && (
+              <Notice tone="warning">
+                The service loses its ports, and nothing can connect to it any more
+                {saved.exposure === 'Public' ? ', also not from the internet' : ''}.
+                {otherPorts.length > 0 &&
+                  ` This also removes: ${otherPorts.map(portText).join(', ')}.`}
+              </Notice>
+            )}
+          </div>
+        ) : (
+          <ReadOnlySetting label="What the application does">
+            {serviceWork[saved.listens ? 0 : 1].title}
+          </ReadOnlySetting>
+        )}
+        {settings.listens && text('Application port', ['targetPort'], { numeric: true })}
         {canConfigure ? (
           <>
-            <EditedSetting changed={'exposure' in draft.settings} wide>
-              <Field label="Who can open it" note={was('exposure')}>
-                <select
-                  className="field__control"
-                  aria-invalid={Boolean(errorOf(['exposure']))}
-                  value={settings.exposure}
-                  onChange={(event) =>
-                    change({ exposure: event.target.value as Settings['exposure'] })
-                  }
-                >
-                  <option value="Private">Only connected resources</option>
-                  <option value="Public">Everyone on the internet</option>
-                </select>
-                {errorOf(['exposure']) && (
-                  <span className="field-error">{errorOf(['exposure'])}</span>
-                )}
-              </Field>
-              {settingConflict(['exposure'])}
-            </EditedSetting>
+            {settings.listens && (
+              <EditedSetting changed={'exposure' in draft.settings} wide>
+                <Field label="Who can open it" note={was('exposure')}>
+                  <select
+                    className="field__control"
+                    aria-invalid={Boolean(errorOf(['exposure']))}
+                    value={settings.exposure}
+                    onChange={(event) =>
+                      change({ exposure: event.target.value as Settings['exposure'] })
+                    }
+                  >
+                    <option value="Private">Only connected resources</option>
+                    <option value="Public">Everyone on the internet</option>
+                  </select>
+                  {errorOf(['exposure']) && (
+                    <span className="field-error">{errorOf(['exposure'])}</span>
+                  )}
+                </Field>
+                {settingConflict(['exposure'])}
+              </EditedSetting>
+            )}
             <div className="settings-section__wide">
               <EditedSetting changed={'internetAccess' in draft.settings}>
                 <label className="settings-check">
@@ -442,11 +511,13 @@ export function WebServiceConfiguration({
           </>
         ) : (
           <>
-            <ReadOnlySetting label="Who can open it">
-              {saved.exposure === 'Public'
-                ? 'Everyone on the internet'
-                : 'Only connected resources'}
-            </ReadOnlySetting>
+            {saved.listens && (
+              <ReadOnlySetting label="Who can open it">
+                {saved.exposure === 'Public'
+                  ? 'Everyone on the internet'
+                  : 'Only connected resources'}
+              </ReadOnlySetting>
+            )}
             <ReadOnlySetting label="Calls to the internet">
               {saved.internetAccess ? 'Allowed' : 'Not allowed'}
             </ReadOnlySetting>
@@ -456,6 +527,7 @@ export function WebServiceConfiguration({
       <WebServiceDomains
         key={`${origin.identity}:${service.id}`}
         service={service}
+        listens={settings.listens}
         active={active}
         onDirtyChange={setDomainsDirty}
         onChanged={onChanged}
@@ -526,49 +598,41 @@ export function WebServiceConfiguration({
         onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
       >
         <summary>
-          <h2>Advanced: health check, ports</h2>
+          <h2>Advanced: health check{settings.listens && ', ports'}</h2>
         </summary>
         <SettingsSection
           title="Health check"
-          description="An instance gets traffic while this path answers. An instance that stops answering is restarted."
+          description="An instance is ready while its check succeeds. An instance whose check keeps failing is restarted."
         >
-          {oneCheck
-            ? [text('Path', allPaths, { wide: true }), text('Port', allPorts, { numeric: true })]
-            : healthChecks.map(([name, path, port]) => [
-                text(`${name} path`, path, { wide: true }),
-                text(`${name} port`, port, { numeric: true }),
-              ])}
-          {otherPort !== undefined && settings.targetPort && (
-            <div className="settings-section__wide">
-              <Notice tone="warning">
-                The health check uses port {otherPort || 'none'}, and visitors reach port{' '}
-                {settings.targetPort}. The application has to listen on both.
-              </Notice>
-            </div>
-          )}
+          <HealthCheckFields
+            spec={service.spec}
+            settings={settings}
+            canEdit={canConfigure}
+            onChange={change}
+            fields={{ text, select }}
+          />
         </SettingsSection>
-        <SettingsSection
-          title="Ports"
-          description="Other resources reach the service on the service port, which leads to the application port."
-        >
-          {text('Service port', ['servicePort'], { numeric: true })}
-          {text('Port name', ['portName'])}
-          {otherPorts.length > 0 && (
-            <div className="settings-section__wide">
-              <p>
-                This service has more ports. They stay as they are, and only the API changes them.
-              </p>
-              <ul>
-                {otherPorts.map((port) => (
-                  <li key={`${port.protocol}${port.servicePort}`}>
-                    {port.name || 'Without a name'}: {port.protocol} {port.servicePort} to{' '}
-                    {port.targetPort}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </SettingsSection>
+        {settings.listens && (
+          <SettingsSection
+            title="Ports"
+            description="Other resources reach the service on the service port, which leads to the application port."
+          >
+            {text('Service port', ['servicePort'], { numeric: true })}
+            {text('Port name', ['portName'])}
+            {otherPorts.length > 0 && (
+              <div className="settings-section__wide">
+                <p>
+                  This service has more ports. They stay as they are, and only the API changes them.
+                </p>
+                <ul>
+                  {otherPorts.map((port) => (
+                    <li key={`${port.protocol}${port.servicePort}`}>{portText(port)}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </SettingsSection>
+        )}
       </details>
     </>
   )
@@ -647,6 +711,9 @@ export function WebServiceConfiguration({
     </div>
   )
 }
+
+const portText = ({ name, protocol, servicePort, targetPort }: PortMapping) =>
+  `${name || 'Without a name'}: ${protocol} ${servicePort} to ${targetPort}`
 
 const isOutdated = (error: unknown) =>
   error instanceof ApiError &&

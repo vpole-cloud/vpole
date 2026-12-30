@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { defaultProbeTimes } from '../src/modules/web-services/configurationDraft'
 import type { TenantRole } from '../src/types'
 import {
   backupArchive,
@@ -215,6 +216,12 @@ export const deploymentState = (deployments: Deployments): DeploymentExample =>
 
 /** The state of one resource, which differs between resources only in the mixed example. */
 export const stateOf = (deployments: Deployments, id: string): DeploymentExample => {
+  if (deployments === 'starting' && id === 'svc-mqtt-broker')
+    // It runs already, but nothing answers its check yet.
+    return {
+      ...deploymentState('starting'),
+      workload: { ...brokenWorkload, events: [], pods: [pod('Running', false)] },
+    }
   if (deployments !== 'mixed') return deploymentState(deployments)
   if (['sw-media', 'svc-worker-31', 'rd-cache-05'].includes(id))
     return deploymentState('progressing')
@@ -351,6 +358,39 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     checkout,
     payments,
     service('svc-storefront', { name: 'storefront' }),
+    // A worker: no ports, and only one check. Its metrics have a port of their own.
+    service('svc-mail-worker', {
+      name: 'mail-worker',
+      spec: {
+        ...checkoutSpec,
+        config: { ...checkoutSpec.config, portMappings: [] },
+        probes: {
+          startup: null,
+          liveness: { command: ['/app/worker', 'check', '--queue=mail'], ...defaultProbeTimes },
+          readiness: null,
+        },
+        metrics: { port: 9090, path: '/metrics' },
+      },
+    }),
+    // A server without an HTTP page.
+    service('svc-mqtt-broker', {
+      name: 'mqtt-broker',
+      spec: {
+        ...checkoutSpec,
+        config: {
+          ...checkoutSpec.config,
+          portMappings: [
+            { name: 'mqtt', servicePort: 1883, targetPort: '1883', protocol: 'TCP' },
+            { name: 'dashboard', servicePort: 8083, targetPort: '8083', protocol: 'TCP' },
+          ],
+        },
+        probes: {
+          startup: { tcp: { port: '1883' }, ...defaultProbeTimes },
+          liveness: { tcp: { port: '1883' }, ...defaultProbeTimes },
+          readiness: { tcp: { port: '1883' }, ...defaultProbeTimes },
+        },
+      },
+    }),
     ...more(count(60), (number) => service(`svc-worker-${number}`, { name: `worker-${number}` })),
   ]
 

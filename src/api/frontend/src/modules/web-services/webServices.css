@@ -275,3 +275,35 @@ fieldset.source-setup {
     justify-self: start;
   }
 }
+
+.health-checks {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--space-4);
+}
+.health-check {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+.health-check > :has(textarea),
+.health-check__wide {
+  grid-column: span 2;
+}
+.choice-cards + .field__note {
+  display: block;
+  margin-top: var(--space-2);
+}
+.command-lines {
+  white-space: pre-wrap;
+}
+@media (max-width: 700px) {
+  .health-check {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .health-check > :has(textarea),
+  .health-check__wide {
+    grid-column: auto;
+  }
+}

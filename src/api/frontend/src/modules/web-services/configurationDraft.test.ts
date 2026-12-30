@@ -24,8 +24,7 @@ import type { WebService } from './types'
 
 const base = webService()
 const check = (path: string, port: string, initialDelaySeconds: number) => ({
-  path,
-  port,
+  http: { path, port },
   initialDelaySeconds,
   periodSeconds: 20,
 })
@@ -81,7 +80,7 @@ describe('the specification to send', () => {
   it('has a port only when the reader gives one to a service without ports', () => {
     const none = { ...service, spec: { ...spec, config: { ...spec.config, portMappings: [] } } }
     expect(specOf(none, emptyDraft).config.portMappings).toEqual([])
-    const draft = changeSettings(none, emptyDraft, { targetPort: '3000' })
+    const draft = changeSettings(none, emptyDraft, { listens: true, targetPort: '3000' })
     expect(specOf(none, draft).config.portMappings).toEqual([
       { servicePort: 80, targetPort: '3000', protocol: 'TCP', name: 'http' },
     ])

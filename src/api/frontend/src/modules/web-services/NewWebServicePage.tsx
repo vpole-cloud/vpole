@@ -28,6 +28,8 @@ import {
   changeSettings,
   editedSettings,
   emptyDraft,
+  healthCheckText,
+  probeNames,
   specOf,
   type SettingName,
   type Settings,
@@ -47,6 +49,8 @@ import { settingRefusal } from './settingErrors'
 import { useCode } from './useCode'
 import { useWebServiceCreation } from './useWebServiceCreation'
 import { VariableFields } from './VariableFields'
+import { HealthCheckFields, type CheckFields } from './HealthCheckFields'
+import { serviceWork } from './serviceWork'
 import './webServices.css'
 
 const modes: Choice<CreationMode>[] = [
@@ -66,8 +70,9 @@ const moreSettings: SettingName[] = [
   'instances',
   'computeProfileId',
   'internetAccess',
-  'readinessPath',
-  'readinessPort',
+  ...probeNames.flatMap((probe) =>
+    (['Kind', 'Path', 'Port', 'Command'] as const).map((part) => `${probe}${part}` as const),
+  ),
   'servicePort',
   'portName',
 ]
@@ -79,7 +84,7 @@ export function NewWebServicePage() {
     <CreatePage
       parent={{ label: webServicesTitle, href: navigation.href('web-services') }}
       title="New web service"
-      description="An application that answers HTTP requests."
+      description="An application that answers requests or works in the background."
       permission={webServicePermissions.write}
     >
       <NewWebServiceForm />
@@ -194,27 +199,54 @@ function NewWebServiceForm() {
   const text = (
     label: string,
     names: SettingName[],
-    { hint, placeholder, numeric }: { hint?: string; placeholder?: string; numeric?: boolean } = {},
+    {
+      hint,
+      placeholder,
+      numeric,
+      lines,
+    }: { hint?: string; placeholder?: string; numeric?: boolean; lines?: boolean } = {},
   ) => {
     const problem = errorOf(names)
+    const control = {
+      className: 'field__control',
+      autoComplete: 'off',
+      spellCheck: false,
+      placeholder,
+      'aria-invalid': Boolean(problem),
+      value: String(settings[names[0]]),
+      onChange: (event: { target: { value: string } }) =>
+        change(Object.fromEntries(names.map((item) => [item, event.target.value]))),
+    }
     return (
       <Field label={label} hint={hint} required={names[0] !== 'portName'}>
-        <input
-          className="field__control"
-          autoComplete="off"
-          spellCheck={false}
-          inputMode={numeric ? 'numeric' : undefined}
-          placeholder={placeholder}
-          aria-invalid={Boolean(problem)}
-          value={String(settings[names[0]])}
-          onChange={(event) =>
-            change(Object.fromEntries(names.map((item) => [item, event.target.value])))
-          }
-        />
+        {lines ? (
+          <textarea rows={3} {...control} />
+        ) : (
+          <input inputMode={numeric ? 'numeric' : undefined} {...control} />
+        )}
         {problem && <span className="field-error">{problem}</span>}
       </Field>
     )
   }
+  const select: CheckFields['select'] = (label, names, options, { hint } = {}) => (
+    <Field label={label} hint={hint}>
+      <select
+        className="field__control"
+        aria-invalid={Boolean(errorOf(names))}
+        value={String(settings[names[0]])}
+        onChange={(event) =>
+          change(Object.fromEntries(names.map((item) => [item, event.target.value])))
+        }
+      >
+        {options.map(([value, title]) => (
+          <option key={value} value={value}>
+            {title}
+          </option>
+        ))}
+      </select>
+      {errorOf(names) && <span className="field-error">{errorOf(names)}</span>}
+    </Field>
+  )
   const note = (field: RequirementName, chosen: string) =>
     requirements[field].kind === 'ready' && !chosen ? (
       <span className="field-missing">There is no default. Select one.</span>
@@ -375,7 +407,7 @@ function NewWebServiceForm() {
   const defaults = `${[
     `${settings.instances} ${settings.instances === '1' ? 'instance' : 'instances'}`,
     profile && `${profile.displayName} profile`,
-    `health check on ${settings.readinessPath}`,
+    healthCheckText(settings),
     settings.internetAccess
       ? 'the application may call the internet'
       : 'no internet access for the application',
@@ -460,32 +492,42 @@ function NewWebServiceForm() {
                 <span className="field-error">{validationMessage(error, 'resourceGroup')}</span>
               )}
             </Field>
-            {text('Application port', ['targetPort'], {
-              numeric: true,
-              hint: 'The port that the application listens on.',
-            })}
-            <Field label="Who can open it" required>
-              <select
-                className="field__control"
-                value={settings.exposure}
-                aria-invalid={noPublicAccess || Boolean(errorOf(['exposure']))}
-                onChange={(event) =>
-                  change({ exposure: event.target.value as Settings['exposure'] })
-                }
-              >
-                <option value="Private">Only connected resources</option>
-                <option value="Public">Everyone on the internet</option>
-              </select>
-              {noPublicAccess && (
-                <span className="field-error">
-                  The cluster has no public access. A platform administrator can configure it.
-                </span>
-              )}
-              {errorOf(['exposure']) && (
-                <span className="field-error">{errorOf(['exposure'])}</span>
-              )}
-            </Field>
           </div>
+          <ChoiceCards
+            label="What the application does"
+            value={settings.listens ? 'requests' : 'background'}
+            choices={serviceWork}
+            onChange={(work) => change({ listens: work === 'requests' })}
+          />
+          {settings.listens && (
+            <div className="field-pair">
+              {text('Application port', ['targetPort'], {
+                numeric: true,
+                hint: 'The port that the application listens on.',
+              })}
+              <Field label="Who can open it" required>
+                <select
+                  className="field__control"
+                  value={settings.exposure}
+                  aria-invalid={noPublicAccess || Boolean(errorOf(['exposure']))}
+                  onChange={(event) =>
+                    change({ exposure: event.target.value as Settings['exposure'] })
+                  }
+                >
+                  <option value="Private">Only connected resources</option>
+                  <option value="Public">Everyone on the internet</option>
+                </select>
+                {noPublicAccess && (
+                  <span className="field-error">
+                    The cluster has no public access. A platform administrator can configure it.
+                  </span>
+                )}
+                {errorOf(['exposure']) && (
+                  <span className="field-error">{errorOf(['exposure'])}</span>
+                )}
+              </Field>
+            </div>
+          )}
         </section>
         <Disclosure title="More settings" closed={defaults} open={moreOpen} onToggle={setMoreOpen}>
           <div className="create-more">
@@ -557,27 +599,28 @@ function NewWebServiceForm() {
             </label>
             <h3>Health check</h3>
             <p className="field__hint">
-              An instance gets traffic while this path answers. An instance that stops answering is
-              restarted.
+              An instance is ready while its check succeeds. An instance whose check keeps failing
+              is restarted.
             </p>
-            <div className="field-pair">
-              {text('Path', ['readinessPath', 'livenessPath', 'startupPath'])}
-              {text('Port', ['readinessPort', 'livenessPort', 'startupPort'], { numeric: true })}
-            </div>
-            {settings.readinessPort.trim() !== settings.targetPort.trim() && (
-              <Notice tone="warning">
-                The health check uses port {settings.readinessPort || 'none'}, and visitors reach
-                port {settings.targetPort || 'none'}. The application has to listen on both.
-              </Notice>
+            <HealthCheckFields
+              spec={service.spec}
+              settings={settings}
+              canEdit
+              onChange={change}
+              fields={{ text, select }}
+            />
+            {settings.listens && (
+              <>
+                <h3>Ports</h3>
+                <div className="field-pair">
+                  {text('Service port', ['servicePort'], {
+                    numeric: true,
+                    hint: 'Other resources reach the service on this port.',
+                  })}
+                  {text('Port name', ['portName'])}
+                </div>
+              </>
             )}
-            <h3>Ports</h3>
-            <div className="field-pair">
-              {text('Service port', ['servicePort'], {
-                numeric: true,
-                hint: 'Other resources reach the service on this port.',
-              })}
-              {text('Port name', ['portName'])}
-            </div>
             <h3>Variables</h3>
             <VariableFields
               service={service}
@@ -666,11 +709,13 @@ function NewWebServiceForm() {
           <div>
             <dt>Address</dt>
             <dd>
-              {settings.exposure === 'Private'
-                ? 'No public address'
-                : publicBaseDomain
-                  ? `vPole generates one under ${publicBaseDomain}`
-                  : 'vPole generates a public one'}
+              {!settings.listens
+                ? 'None, because the service has no ports'
+                : settings.exposure === 'Private'
+                  ? 'No public address'
+                  : publicBaseDomain
+                    ? `vPole generates one under ${publicBaseDomain}`
+                    : 'vPole generates a public one'}
             </dd>
           </div>
         </dl>
