@@ -56,14 +56,11 @@ export const blockerText = ({ code, resource }: DeletionBlocker) =>
     BuildRunning: `A build of ${resource.name} is running. Wait until it ends, then check again.`,
     ManagedByGit: `Git manages ${resource.name}. Remove it from its file, or it would come back.`,
     DeletionNotAllowed: `${resource.name} has to be deleted too, and your access does not allow that. Ask somebody who may delete it.`,
+    HiddenDependent: `Something in a group that you cannot see cannot exist without ${resource.name}. Ask somebody who may delete both.`,
   })[code]
 
-export const blockerAction = ({ code, at }: DeletionBlocker) =>
-  ({
-    BuildRunning: 'Open the build',
-    ManagedByGit: `Open ${at.name}`,
-    DeletionNotAllowed: `Open ${at.name}`,
-  })[code]
+export const blockerAction = (code: DeletionBlocker['code'], name: string) =>
+  code === 'BuildRunning' ? 'Open the build' : `Open ${name}`
 
 const day = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long' })
 const moment = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeStyle: 'short' })

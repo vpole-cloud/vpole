@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useId, useRef, useState, type ReactNode } from 'react'
+import { useId, useRef, useState } from 'react'
 import type { DeletionPlan } from '../../data/deletionPlan'
 import { Button } from '../components'
 import { useModalDialog } from '../useModalDialog'
@@ -19,7 +19,6 @@ export function DeletionDialog({
   onConfirm,
   onRefresh,
   onClose,
-  children,
 }: {
   name: string
   /** The resource in a sentence, such as "database". */
@@ -30,7 +29,6 @@ export function DeletionDialog({
   onConfirm: (plan: DeletionPlan) => void
   onRefresh: () => void
   onClose: () => void
-  children?: ReactNode
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
@@ -58,9 +56,7 @@ export function DeletionDialog({
         role="region"
         aria-labelledby={titleId}
       >
-        <DeletionQuestion read={read} failure={failure} onRetry={onRefresh}>
-          {children}
-        </DeletionQuestion>
+        <DeletionQuestion read={read} failure={failure} onRetry={onRefresh} />
       </div>
       <div className="deletion-dialog__name">
         <DeletionNameField read={read} value={typedName} onChange={setTypedName} />

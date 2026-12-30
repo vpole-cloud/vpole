@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { useNow } from '../../hooks/useNow'
 import { Button, ConfirmationDialog, Notice } from '../components'
-import { momentText } from './deletionTexts'
+import { listed, momentText } from './deletionTexts'
 import './deletion.css'
 
 const day = 86_400_000
@@ -18,6 +18,8 @@ export function KeptResource({
   comesBack,
   lastBackup,
   stillRunning,
+  restoreFirst,
+  erasedToo = [],
   failure,
   busy = false,
   onRestore,
@@ -34,6 +36,10 @@ export function KeptResource({
   lastBackup: string | null
   /** Why its instances still run although nobody can reach it. */
   stillRunning?: string | null
+  /** The deleted resource that this one cannot run without. Until it is back, nothing can be restored here. */
+  restoreFirst?: { name: string; href: string } | null
+  /** Deleted resources that cannot exist without this one, so they are erased with it. */
+  erasedToo?: { name: string; href: string }[]
   /** Why the restore or the erasure was refused. */
   failure?: string | null
   busy?: boolean
@@ -43,6 +49,8 @@ export function KeptResource({
 }) {
   const now = useNow()
   const [erasing, setErasing] = useState(false)
+  const all = [name, ...erasedToo.map((other) => other.name)]
+  const alone = all.length === 1
   const left = Math.max(0, Math.ceil((Date.parse(keptUntilUtc) - now) / day))
   return (
     <section className="panel kept-resource" aria-label="Deleted">
@@ -55,6 +63,18 @@ export function KeptResource({
           above its data is erased for good.
         </p>
         <p>A restore brings back {comesBack}.</p>
+        {restoreFirst && (
+          <Notice tone="warning" announce={false}>
+            {name} keeps its metadata in {restoreFirst.name}, which is deleted too.{' '}
+            <a href={restoreFirst.href}>Restore {restoreFirst.name} first</a>
+          </Notice>
+        )}
+        {erasedToo.map((other) => (
+          <p key={other.name}>
+            <a href={other.href}>{other.name}</a> keeps its metadata here and is deleted too. After
+            this {kind} is restored, {other.name} can be restored on its own page.
+          </p>
+        ))}
         {stillRunning && (
           <Notice tone="warning" announce={false}>
             {stillRunning}
@@ -64,7 +84,7 @@ export function KeptResource({
       </div>
       {(onRestore || onErase) && (
         <div className="row-actions">
-          {onRestore && (
+          {onRestore && !restoreFirst && (
             <Button variant="primary" disabled={busy} onClick={onRestore}>
               Restore {kind}
             </Button>
@@ -78,8 +98,12 @@ export function KeptResource({
       )}
       {erasing && onErase && (
         <ConfirmationDialog
-          title={`Erase ${name} now?`}
-          confirmLabel="Erase for good"
+          title={`Erase ${listed(all)} now?`}
+          confirmLabel={
+            alone
+              ? 'Erase for good'
+              : `Erase ${all.length === 2 ? 'both' : `all ${all.length}`} for good`
+          }
           busy={busy}
           onCancel={() => setErasing(false)}
           onConfirm={() => {
@@ -88,9 +112,14 @@ export function KeptResource({
           }}
         >
           <p>
-            Its data is erased now instead of on {momentText(keptUntilUtc)}. Nobody can undo this.
-            The name and the storage become free.
+            {alone ? 'Its' : 'Their'} data is erased now instead of on {momentText(keptUntilUtc)}.
+            Nobody can undo this. The {alone ? 'name' : 'names'} and the storage become free.
           </p>
+          {!alone && (
+            <p>
+              {listed(all.slice(1))} cannot exist without {name}.
+            </p>
+          )}
           {lastBackup && <p>{lastBackup}</p>}
         </ConfirmationDialog>
       )}

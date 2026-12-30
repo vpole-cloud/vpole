@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import type { DeletionPlan } from '../../data/deletionPlan'
 import { useNow } from '../../hooks/useNow'
 import { Button } from '../components'
@@ -10,7 +10,7 @@ import { confirmable, isBlocked } from './confirmable'
 import { DeletionNameField, DeletionQuestion, type DeletionPlanRead } from './DeletionQuestion'
 import { confirmText, dayText } from './deletionTexts'
 
-/** The same question as `DeletionDialog` on a page with an address of its own. */
+/** The same question as `DeletionDialog` on a page with an address of its own. An option for the groups of #495. */
 export function DeletionPage({
   name,
   kind,
@@ -21,7 +21,6 @@ export function DeletionPage({
   onConfirm,
   onRefresh,
   onClose,
-  children,
 }: {
   name: string
   kind: string
@@ -33,7 +32,6 @@ export function DeletionPage({
   onConfirm: (plan: DeletionPlan) => void
   onRefresh: () => void
   onClose: () => void
-  children?: ReactNode
 }) {
   const now = useNow()
   const [typedName, setTypedName] = useState('')
@@ -48,9 +46,7 @@ export function DeletionPage({
       />
       <div className="create-layout">
         <section className="panel" aria-label="Plan">
-          <DeletionQuestion read={read} failure={failure} onRetry={onRefresh}>
-            {children}
-          </DeletionQuestion>
+          <DeletionQuestion read={read} failure={failure} onRetry={onRefresh} />
         </section>
         <section className="panel create-layout__summary" aria-label="Summary">
           <h2 className="panel__title">Summary</h2>

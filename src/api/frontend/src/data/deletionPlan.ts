@@ -34,10 +34,25 @@ export interface PlannedDisconnection {
 
 /** What the user has to solve before the deletion. */
 export interface DeletionBlocker {
-  code: 'BuildRunning' | 'ManagedByGit' | 'DeletionNotAllowed'
+  code: 'BuildRunning' | 'ManagedByGit' | 'DeletionNotAllowed' | 'HiddenDependent'
+  /** What is blocked. For `HiddenDependent` it is what the hidden resource needs, which the caller may read. */
   resource: PlannedResource
-  /** Where to solve it. */
-  at: { resourceType: string; resourceId: string; name: string; section?: string; item?: string }
+  /** Where to solve it; null for something that the caller cannot see. */
+  at: {
+    resourceType: string
+    resourceId: string
+    name: string
+    section?: string
+    item?: string
+  } | null
+}
+
+/** A resource that was deleted before and can still be restored, but only together with one that this plan deletes. */
+export interface PlannedWait {
+  resource: PlannedResource
+  needs: PlannedResource
+  /** Its own date, which the plan does not move. */
+  keptUntilUtc: string
 }
 
 /** Everything that a deletion does, before the user confirms it. */
@@ -46,6 +61,7 @@ export interface DeletionPlan {
   confirmation: string | null
   resource: PlannedResource
   deletions: PlannedDeletion[]
+  alreadyDeleted: PlannedWait[]
   disconnections: { visible: PlannedDisconnection[]; hiddenCount: number }
   keptForDays: number
   blockers: DeletionBlocker[]

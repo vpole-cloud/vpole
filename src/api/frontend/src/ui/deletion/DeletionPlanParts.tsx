@@ -49,7 +49,11 @@ export function DeletionPlanParts({
               {plan.blockers.map((blocker) => (
                 <li key={`${blocker.code}:${blocker.resource.resourceId}`}>
                   {blockerText(blocker)}{' '}
-                  <ResourceHref resource={blocker.at}>{blockerAction(blocker)}</ResourceHref>
+                  {blocker.at && (
+                    <ResourceHref resource={blocker.at}>
+                      {blockerAction(blocker.code, blocker.at.name)}
+                    </ResourceHref>
+                  )}
                 </li>
               ))}
             </ul>
@@ -76,6 +80,17 @@ export function DeletionPlanParts({
               resource: item.resource,
               text: `Keeps its metadata in ${item.needs!.name}${item.parts.length ? `. With ${partsText(item.parts)}` : ''}`,
               isNew: isNew(previous?.deletions, item.resource),
+            }))}
+          />
+        </Part>
+      )}
+      {plan.alreadyDeleted.length > 0 && (
+        <Part title="Already deleted" hint="Kept until its own date, which does not change.">
+          <Resources
+            items={plan.alreadyDeleted.map((item) => ({
+              resource: item.resource,
+              text: `Kept until ${dayText(item.keptUntilUtc)}. Can be restored only after ${item.needs.name}`,
+              isNew: isNew(previous?.alreadyDeleted, item.resource),
             }))}
           />
         </Part>
@@ -134,6 +149,7 @@ function DataPart({ plan }: { plan: DeletionPlan }) {
       ? `${items.length} resources`
       : listed(items.map(({ resource }) => resource.name))
   const until = dayText(now + plan.keptForDays * 86_400_000)
+  const later = kept.filter(({ needs }) => needs)
   const unprotected = plan.deletions.filter(({ lastBackup }) => lastBackup === 'None')
   return (
     <Part title="Data">
@@ -144,6 +160,11 @@ function DataPart({ plan }: { plan: DeletionPlan }) {
           erased. Until then the disks count toward your storage limit.
         </p>
       )}
+      {later.map(({ resource, needs }) => (
+        <p key={resource.resourceId}>
+          Restore {needs!.name} first: {resource.name} cannot be restored without it.
+        </p>
+      ))}
       {erased.length > 0 && (
         <p>
           The {onlySecrets ? 'values' : 'data'} of {names(erased)} {onlySecrets ? 'are' : 'is'}{' '}

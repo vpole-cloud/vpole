@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { ReactNode } from 'react'
 import type { DeletionPlan } from '../../data/deletionPlan'
 import { Button, Field, Notice } from '../components'
 import { DeletionPlanParts } from './DeletionPlanParts'
@@ -22,14 +21,11 @@ export function DeletionQuestion({
   read,
   failure,
   onRetry,
-  children,
 }: {
   read: DeletionPlanRead
   /** Why the deletion was refused for another reason than the plan. */
   failure?: string | null
   onRetry: () => void
-  /** A choice below the plan. */
-  children?: ReactNode
 }) {
   if (read.status === 'loading') return <p>Looking up what this deletes and who uses it…</p>
   if (read.status === 'failed')
@@ -51,7 +47,6 @@ export function DeletionQuestion({
         </Notice>
       )}
       <DeletionPlanParts plan={plan} previous={previous} />
-      {children}
       {failure && <Notice tone="error">{failure}</Notice>}
     </>
   )

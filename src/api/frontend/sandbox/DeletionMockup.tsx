@@ -6,13 +6,11 @@
 import { useEffect, useState } from 'react'
 import type { DeletionPlan, DeletionStep } from '../src/data/deletionPlan'
 import { useAppServices } from '../src/shell/AppContext'
-import { ChoiceCards } from '../src/ui/ChoiceCards'
 import { Button, StatusBadge, type StatusTone } from '../src/ui/components'
 import { DeletionDialog } from '../src/ui/deletion/DeletionDialog'
 import { DeletionPage } from '../src/ui/deletion/DeletionPage'
 import { DeletionProgress } from '../src/ui/deletion/DeletionProgress'
 import type { DeletionPlanRead } from '../src/ui/deletion/DeletionQuestion'
-import { dayText } from '../src/ui/deletion/deletionTexts'
 import { KeptResource } from '../src/ui/deletion/KeptResource'
 import { PageHeader, ResourceNotFound, ResourcePage } from '../src/ui/ResourcePage'
 import {
@@ -24,76 +22,23 @@ import {
   type DeletionExample,
 } from './deletionExamples'
 
-const useOptions = () => {
-  const { navigation } = useAppServices()
-  const options = new URLSearchParams(navigation.search)
-  return { page: options.get('as') === 'page', erase: options.get('erase') === 'plan' }
-}
-
 export function MockupList() {
   const { navigation } = useAppServices()
-  const { page, erase } = useOptions()
-  const [layout, setLayout] = useState<'dialog' | 'page'>(page ? 'page' : 'dialog')
-  const [place, setPlace] = useState<'later' | 'plan'>(erase ? 'plan' : 'later')
-  const query = new URLSearchParams({
-    ...(layout === 'page' && { as: 'page' }),
-    ...(place === 'plan' && { erase: 'plan' }),
-  }).toString()
+  const href = (id: string) => navigation.href(mockupViewId, id)
   return (
     <div className="page">
-      <PageHeader title="Mockup: deletion plan">
-        The same component for every kind. Choose the options, then open a state.
-      </PageHeader>
-      <div className="page-columns page-columns--even">
-        <section className="panel" aria-label="Where the question stands">
-          <h2 className="panel__title">Where the question stands</h2>
-          <ChoiceCards
-            label="Where the question stands"
-            value={layout}
-            onChange={setLayout}
-            choices={[
-              {
-                value: 'dialog',
-                title: 'A1. Dialog over the page',
-                description: 'As today, but wider, and its buttons always stay visible.',
-              },
-              {
-                value: 'page',
-                title: 'A2. Page of its own',
-                description: 'Has an address, and more room for a long plan.',
-              },
-            ]}
-          />
-        </section>
-        <section className="panel" aria-label="Where to erase at once">
-          <h2 className="panel__title">Where “Erase now” stands</h2>
-          <ChoiceCards
-            label="Where “Erase now” stands"
-            value={place}
-            onChange={setPlace}
-            choices={[
-              {
-                value: 'later',
-                title: 'B1. Only on the page of the deleted resource',
-                description: 'A deletion can always be undone. Erasing is a second step.',
-              },
-              {
-                value: 'plan',
-                title: 'B2. Also as a choice in the plan',
-                description: 'One step for somebody who needs the name or the storage at once.',
-              },
-            ]}
-          />
-        </section>
-      </div>
+      <PageHeader title="Mockup: deletion plan">The same component for every kind.</PageHeader>
       <section className="panel" aria-label="States">
         <h2 className="panel__title">States</h2>
         <ul className="used-resources">
           {deletionExamples.map(({ id, title }) => (
             <li key={id}>
-              <a href={`${navigation.href(mockupViewId, id)}${query && `?${query}`}`}>{title}</a>
+              <a href={href(id)}>{title}</a>
             </li>
           ))}
+          <li>
+            <a href={`${href('group')}?as=page`}>The same group on a page of its own</a>
+          </li>
         </ul>
       </section>
     </div>
@@ -121,7 +66,9 @@ function Example({
   parent: { label: string; href: string }
 }) {
   const { navigation, notifications } = useAppServices()
-  const options = useOptions()
+  // How the plan of a group looks is open until #495.
+  const asPage =
+    example.id === 'group' && new URLSearchParams(navigation.search).get('as') === 'page'
   const { resource, kind } = example
   const [stage, setStage] = useState<Stage>(example.start)
   const [read, setRead] = useState<DeletionPlanRead>(
@@ -129,7 +76,6 @@ function Example({
       ? { status: 'failed', error: 'The server did not answer in time.' }
       : { status: 'ready', plan: example.plan },
   )
-  const [eraseNow, setEraseNow] = useState(false)
   const [steps, setSteps] = useState<DeletionStep[]>(example.steps ?? [])
   const [dates] = useState(keptDates)
   const kept = example.plan.deletions.some(({ data }) => data === 'Kept')
@@ -139,12 +85,12 @@ function Example({
     if (stage !== 'progress' || steps.some(({ state }) => state === 'Failed')) return
     const timer = setTimeout(() => {
       const current = steps.findIndex(({ state }) => state !== 'Done')
-      if (current < 0) return setStage(kept && !eraseNow ? 'kept' : 'gone')
+      if (current < 0) return setStage(kept ? 'kept' : 'gone')
       const next = steps[current].state === 'Running' ? 'Done' : 'Running'
       setSteps(steps.map((step, index) => (index === current ? { ...step, state: next } : step)))
     }, 900)
     return () => clearTimeout(timer)
-  }, [stage, steps, kept, eraseNow])
+  }, [stage, steps, kept])
 
   const confirm = (plan: DeletionPlan) => {
     if (example.changed && read.status === 'ready' && !read.previous)
@@ -156,42 +102,16 @@ function Example({
     setRead({ status: 'loading' })
     setTimeout(() => setRead({ status: 'ready', plan: example.plan }), 700)
   }
-  const erased = ({ deletions, ...plan }: DeletionPlan): DeletionPlan => ({
-    ...plan,
-    deletions: deletions.map((item) => ({
-      ...item,
-      data: item.data === 'Kept' ? 'Erased' : item.data,
-    })),
-  })
   const question = {
     name: resource.name,
     kind,
-    read: eraseNow && read.status === 'ready' ? { ...read, plan: erased(read.plan) } : read,
+    read,
     onConfirm: confirm,
     onRefresh: refresh,
     onClose: () => setStage('active'),
-    children: options.erase && kept && read.status === 'ready' && (
-      <ChoiceCards
-        label="What happens to the data"
-        value={eraseNow ? 'erase' : 'keep'}
-        onChange={(value) => setEraseNow(value === 'erase')}
-        choices={[
-          {
-            value: 'keep',
-            title: 'Keep the data for 7 days',
-            description: `You can restore everything until ${dayText(dates.keptUntilUtc)}.`,
-          },
-          {
-            value: 'erase',
-            title: 'Erase now',
-            description: 'Nobody can undo this. The name and the storage become free.',
-          },
-        ]}
-      />
-    ),
   }
   if (stage === 'gone') return <ResourceNotFound kind={kind} parent={parent} deleted />
-  if (stage === 'question' && options.page)
+  if (stage === 'question' && asPage)
     return (
       <DeletionPage
         {...question}
@@ -244,11 +164,23 @@ function Example({
               {...dates}
               comesBack={example.comesBack ?? 'the same data, passwords, address and connections'}
               lastBackup={
-                example.plan.deletions[0].lastBackup === 'None'
-                  ? 'It has no backup, so its data is lost.'
-                  : 'Copies in the backup storage stay.'
+                example.plan.deletions[0].lastBackup === null
+                  ? null
+                  : example.plan.deletions[0].lastBackup === 'None'
+                    ? 'It has no backup, so its data is lost.'
+                    : `Copies of ${resource.name} in the backup storage stay.`
               }
               stillRunning={example.stillRunning}
+              restoreFirst={
+                example.restoreFirst && {
+                  name: example.restoreFirst.name,
+                  href: navigation.href(mockupViewId, example.restoreFirst.example),
+                }
+              }
+              erasedToo={example.erasedToo?.map((other) => ({
+                name: other.name,
+                href: navigation.href(mockupViewId, other.example),
+              }))}
               onRestore={() => {
                 setStage('active')
                 notifications.publish(`${resource.name} is being restored.`)

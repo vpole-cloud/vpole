@@ -67,6 +67,7 @@ const plan = (changes: Partial<DeletionPlan> & Pick<DeletionPlan, 'deletions'>):
   resource: changes.deletions[0].resource,
   disconnections: { visible: [], hiddenCount: 0 },
   keptForDays: 7,
+  alreadyDeleted: [],
   blockers: [],
   nameRequired: false,
   ...changes,
@@ -130,6 +131,9 @@ export interface DeletionExample {
   steps?: DeletionStep[]
   stillRunning?: string
   comesBack?: string
+  /** The state of the mockup with the resource to restore first, or with what is erased too. */
+  restoreFirst?: { name: string; example: string }
+  erasedToo?: { name: string; example: string }[]
 }
 
 const databaseReturns = 'the same data, passwords, address and connections'
@@ -194,6 +198,18 @@ export const deletionExamples: DeletionExample[] = [
         visible: [uses(checkout, orders, ['ORDERS_HOST']), uses(storefront, documents)],
         hiddenCount: 0,
       },
+    }),
+  },
+  {
+    id: 'database-after-seaweedfs',
+    title: 'The same, but the SeaweedFS was deleted three days ago',
+    kind: 'database',
+    resource: orders,
+    start: 'question',
+    plan: plan({
+      deletions: [deletion(orders, { data: 'Kept', lastBackup: backup })],
+      alreadyDeleted: [{ resource: documents, needs: orders, keptUntilUtc: at(4) }],
+      disconnections: { visible: [uses(checkout, orders, ['ORDERS_HOST'])], hiddenCount: 0 },
     }),
   },
   {
@@ -262,6 +278,17 @@ export const deletionExamples: DeletionExample[] = [
     }),
   },
   {
+    id: 'blocked-hidden',
+    title: 'Blocked: a SeaweedFS in a hidden group has its metadata here',
+    kind: 'database',
+    resource: orders,
+    start: 'question',
+    plan: plan({
+      deletions: [deletion(orders, { data: 'Kept', lastBackup: backup })],
+      blockers: [{ code: 'HiddenDependent', resource: orders, at: null }],
+    }),
+  },
+  {
     id: 'changed',
     title: 'The plan became out of date (delete it once to see it)',
     kind: 'database',
@@ -327,6 +354,26 @@ export const deletionExamples: DeletionExample[] = [
     comesBack: databaseReturns,
     stillRunning:
       'Its instances still run, because the database was not healthy when it was deleted. vPole stops them when it recovers and does not force it, to protect the data.',
+  },
+  {
+    id: 'kept-both',
+    title: 'Deleted database with its SeaweedFS (open "Erase now")',
+    kind: 'database',
+    resource: orders,
+    start: 'kept',
+    plan: plan({ deletions: [deletion(orders, { data: 'Kept', lastBackup: backup })] }),
+    comesBack: `${databaseReturns}, and its backups run again`,
+    erasedToo: [{ name: documents.name, example: 'kept-seaweedfs' }],
+  },
+  {
+    id: 'kept-seaweedfs',
+    title: 'Deleted SeaweedFS whose database is deleted too',
+    kind: 'SeaweedFS',
+    resource: documents,
+    start: 'kept',
+    plan: plan({ deletions: [deletion(documents, { data: 'Kept' })] }),
+    comesBack: 'the same files, buckets, keys, address and connections',
+    restoreFirst: { name: orders.name, example: 'kept-both' },
   },
   {
     id: 'group',
