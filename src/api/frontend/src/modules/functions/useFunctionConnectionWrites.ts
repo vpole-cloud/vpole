@@ -25,6 +25,7 @@ import {
 import { fetchResourceEndpoints } from '../operations/api'
 import { fetchFunction, fetchFunctionReleases, updateFunction } from './api'
 import {
+  droppedVariables,
   functionConnections,
   hasConfiguration,
   newestRelease,
@@ -38,6 +39,15 @@ import {
 import type { FunctionApp, FunctionRelease, FunctionSpec } from './types'
 
 const noNames = new Map<string, string | null>()
+
+/** A save cannot keep a variable of a Secret that is gone, so the reader has to agree to lose it first. */
+function requireNoDropped(newest: FunctionRelease, agreed: readonly string[]) {
+  const dropped = droppedVariables(newest, agreed)
+  if (dropped.length)
+    throw new Error(
+      `The secret of ${dropped.join(', ')} is gone, so no variable was saved. Remove ${dropped.length === 1 ? 'that variable' : 'those variables'} first.`,
+    )
+}
 
 /** What a disconnection removes. */
 export interface DisconnectParts {
@@ -126,7 +136,7 @@ export function useFunctionConnectionWrites(
       })
   }
 
-  const connect = (command: ConnectCommand, accepted: () => void) =>
+  const connect = (command: ConnectCommand, accepted: (released: boolean) => void) =>
     void run(async (signal) => {
       const { resource, before, rows } = command
       const scope = commandScope(signal)
@@ -137,7 +147,7 @@ export function useFunctionConnectionWrites(
           ({ id }) => id === resource.id,
         )?.variables ?? [],
       )
-      if (sameVariables(before, rows) && sameVariables(saved, before)) return
+      if (sameVariables(before, rows) && sameVariables(saved, before)) return false
       const copies = rows.flatMap((row) => (row.source.from === 'network' ? [row.source] : []))
       // The answer of a new connection has no address yet.
       const known = created && copies.length ? await readNetworks(scope) : networks
@@ -191,7 +201,8 @@ export function useFunctionConnectionWrites(
         },
       })
       // A save whose answer was lost is not sent twice.
-      if (hasConfiguration(newest, wanted)) return
+      if (hasConfiguration(newest, wanted)) return false
+      requireNoDropped(newest, own)
       if (!sameVariables(saved, before))
         throw new VariablesChanged(
           'Somebody changed the variables of this connection in the meantime. The current ones are shown now.',
@@ -204,6 +215,7 @@ export function useFunctionConnectionWrites(
       if (problem)
         throw new Error(`${rows.find(({ id }) => id === problem[0])?.name}: ${problem[1]}`)
       await save(app, newest, wanted, signal)
+      return true
     }, accepted)
 
   /** Starts a release without variables whose Secret is not there. */
@@ -215,6 +227,7 @@ export function useFunctionConnectionWrites(
       const left = variables
         .filter(({ name, referenceId }) => secretReferences[name]?.secretId === referenceId)
         .map(({ name }) => name)
+      requireNoDropped(newest, left)
       if (left.length) await save(app, newest, withoutVariables(newest, left), signal)
     }, accepted)
 

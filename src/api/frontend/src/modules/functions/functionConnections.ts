@@ -90,46 +90,59 @@ export function secretUse(
   return newest.status.type === 'failed' ? 'live' : 'starting'
 }
 
+interface Named {
+  name: string
+  secret: boolean
+}
+/** Whether a release has this variable with this value already. A copy has one only when its value is known. */
+export function hasVariable(
+  { spec: { configuration } }: FunctionRelease,
+  { name, source }: VariableRow,
+  valueOf: (source: VariableSource) => string | undefined,
+) {
+  const { environmentVariables, secretReferences } = configuration
+  const at = name.trim()
+  return source.from === 'secret'
+    ? Object.hasOwn(secretReferences, at) &&
+        secretReferences[at].secretId === source.secretId &&
+        secretReferences[at].key === source.key
+    : Object.hasOwn(environmentVariables, at) && environmentVariables[at] === valueOf(source)
+}
+
 /**
- * What the server would refuse, by the ID of the row. `own` are the names that the connection already has. A name is
- * free for the value that it has: after a lost answer it was saved already.
+ * What the server would refuse, by the ID of the row. `own` are the names that the connection already has. A saved
+ * name is free for the value that it has: after a lost answer it was saved already. Two rows never share a name.
  */
 export function rowProblems(
-  { spec: { configuration } }: FunctionRelease,
+  release: FunctionRelease,
   rows: readonly VariableRow[],
   own: ReadonlySet<string>,
   valueOf: (source: VariableSource) => string | undefined,
 ) {
   const problems: Record<string, string> = {}
-  const taken: { name: string; secret: boolean }[] = [
+  const { configuration } = release.spec
+  const saved: Named[] = [
     ...Object.keys(configuration.environmentVariables).map((name) => ({ name, secret: false })),
     ...Object.keys(configuration.secretReferences)
       .filter((name) => !own.has(name))
       .map((name) => ({ name, secret: true })),
   ]
-  const { environmentVariables, secretReferences } = configuration
-  const has = ({ name, source }: VariableRow) => {
-    const at = name.trim()
-    return source.from === 'secret'
-      ? Object.hasOwn(secretReferences, at) &&
-          secretReferences[at].secretId === source.secretId &&
-          secretReferences[at].key === source.key
-      : Object.hasOwn(environmentVariables, at) && environmentVariables[at] === valueOf(source)
-  }
+  const typed: Named[] = []
   for (const row of rows) {
     const name = row.name.trim()
     if (!name) continue
     const secret = row.source.from === 'secret'
     // The server compares a plain variable with one from a secret without regard to capital letters.
-    const same = (other: (typeof taken)[number]) =>
+    const same = (other: Named) =>
       other.secret === secret
         ? other.name === name
         : other.name.toLowerCase() === name.toLowerCase()
     if (!isVariableName(name))
       problems[row.id] = 'Use letters, digits and underscores. The first one is no digit.'
     else if (isReserved(name)) problems[row.id] = 'vPole sets this variable itself.'
-    else if (taken.some(same) && !has(row)) problems[row.id] = 'Another variable has this name.'
-    taken.push({ name, secret })
+    else if (typed.some(same) || (saved.some(same) && !hasVariable(release, row, valueOf)))
+      problems[row.id] = 'Another variable has this name.'
+    typed.push({ name, secret })
   }
   return problems
 }
@@ -144,6 +157,12 @@ const writtenConfiguration = ({ spec: { configuration } }: FunctionRelease): Con
     ),
   ),
 })
+
+/** The variables of a Secret that is gone, which a save would drop without a word. `agreed` may go. */
+export const droppedVariables = ({ spec }: FunctionRelease, agreed: readonly string[]) =>
+  Object.entries(spec.configuration.secretReferences)
+    .filter(([name, { secret }]) => secret === null && !agreed.includes(name))
+    .map(([name]) => name)
 
 /** Everything that a release runs, with other variables. */
 export const specWith = (

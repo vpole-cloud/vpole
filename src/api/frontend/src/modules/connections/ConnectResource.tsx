@@ -28,6 +28,7 @@ import {
   type BoundVariable,
   type ConnectedResource,
   type ConnectionSource,
+  type OfferedValue,
   type VariableRow,
   type VariableSource,
 } from './model'
@@ -54,6 +55,11 @@ export interface SourceVariables {
     /** The value that the resource has now, as far as the form knows it. */
     valueOf: (source: VariableSource) => string | undefined,
   ) => Record<string, string>
+  /**
+   * Whether it has this variable with this value already, for an application whose variables do not name the
+   * connection. Without it every change is a new variable.
+   */
+  has?: (row: VariableRow, valueOf: (source: VariableSource) => string | undefined) => boolean
   /** Why it cannot have so many. */
   tooMany?: (rows: readonly VariableRow[], own: ReadonlySet<string>) => string | undefined
 }
@@ -65,7 +71,8 @@ export interface ConnectWrites {
   /** The steps that the last press did. */
   done: readonly ConnectStep[]
   clearError: () => void
-  connect: (command: ConnectCommand, accepted: () => void) => void
+  /** `released` is false when the variables were saved already. */
+  connect: (command: ConnectCommand, accepted: (released: boolean) => void) => void
   /** What an error says. */
   refusal: (error: unknown) => string
 }
@@ -251,8 +258,12 @@ function ConnectionForm({
   const offers = offeredValues({ type, name: name ?? '' }, endpoint, usable)
   /** The saved variables and one row for each other value, which suggests a name in a new connection. */
   const initialRows = () => {
+    // Who copied the host chose the names of the other values of the network too.
+    const copied = Boolean(network && connection?.copied?.length)
+    const suggests = ({ source }: OfferedValue) =>
+      !before.length && !(copied && source.from === 'network')
     // A second database cannot take DB_HOST, so all its variables start with its own name.
-    const prefix = offers.some((offer) => variables.taken.has(offer.name))
+    const prefix = offers.some((offer) => suggests(offer) && variables.taken.has(offer.name))
       ? variablePrefix(name ?? '')
       : undefined
     const suggested = prefix
@@ -266,7 +277,7 @@ function ConnectionForm({
       ...missing.map((offer) => ({
         id: `offer:${sourceKey(offer.source)}`,
         source: offer.source,
-        name: before.length ? '' : offer.name,
+        name: suggests(offer) ? offer.name : '',
       })),
     ]
   }
@@ -330,6 +341,14 @@ function ConnectionForm({
       ),
   }))
   const changesVariables = !sameVariables(before, rows)
+  const counts = {
+    added: filled.filter((row) => !own.has(row.name.trim()) && !variables.has?.(row, valueOf))
+      .length,
+    removed: [...own].filter((saved) => !filled.some((row) => row.name.trim() === saved)).length,
+  }
+  const releases =
+    changesVariables &&
+    (!variables.has || counts.removed > 0 || filled.some((row) => !variables.has!(row, valueOf)))
   const tooMany = variables.tooMany?.(filled, own)
   const nameProblem = opensNetwork && !isResourceName(connectionName) ? resourceNameRule : ''
   const accessProblem = accesses.some(({ accessName }) => !isResourceName(accessName))
@@ -351,7 +370,7 @@ function ConnectionForm({
             ? 'This resource offers nothing to connect to yet.'
             : null
         : null
-  const waits = changesVariables ? blocked : undefined
+  const waits = releases ? blocked : undefined
   const nothing = !opensNetwork && !newSecrets.length && !changesVariables
   const failure = writes.error ? writes.refusal(writes.error) : ''
   const code = writes.error instanceof ApiError ? writes.error.code : ''
@@ -379,9 +398,9 @@ function ConnectionForm({
         before: edit?.before ?? before,
         rows: filled,
       },
-      () =>
+      (released) =>
         onDone(
-          changesVariables
+          released
             ? `${name} is connected, and ${started}.`
             : `${name} is connected to ${source.name}.`,
         ),
@@ -405,10 +424,6 @@ function ConnectionForm({
   const copies = offers
     .filter((offer) => offer.source.from === 'network')
     .map((offer) => offer.label)
-  const counts = {
-    added: filled.filter((row) => !own.has(row.name.trim())).length,
-    removed: [...own].filter((saved) => !filled.some((row) => row.name.trim() === saved)).length,
-  }
   const missingPassword = !isSecret && shareable.some((secret) => !bound.has(secret.id)) && !mayBind
   const elsewhere = !isSecret && all.length > 0 && !sameScope.length
 
@@ -655,7 +670,13 @@ function ConnectionForm({
               </dd>
             </div>
           )}
-          {changesVariables && (
+          {changesVariables && !releases && (
+            <div>
+              <dt>Variables</dt>
+              <dd>The newest release has them already</dd>
+            </div>
+          )}
+          {releases && (
             <>
               <div>
                 <dt>Variables</dt>

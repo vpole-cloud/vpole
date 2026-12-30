@@ -259,6 +259,107 @@ test('an open connection gets another variable, and says which one has the host'
   expect(Object.keys(secretReferences).sort()).toEqual(['PAYMENTS_KEY', 'PGPASSWORD'])
 })
 
+test('two fields with one name are refused, also when the release has that variable', async ({
+  page,
+  api,
+}) => {
+  world(api, {
+    releases: [
+      release(5, {
+        ...configuration,
+        secretReferences: {
+          ...configuration.secretReferences,
+          DB_USER: { ...password, key: 'username' },
+        },
+      }),
+    ],
+  })
+  await page.goto(`${list}/${orders.id}`)
+  const fields = form(page, 'orders-db')
+  await fields.getByLabel('Password').fill('DB_USER')
+  await expect(fields).toContainText('Another variable has this name.')
+  await fields.getByRole('button', { name: 'Save and roll out' }).click()
+  await expect(fields.locator('[aria-invalid="true"]')).toBeFocused()
+  expect(api.requestsTo('PUT', put)).toEqual([])
+})
+
+test('a connection that has only copies suggests nothing again, and promises no release without one', async ({
+  page,
+  api,
+}) => {
+  world(api, {
+    releases: [release(5, withoutPassword)],
+    secrets: [payments],
+    bound: [payments.id],
+  })
+  await page.goto(`${list}/${orders.id}`)
+  const fields = form(page, 'orders-db')
+  const save = fields.getByRole('button', { name: 'Save and roll out' })
+  await expect(fields).toContainText('DB_HOST has the host already.')
+  await expect(fields.getByLabel('Host')).toHaveValue('')
+  await expect(fields.getByLabel('Port')).toHaveValue('')
+  await expect(fields).toContainText('Nothing yet')
+  await expect(save).toBeDisabled()
+  await fields.getByLabel('Host').fill('DB_HOST')
+  await expect(fields).toContainText('The newest release has them already')
+  await expect(fields).not.toContainText('Release 6 starts')
+  await save.click()
+  await expect(page.getByText('orders-db is connected to shop-jobs.')).toBeVisible()
+  expect(api.requestsTo('PUT', put)).toEqual([])
+
+  await page.goto(`${list}/${orders.id}`)
+  await fields.getByLabel('Host').fill('DB_HOST')
+  await fields.getByLabel('Database').fill('DB_NAME')
+  await expect(fields).toContainText('1 added')
+  await expect(fields).toContainText('Release 6 starts')
+  await save.click()
+  await expect(
+    page.getByText('orders-db is connected, and a new release of shop-jobs starts now.'),
+  ).toBeVisible()
+  expect(written(api)[0].environmentVariables).toEqual({
+    ...configuration.environmentVariables,
+    DB_NAME: 'postgres',
+  })
+})
+
+test('a password that is added later gets its usual name', async ({ page, api }) => {
+  world(api, { releases: [release(5, withoutPassword)], bound: [payments.id] })
+  await page.goto(`${list}/${orders.id}`)
+  const fields = form(page, 'orders-db')
+  await expect(fields.getByLabel('Password')).toHaveValue('DB_PASSWORD')
+  await expect(fields.getByLabel('Host')).toHaveValue('')
+  await fields.getByRole('button', { name: 'Connect', exact: true }).click()
+  await expect(row(page, 'orders-db')).toContainText('DB_PASSWORD')
+  expect(written(api)[0].environmentVariables).toEqual(configuration.environmentVariables)
+})
+
+test('a save does not drop a variable whose secret was deleted meanwhile', async ({
+  page,
+  api,
+}) => {
+  const state = world(api)
+  await page.goto(`${list}/${orders.id}`)
+  const fields = form(page, 'orders-db')
+  await fields.getByLabel('Password').fill('PGPASSWORD')
+  state.now(
+    release(6, {
+      ...configuration,
+      secretReferences: {
+        ...configuration.secretReferences,
+        OLD_TOKEN: { secretId: 'secret-old', secret: null, key: 'token' },
+      },
+    }),
+    release(5),
+  )
+  await fields.getByRole('button', { name: 'Save and roll out' }).click()
+  await expect(fields).toContainText(
+    'The secret of OLD_TOKEN is gone, so no variable was saved. Remove that variable first.',
+  )
+  await expect(fields.getByRole('link', { name: 'Remove it first' })).toBeVisible()
+  await expect(fields.getByLabel('Password')).toHaveValue('PGPASSWORD')
+  expect(api.requestsTo('PUT', put)).toEqual([])
+})
+
 test('after a refusal the next press does only the rest, and another resource starts without it', async ({
   page,
   api,
@@ -325,9 +426,9 @@ test('a save whose answer was lost is not sent twice', async ({ page, api }) => 
   await fields.getByLabel('Host').fill('REPORTS_HOST')
   await fields.getByRole('button', { name: 'Connect', exact: true }).click()
   await expect(fields).toContainText('vPole did not answer, so a step can be done already.')
-  await expect(fields).toContainText('Release 6 is starting.')
+  // Release 6 has the variables, so nothing has to wait for it.
+  await expect(fields).toContainText('The newest release has them already')
   await expect(fields).not.toContainText('Another variable has this name.')
-  state.settle('live')
   await fields.getByRole('button', { name: 'Save and roll out' }).click()
   await expect(row(page, 'reports-db')).toContainText('REPORTS_DB_PASSWORD')
   expect(api.requestsTo('PUT', put)).toHaveLength(1)

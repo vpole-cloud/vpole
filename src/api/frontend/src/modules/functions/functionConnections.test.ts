@@ -4,6 +4,7 @@
 import { expect, it } from 'vitest'
 import type { ConnectionReads, VariableRow, VariableSource } from '../connections/model'
 import {
+  droppedVariables,
   functionConnections,
   hasConfiguration,
   rowProblems,
@@ -163,6 +164,19 @@ it('knows a release that has the variables already, in any order', () => {
   expect(hasConfiguration(gone, withoutVariables(gone, []))).toBe(false)
 })
 
+it('names the variables that a save would drop, except those that may go', () => {
+  const gone = release(1, {
+    ...configuration,
+    secretReferences: {
+      ...configuration.secretReferences,
+      GONE: { secretId: 'sec-3', secret: null, key: 'k' },
+    },
+  })
+  expect(droppedVariables(release(1), [])).toEqual([])
+  expect(droppedVariables(gone, ['DB_PASSWORD'])).toEqual(['GONE'])
+  expect(droppedVariables(gone, ['GONE'])).toEqual([])
+})
+
 it('refuses the names that the server would refuse', () => {
   const problems = (...rows: VariableRow[]) =>
     Object.keys(rowProblems(release(1), rows, new Set(['DB_PASSWORD']), () => 'orders-db.pole.svc'))
@@ -180,6 +194,11 @@ it('refuses the names that the server would refuse', () => {
   ).toEqual(['1ST', 'ASPNETCORE_URLS', 'LOG_LEVEL', 'log_level', 'token'])
   // The variable has this value already.
   expect(problems(row('DB_HOST', host))).toEqual([])
+  // Two fields never share a name, also when the release has one of the two values.
+  expect(problems(row('TOKEN', secretKey('sec-2', 'token')), row('TOKEN', password))).toHaveLength(
+    1,
+  )
+  expect(problems(row('NEW', password), row('new', host))).toEqual(['new'])
   // Two plain variables may differ only in capital letters.
   expect(problems(row('log_level', host))).toEqual([])
 })

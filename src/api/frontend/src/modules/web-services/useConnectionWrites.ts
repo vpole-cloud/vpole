@@ -88,18 +88,18 @@ export function useConnectionWrites(
     await invalidateWebServiceState(scope, [['connections'], ['secrets']])
   }
   /** Some steps can be done although a later one failed. */
-  const run = (action: (signal: AbortSignal) => Promise<unknown>, accepted: () => void) =>
+  const run = <T>(action: (signal: AbortSignal) => Promise<T>, accepted: (value: T) => void) =>
     mutation
-      .run(action, async (_value, guard) => {
+      .run(action, async (value, guard) => {
         await refresh()
         guard()
-        accepted()
+        accepted(value)
       })
       .catch(() => {
         if (isCurrent()) void refresh()
       })
 
-  const connect = (command: ConnectCommand, accepted: () => void) => {
+  const connect = (command: ConnectCommand, accepted: (released: boolean) => void) => {
     setDone([])
     const { resource, before, rows } = command
     return run(async (signal) => {
@@ -113,7 +113,7 @@ export function useConnectionWrites(
           seesAll,
         }).connections.find((item) => item.id === resource.id)?.variables ?? [],
       )
-      if (sameVariables(saved, rows)) return
+      if (sameVariables(saved, rows)) return false
       if (!sameVariables(saved, before))
         throw new VariablesChanged(
           'Somebody changed the variables of this connection in the meantime. The current ones are shown now.',
@@ -146,6 +146,7 @@ export function useConnectionWrites(
       }
       const names = { connection: connectionTo, secret: secretName }
       await save(current, withVariables(current.spec.config, own, rows, names), signal)
+      return true
     }, accepted)
   }
 

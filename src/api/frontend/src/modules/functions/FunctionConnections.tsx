@@ -20,6 +20,7 @@ import { resourceDeploymentPermissions } from '../operations/permissions'
 import {
   connectionRefusal,
   functionConnections,
+  hasVariable,
   newestRelease,
   rowProblems,
   secretUse,
@@ -244,12 +245,13 @@ function Connections({
           }}
         />
       ))}
-      {asking && (
+      {asked && asking && (
         <FunctionDisconnectQuestion
           app={app}
           source={source}
           connection={asking}
-          parts={removableParts(asking, source, tenant)}
+          // What the question named when it opened, also after the entry changes.
+          parts={removableParts(asked, source, tenant)}
           broken={broken}
           release={release}
           live={live}
@@ -344,6 +346,7 @@ function ConnectFunction({
   const variables: SourceVariables = {
     taken: new Set([...Object.keys(environmentVariables), ...Object.keys(secretReferences)]),
     problems: (rows, own, valueOf) => rowProblems(release, rows, own, valueOf),
+    has: (row, valueOf) => hasVariable(release, row, valueOf),
   }
   return (
     <ConnectResource
