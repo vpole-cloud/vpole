@@ -110,7 +110,14 @@ A timer trigger defines a cron expression, `Allow` or `Forbid` overlap policy, `
 misfire policy, and retry attempts/backoff. Clients should send both policies explicitly; omitted
 enum values currently bind as `Allow` and `Skip`. Timer schedules use UTC only.
 
-Updating a Function App creates a new revision. It never mutates the active revision in place.
+Updating a Function App creates a new revision. It never mutates the active revision in place. A change with the values that
+the app runs already creates nothing: no revision, event or audit record, and timers keep their schedule. The comparison is the
+one of a repository plan: image, configuration, resources, scaling, handlers in any order, internet access, tags and compute
+profile. So a new image under the same tag is not deployed by saving again; use a new tag.
+
+If the newest revision failed, or the placement of the app failed and is not retried, a user's change with equal values is a
+new attempt, because the cause may have been fixed outside vPole. A repository does not repeat either by itself. A
+[redeploy](#redeploy) starts a new revision without a change.
 
 The pods get `OTEL_SERVICE_NAME` (the name of the Function App) and `OTEL_RESOURCE_ATTRIBUTES`, unless the configuration sets
 them. The [rules](../WebServices/README.md#metrics-and-opentelemetry) are the same as for web services, also for OTLP.
@@ -137,6 +144,7 @@ instance requests the extended resources. Quotas do not count them, as for the o
 A revision gets the profile that its app has when the revision starts. Another profile therefore needs a new revision, which
 every change of the profile creates. A new revision starts beside the running one, so it needs its own free GPU or other extended
 resource. If no node has room before the activation timeout ends, the new revision fails and the running one keeps serving.
+The app keeps the new profile, so choose another one with the next change; saving again or a redeploy tries the same one.
 
 ## Control-plane API
 
@@ -148,7 +156,7 @@ All endpoints require authentication and are tenant-scoped. Normal tenant client
 | `POST`   | `/api/v1/function-apps`                                       | Create an app and its first revision      |
 | `GET`    | `/api/v1/function-apps`                                       | List apps                                 |
 | `GET`    | `/api/v1/function-apps/{id}`                                  | Read an app and current revision details  |
-| `PUT`    | `/api/v1/function-apps/{name}`                                | Create a pending revision                 |
+| `PUT`    | `/api/v1/function-apps/{name}`                                | Change the app, usually in a new revision |
 | `POST`   | `/api/v1/function-apps/{name}/redeploy`                       | Run the newest configuration again        |
 | `GET`    | `/api/v1/function-apps/{name}/deletion`                       | Read what a deletion disconnects          |
 | `DELETE` | `/api/v1/function-apps/{name}`                                | Start app deletion                        |
@@ -201,8 +209,8 @@ the deletion intent and event. The app's `ResourceDeployment` then removes the K
 the stored documents of the app are deleted after that.
 
 Accepted creation, updates, redeploys, deletion requests, invocation retries and runs of a timer by hand, from the API or GitOps,
-append one `pole/function-app` audit record in the same transaction. Image tag, compute profile
-and instance bounds are stored with values; environment variables, Secret references and
+append one `pole/function-app` audit record in the same transaction, except a new attempt with equal
+values. Image tag, compute profile and instance bounds are stored with values; environment variables, Secret references and
 handlers (including their triggers) are recorded by name only. See the [Audit README](../Audit/README.md).
 
 ### Redeploy
@@ -331,12 +339,12 @@ architecture](docs/runtime-architecture.md#operations).
 `Functions.Application/Commands` holds what a user and a repository can both ask for. The commands name the app, its
 group, its compute profile and its Secrets, as YAML does.
 
-| Command                | Sent by                          | Result                                                               |
-| ---------------------- | -------------------------------- | -------------------------------------------------------------------- |
-| `CreateFunctionApp`    | `POST`                           | An app that is ready to run: `Prepare` and `Configure` in one step   |
-| `PrepareFunctionApp`   | GitOps, `Prepare` phase          | The app, its registration, its route and an inactive placement       |
-| `ConfigureFunctionApp` | `PUT`; GitOps, `Configure` phase | A new pending revision, tags and compute profile, a placement to run |
-| `DeleteFunctionApp`    | `DELETE`; GitOps removal         | The app, its connections and its placement are deleting              |
+| Command                | Sent by                          | Result                                                                                         |
+| ---------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `CreateFunctionApp`    | `POST`                           | An app that is ready to run: `Prepare` and `Configure` in one step                             |
+| `PrepareFunctionApp`   | GitOps, `Prepare` phase          | The app, its registration, its route and an inactive placement                                 |
+| `ConfigureFunctionApp` | `PUT`; GitOps, `Configure` phase | A new pending revision, tags and compute profile, a placement to run; nothing for equal values |
+| `DeleteFunctionApp`    | `DELETE`; GitOps removal         | The app, its connections and its placement are deleting                                        |
 
 - A user's command uses only the IDs that its authorization found by name, also for Secrets. A command from GitOps uses only the
   IDs of the accepted plan. Without either it is refused.

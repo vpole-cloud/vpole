@@ -527,9 +527,9 @@ public sealed partial class SecretIntegrationTests(
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var secret = Metadata(
             await CreateAsync(group.TenantId, group.Id, group.DefaultIsolationScopeId, "race", Values()));
-        var results = await Task.WhenAll(
-            RotateAsync(group.TenantId, secret.Id, 1, Values("a")),
-            RotateAsync(group.TenantId, secret.Id, 1, Values("b")));
+        var first = await Commands.PrepareSupplyAsync(group.TenantId, secret.Id, 1, Values("a"));
+        var second = await Commands.PrepareSupplyAsync(group.TenantId, secret.Id, 1, Values("b"));
+        var results = await Task.WhenAll(first(), second());
         Assert.Single(results, x => x is Secret);
         Assert.Single(results, x => x is SecretRevisionChanged);
         Assert.Equal(2, await Versions.CountDocumentsAsync(x => x.SecretId == secret.Id));
@@ -578,16 +578,21 @@ public sealed partial class SecretIntegrationTests(
         var secret = Metadata(
             await CreateAsync(group.TenantId, group.Id, group.DefaultIsolationScopeId, "rotation-bind", Values()));
         var consumer = await Consumer(group);
-        var outcomes = await Task.WhenAll(
-            RotateAsync(
-                group.TenantId,
-                secret.Id,
-                1,
-                new Dictionary<string, string>
-                {
-                    ["other"] = "value",
-                }),
-            BindAsync(group.TenantId, secret.Id, consumer.ResourceId, ("password", "PASSWORD")));
+        var rotate = await Commands.PrepareSupplyAsync(
+            group.TenantId,
+            secret.Id,
+            1,
+            new Dictionary<string, string>
+            {
+                ["other"] = "value",
+            });
+        var bind = await Commands.PrepareBindingAsync(
+            group.TenantId,
+            secret.Id,
+            consumer.ResourceId,
+            null,
+            ("password", "PASSWORD"));
+        var outcomes = await Task.WhenAll(rotate(), bind());
         Assert.Single(outcomes, x => x is Secret);
         Assert.Single(outcomes, x => x is SecretRevisionChanged or SecretKeysInUse or UnknownSecretBindingKeys);
         var current = await Services.GetRequiredService<LoadSecretById>()(group.TenantId, secret.Id, default);
@@ -602,9 +607,9 @@ public sealed partial class SecretIntegrationTests(
         var secret = Metadata(
             await CreateAsync(group.TenantId, group.Id, group.DefaultIsolationScopeId, "delete-bind", Values()));
         var consumer = await Consumer(group);
-        var outcomes = await Task.WhenAll(
-            DeleteAsync(group.TenantId, secret.Id),
-            BindAsync(group.TenantId, secret.Id, consumer.ResourceId));
+        var delete = await Commands.PrepareDeletionAsync(group.TenantId, secret.Id);
+        var bind = await Commands.PrepareBindingAsync(group.TenantId, secret.Id, consumer.ResourceId, null);
+        var outcomes = await Task.WhenAll(delete(), bind());
         Assert.Single(outcomes, x => x is SecretBindingsRemain or SecretNameNotFound or TenantResourceNotFound);
         var current = await Services.GetRequiredService<LoadSecretById>()(group.TenantId, secret.Id, default);
         Assert.True(current is null || current.Bindings.Length == 1);

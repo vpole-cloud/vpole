@@ -55,13 +55,18 @@ internal sealed class FunctionCommandTransaction(
             cancellationToken);
     }
 
-    /// <summary>Checks and records the actor of a repeated command that has nothing left to change.</summary>
-    public Task<FunctionCommandOutcome>
-        RunUnchangedAsync(PlacedFunctionApp placed, CancellationToken cancellationToken) =>
-        transaction.RunAsync<FunctionCommandOutcome>(
-            (_, _) => Task.FromResult(Saved(placed, new ActorMutation(placed.App.TenantId, []))),
-            declined => new FunctionCommandError(declined),
-            cancellationToken);
+    /// <summary>Checks and records the actor of a command that has nothing to change.</summary>
+    public Task<FunctionCommandOutcome> RunUnchangedAsync(
+        string tenantId,
+        Func<IClientSessionHandle, CancellationToken, Task<FunctionStepOutcome>> keep,
+        CancellationToken cancellationToken) => transaction.RunAsync<FunctionCommandOutcome>(
+        async (session, token) => await keep(session, token) switch
+        {
+            PlacedFunctionApp placed => Saved(placed, new ActorMutation(tenantId, [])),
+            FunctionCommandError error => Refused(error),
+        },
+        declined => new FunctionCommandError(declined),
+        cancellationToken);
 
     private static ActorCommandStep<FunctionCommandOutcome> Saved(PlacedFunctionApp placed, ActorMutation mutation) =>
         new ActorCommandWritten<FunctionCommandOutcome>(

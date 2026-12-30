@@ -84,6 +84,23 @@ public sealed class FunctionCommandParityTests(
         Assert.NotNull(app.PendingRevisionId);
     }
 
+    [Fact]
+    public async Task Equal_values_end_in_the_same_state()
+    {
+        await PrepareAsync();
+        await ApplyFilesAsync(Declaration(), "created");
+        await CreateAsync();
+        await PromoteAsync(Declared);
+        await PromoteAsync();
+        var before = await CountsAsync();
+
+        await ApplyFilesAsync(Declaration(), "same values");
+        Saved(await SendAsync(Change(expected: await VersionAsync())));
+
+        Assert.Equal(before, await CountsAsync());
+        await AssertSameStateAsync();
+    }
+
     /// <summary>
     ///     Git removes a declared connection by an operation of its own and waits for its cleanup; a user removes it with
     ///     the app. After that cleanup both apps must be in the same state.

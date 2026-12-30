@@ -1219,7 +1219,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         .SingleAsync();
 
     private async Task UpdateAsync(CreateFunctionAppResponse created) => (await Mediator.Send(
-        Data.Change((await AppAsync(created)).Name, RevisionRequest()))).RequireSuccess();
+        Data.Change((await AppAsync(created)).Name, RevisionRequest(), ["changed"]))).RequireSuccess();
 
     private async Task<CreateFunctionAppResponse> CreateAsync(string name, FunctionAppSpec? spec = null)
     {

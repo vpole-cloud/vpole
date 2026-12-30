@@ -40,7 +40,8 @@ public static class UpdateFunctionApp
                             }))
                 .WithName("UpdateFunctionApp")
                 .WithDescription(
-                    "Replaces what a Function App runs, by its name; the change becomes a new revision. With If-Match, " +
+                    "Replaces what a Function App runs, by its name; the change becomes a new revision. Values that the " +
+                    "app runs already change nothing, and the answer has its current revision. With If-Match, " +
                     "only the version that a read returned as its ETag is changed; otherwise the answer is 412.")
                 .Sends<ConfigureFunctionApp>()
                 .WithAuditActions(FunctionAudit.Updated)

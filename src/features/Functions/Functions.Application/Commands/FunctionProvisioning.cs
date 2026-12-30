@@ -5,9 +5,11 @@ using System.Collections.Immutable;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Functions.Application.Common;
+using Pole.Features.Functions.Application.Declarations;
 using Pole.Features.Functions.Application.FunctionApps;
 using Pole.Features.Functions.Application.Revisions;
 using Pole.Features.Functions.Domain;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Secrets.Contracts;
@@ -63,6 +65,7 @@ internal sealed class FunctionProvisioning(
     CreateResourceDeployment createPlacement,
     RequestResourceDeploymentSetApply applyPlacements,
     AdmitConsumerSecretReferences admitSecrets,
+    IGitOwnership git,
     TimeProvider clock
 )
 {
@@ -130,6 +133,22 @@ internal sealed class FunctionProvisioning(
             FunctionRouteTaken taken => new FunctionCommandError(taken),
         };
     }
+
+    /// <summary>
+    ///     The app runs these values already. The owner is checked still, so that an app of a repository gives a user one
+    ///     answer for every change.
+    /// </summary>
+    public async Task<FunctionStepOutcome> KeepAsync(
+        FunctionApp current,
+        FunctionRevision revision,
+        PlacementSummaryDto? placement,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken) => await git.AllowsApplyAsync(
+        new GitOwnedResourceRequest(current.TenantId, FunctionDeclarations.Kind, current.Id),
+        session,
+        cancellationToken)
+        ? new PlacedFunctionApp(current, revision, placement)
+        : new FunctionCommandError(new FunctionAppGitOwnedConfiguration(current.Id));
 
     /// <summary>The app gets a new revision, and its placement is reconciled.</summary>
     public async Task<FunctionStepOutcome> ConfigureAsync(

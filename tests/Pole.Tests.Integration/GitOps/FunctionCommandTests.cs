@@ -17,6 +17,7 @@ using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Mediator;
+using Pole.Tests.Integration.FunctionApps;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
@@ -82,6 +83,153 @@ public sealed class FunctionCommandTests(
         Assert.Equal(before, await CountsAsync());
         Saved(await SendAsync(Deletion()));
         Assert.Equal(new FunctionAppIsDeleting(app.Id), Refused(await SendAsync(Change("two"))));
+    }
+
+    [Fact]
+    public async Task Equal_values_create_no_revision_and_store_nothing()
+    {
+        await PrepareAsync();
+        await AddLargeProfileAsync();
+        await CreateAsync();
+        await PromoteAsync();
+        var command = Change();
+        await AssertNothingChangesAsync();
+        command = command with { ComputeProfile = "small" };
+        await AssertNothingChangesAsync();
+        command = command with { Spec = command.Spec with { Handlers = command.Spec.Handlers.Reverse() } };
+        await AssertNothingChangesAsync();
+
+        // Every value counts: each of these changes makes one revision, and the same request again makes none.
+        Func<FunctionAppSpec, FunctionAppSpec>[] changes =
+        [
+            spec => spec with { Image = spec.Image with { Tag = "two" } },
+            spec => spec with { Image = spec.Image with { Name = "another" } },
+            spec => spec with { Image = spec.Image with { Server = "another.test" } },
+            spec => spec with
+            {
+                Configuration = spec.Configuration with
+                {
+                    EnvironmentVariables = spec.Configuration.EnvironmentVariables.SetItem("APP_MODE", "test"),
+                },
+            },
+            spec => spec with
+            {
+                Configuration = spec.Configuration with
+                {
+                    SecretReferences = spec.Configuration.SecretReferences.Clear()
+                },
+            },
+            spec => spec with { Resources = spec.Resources with { Limits = new FunctionResourceValues(600, 512) } },
+            spec => spec with { Scaling = spec.Scaling with { ScaleDownDelaySeconds = 90 } },
+            spec => spec with { InternetAccess = !spec.InternetAccess },
+            spec => WithTrigger<HttpFunctionTriggerRequest>(
+                spec,
+                trigger => trigger with { Methods = ["GET", "POST"] }),
+            spec => WithTrigger<HttpFunctionTriggerRequest>(
+                spec,
+                trigger => trigger with { Exposure = FunctionExposure.Public }),
+            spec => WithTrigger<TimerFunctionTriggerRequest>(spec, trigger => trigger with { Cron = "*/7 * * * *" }),
+            spec => WithTrigger<TimerFunctionTriggerRequest>(
+                spec,
+                trigger => trigger with { Retry = new FunctionRetryPolicy(2, [6]) }),
+            spec => spec with { Handlers = spec.Handlers.RemoveAt(0) },
+        ];
+        foreach (var change in changes)
+        {
+            command = command with { Spec = change(command.Spec) };
+            await AssertOneRevisionAsync();
+        }
+
+        command = command with { Tags = ["functions", "another"] };
+        await AssertOneRevisionAsync();
+        command = command with { ComputeProfile = "large" };
+        await AssertOneRevisionAsync();
+
+        async Task AssertOneRevisionAsync()
+        {
+            var revisions = await RevisionCountAsync();
+            Saved(await SendAsync(command));
+            Assert.Equal(revisions + 1, await RevisionCountAsync());
+            await PromoteAsync();
+            await AssertNothingChangesAsync();
+        }
+
+        async Task AssertNothingChangesAsync()
+        {
+            var state = await StateAsync(Requested);
+            var usage = await UsageAsync();
+            var app = await AppAsync();
+
+            var result = await SendAsync(command with { ExpectedVersions = [await VersionAsync()] });
+
+            var saved = Assert.IsType<FunctionAppSaved>(Assert.IsType<FunctionCommandOutcome>(result.Value).Value);
+            Assert.Equal((app.ActiveRevisionId, app.Revision), (saved.RevisionId, saved.RevisionNumber));
+            Assert.Equal(app.Placement.ResourceDeploymentId, saved.Placement?.DeploymentId);
+            Assert.Equal(state, await StateAsync(Requested));
+            Assert.Equal(usage, await UsageAsync());
+        }
+
+        static FunctionAppSpec WithTrigger<TTrigger>(FunctionAppSpec spec, Func<TTrigger, TTrigger> change)
+            where TTrigger : FunctionTriggerRequest => spec with
+        {
+            Handlers = spec.Handlers
+                .Select(handler => handler.Trigger is TTrigger trigger
+                    ? handler with { Trigger = change(trigger) }
+                    : handler)
+                .ToImmutableList(),
+        };
+    }
+
+    /// <summary>The cause of a failure may be gone, so the values of a failed revision are worth another attempt.</summary>
+    [Fact]
+    public async Task Equal_values_are_a_new_attempt_after_a_failed_revision()
+    {
+        await PrepareAsync();
+        await CreateAsync();
+        await FailFunctionRuntime(await AppAsync());
+
+        Saved(await SendAsync(Change()));
+        Assert.Equal(2, await RevisionCountAsync());
+        await PromoteAsync();
+        Saved(await SendAsync(Change("two")));
+        await FailFunctionRuntime(await AppAsync());
+
+        Saved(await SendAsync(Change("two")));
+
+        Assert.Equal(4, await RevisionCountAsync());
+        Assert.NotNull((await AppAsync()).PendingRevisionId);
+    }
+
+    /// <summary>A placement that is still in progress, or is retried, needs no other attempt.</summary>
+    [Theory]
+    [InlineData("reconciling", 1)]
+    [InlineData("failed-retryable", 1)]
+    [InlineData("failed", 2)]
+    public async Task Equal_values_are_a_new_attempt_only_after_the_placement_failed_for_good(
+        string state,
+        int expectedRevisions)
+    {
+        await PrepareAsync();
+        await CreateAsync();
+        await PromoteAsync();
+        var app = await AppAsync();
+        var deployment = await DbContext.ResourceDeployments
+            .Find(item => item.Id == app.Placement.ResourceDeploymentId)
+            .SingleAsync();
+        await DbContext.ResourceDeployments.ReplaceOneAsync(
+            item => item.Id == deployment.Id,
+            state switch
+            {
+                "reconciling" => FunctionDeploymentStates.Claimed(deployment),
+                "failed-retryable" => FunctionDeploymentStates.Failed(deployment, retryable: true),
+                _ => FunctionDeploymentStates.Failed(deployment, retryable: false),
+            });
+
+        Saved(await SendAsync(Change()));
+
+        Assert.Equal(expectedRevisions, await RevisionCountAsync());
+        var after = await DbContext.ResourceDeployments.Find(item => item.Id == deployment.Id).SingleAsync();
+        Assert.Equal(expectedRevisions == 2, after.DesiredGeneration > deployment.DesiredGeneration);
     }
 
     [Fact]
@@ -291,6 +439,8 @@ public sealed class FunctionCommandTests(
         var usage = await UsageAsync();
 
         Assert.IsType<FunctionAppGitOwnedConfiguration>(Refused(await SendAsync(Change("two", name: Declared))));
+        // These are the values of the app already, and the user gets the same answer.
+        Assert.IsType<FunctionAppGitOwnedConfiguration>(Refused(await SendAsync(Change(name: Declared))));
         Assert.IsType<FunctionAppGitOwnedConfiguration>(Refused(await SendAsync(Deletion(name: Declared))));
 
         Assert.Equal(before, await CountsAsync());
@@ -430,7 +580,7 @@ public sealed class FunctionCommandTests(
         async Task ChangeAndPromoteAsync()
         {
             AfterPlacementRead = null;
-            Saved(await SendAsync(Change("faster")));
+            Saved(await SendAsync(Change($"faster-{(await AppAsync()).Revision}")));
             await PromoteAsync();
         }
     }
