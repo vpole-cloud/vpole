@@ -20,6 +20,8 @@ namespace Pole.Tests.Integration.Infrastructure;
 ///     Changes Secrets with the commands of the API, each as a user in a scope of its own. Tests know their resources by
 ///     ID, so this finds the names. A change answers the stored <see cref="Secret" />, a deletion <see cref="SecretSaved" />,
 ///     and a refusal its reason. Use it where the change itself matters; the API tests cover the requests.
+///     A test that runs two changes at the same time prepares both first. Otherwise one change can delete the Secret
+///     while the other one still looks for its name.
 /// </summary>
 internal sealed class SecretUserCommands(
     IServiceProvider services,
@@ -55,16 +57,23 @@ internal sealed class SecretUserCommands(
         string tenantId,
         string secretId,
         long expectedVersion,
+        Dictionary<string, string> values) =>
+        await (await PrepareSupplyAsync(tenantId, secretId, expectedVersion, values))();
+
+    /// <inheritdoc cref="SupplyAsync" />
+    public async Task<Func<Task<object?>>> PrepareSupplyAsync(
+        string tenantId,
+        string secretId,
+        long expectedVersion,
         Dictionary<string, string> values)
     {
         var secret = await FindAsync(secretId);
-        return await SendAsync(
+        var command = new SupplySecretValues(
             tenantId,
-            new SupplySecretValues(
-                tenantId,
-                secret.Name,
-                new SecretValues(values),
-                [new ResourceVersion(secret.Id, secret.CurrentVersion == expectedVersion ? secret.Revision : 0)]));
+            secret.Name,
+            new SecretValues(values),
+            [new ResourceVersion(secret.Id, secret.CurrentVersion == expectedVersion ? secret.Revision : 0)]);
+        return () => SendAsync(tenantId, command);
     }
 
     public Task<object?> BindAsync(
@@ -80,19 +89,27 @@ internal sealed class SecretUserCommands(
         string secretId,
         string webServiceId,
         string? name,
+        params (string Key, string Name)[] mappings) =>
+        await (await PrepareBindingAsync(tenantId, secretId, webServiceId, name, mappings))();
+
+    /// <inheritdoc cref="BindNamedAsync" />
+    public async Task<Func<Task<object?>>> PrepareBindingAsync(
+        string tenantId,
+        string secretId,
+        string webServiceId,
+        string? name,
         params (string Key, string Name)[] mappings)
     {
         var service = await _database.GetCollection<WebService>("WebServices")
             .Find(item => item.Id == webServiceId)
             .SingleAsync();
-        return await SendAsync(
+        var command = new BindSecret(
             tenantId,
-            new BindSecret(
-                tenantId,
-                (await FindAsync(secretId)).Name,
-                name ?? "b" + Guid.NewGuid().ToString("N")[..20],
-                new ResourceReference("WebService", service.Name),
-                mappings.ToImmutableDictionary(item => item.Key, item => item.Name)));
+            (await FindAsync(secretId)).Name,
+            name ?? "b" + Guid.NewGuid().ToString("N")[..20],
+            new ResourceReference("WebService", service.Name),
+            mappings.ToImmutableDictionary(item => item.Key, item => item.Name));
+        return () => SendAsync(tenantId, command);
     }
 
     public async Task<object?> RemoveBindingAsync(
@@ -106,9 +123,14 @@ internal sealed class SecretUserCommands(
             new RemoveSecretBinding(tenantId, secret.Name, secret.Bindings.Single(item => item.Id == bindingId).Name));
     }
 
-    public async Task<object?> DeleteAsync(string tenantId, string secretId) => await SendAsync(
-        tenantId,
-        new DeleteSecret(tenantId, (await FindAsync(secretId)).Name));
+    public async Task<object?> DeleteAsync(string tenantId, string secretId) =>
+        await (await PrepareDeletionAsync(tenantId, secretId))();
+
+    public async Task<Func<Task<object?>>> PrepareDeletionAsync(string tenantId, string secretId)
+    {
+        var command = new DeleteSecret(tenantId, (await FindAsync(secretId)).Name);
+        return () => SendAsync(tenantId, command);
+    }
 
     private Task<Secret> FindAsync(string id) => Secrets.Find(item => item.Id == id).SingleAsync();
 
