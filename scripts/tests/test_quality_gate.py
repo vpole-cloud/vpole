@@ -349,47 +349,7 @@ class EvidenceTests(unittest.TestCase):
         subprocess.run(["git", "add", "--all"], cwd=self.root, check=True)
         self.assertEqual(tested, gate.source_fingerprint(self.root))
 
-    def publication_attempt(self, base=None):
-        body = self.root / "body.md"
-        body.write_text("Reviewed change")
-        argv = ["quality_gate.py", "open-pr", "--title", "Example", "--body-file", str(body)]
-        if base is not None:
-            argv += ["--base", base]
-
-        def git(*args):
-            outputs = {
-                ("status", "--porcelain"): "",
-                ("branch", "--show-current"): "feature",
-                ("ls-remote", "--exit-code", "origin", "refs/heads/feature"): "head-sha\trefs/heads/feature",
-                ("rev-parse", "HEAD"): "head-sha",
-                ("rev-parse", "--verify", "refs/remotes/origin/master"): "master-sha",
-                ("rev-parse", "--verify", "refs/remotes/origin/parent"): "parent-sha",
-            }
-            return outputs[args]
-
-        receipt = {"base_sha": "parent-sha"}
-        with patch.object(gate.sys, "argv", argv), \
-                patch.object(gate, "require_current_receipt", return_value=receipt), \
-                patch.object(gate, "git", side_effect=git), \
-                patch.object(gate.subprocess, "run") as publish:
-            result = gate.main()
-        return result, publish
-
-    def test_publication_rejects_a_base_different_from_reviewed_evidence(self):
-        result, publish = self.publication_attempt()
-        self.assertEqual(1, result)
-        publish.assert_not_called()
-
-    def test_publication_accepts_explicit_matching_stacked_base(self):
-        result, publish = self.publication_attempt("parent")
-        self.assertEqual(0, result)
-        command = publish.call_args.args[0]
-        self.assertEqual("parent", command[command.index("--base") + 1])
-
-    def test_publication_opens_a_draft_without_a_recorded_review(self):
-        result, publish = self.publication_attempt("parent")
-        self.assertEqual(0, result)
-        self.assertIn("--draft", publish.call_args.args[0])
+    def test_the_gate_has_no_command_that_records_a_review(self):
         with patch.object(gate.sys, "argv", ["quality_gate.py", "record-review", "--agent", "a", "--summary-file", "s"]), \
                 patch.object(gate.sys, "stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
             gate.main()
@@ -401,7 +361,7 @@ class EvidenceTests(unittest.TestCase):
         template = behavioral or "template" in kinds
         return {"behavioral": behavioral, "template": template, "automation": behavioral,
                 "template_format": not template and "template-format" in kinds,
-                "base_sha": "base", "diff_base_sha": "base", "fingerprint": "unchanged",
+                "target": "refs/remotes/origin/master", "base_sha": "base", "diff_base_sha": "base", "fingerprint": "unchanged",
                 "files": [{"path": path, "kind": kind} for path, kind in files]}
 
     def draft_run(self, selection, receipt_path):
@@ -473,7 +433,7 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(("passed", "draft", "draft"), (receipt["status"], receipt["mode"], receipt["profile"]))
             self.assertEqual(self.DRAFT_INVENTORY[:3], receipt["projects"])
             receipt["tests"]["frontend"] = {"total": 1, "passed": 1}
-            receipt_path.write_text(json.dumps({**receipt, "base": "origin/master", "base_sha": "head"}))
+            receipt_path.write_text(json.dumps({**receipt, "base": "origin/master", "target": "head", "diff_base_sha": "head"}))
             self.assertEqual("draft", gate.require_current_receipt()["mode"])
             widened = self.selection(("src/features/Redis/Redis.Application/Create.cs", "behavioral"),
                                      ("src/features/Postgres/Postgres.Application/Create.fs", "behavioral"),
@@ -500,7 +460,8 @@ class EvidenceTests(unittest.TestCase):
         selection = self.selection(("src/features/Redis/Redis.Application/Create.cs", "behavioral"),
                                    ("src/api/frontend/README.md", "documentation"),
                                    ("src/api/frontend/package.json", "formatting"))
-        previous = {"status": "passed", "committed": True, "base_sha": "base", "tested_head": "head",
+        previous = {"status": "passed", "committed": True, "tested_head": "head",
+                    "target": "refs/remotes/origin/master", "diff_base_sha": "base",
                     "fingerprint": "tested", "validated": {"behavioral": True}, "profile": "draft",
                     "mode": "draft", "projects": self.DRAFT_INVENTORY[:3], "tests": {}}
         drifted = self.selection(("src/features/Redis/Redis.Application/Create.cs", "behavioral"),
@@ -517,8 +478,8 @@ class EvidenceTests(unittest.TestCase):
             self.assertIsNone(gate.reusable_receipt({**previous, "projects": self.DRAFT_INVENTORY[:2]}, selection, "draft"))
 
     def test_reuse_never_upgrades_weaker_profile_evidence(self):
-        selection = {"behavioral": True, "template": False, "base_sha": "base"}
-        previous = {"status": "passed", "committed": True, "base_sha": "base", "tested_head": "head",
+        selection = {"behavioral": True, "template": False, "target": "target", "diff_base_sha": "base"}
+        previous = {"status": "passed", "committed": True, "target": "target", "diff_base_sha": "base", "tested_head": "head",
                     "fingerprint": "tested", "validated": {"behavioral": True}, "profile": "draft"}
         with patch.object(gate.scope, "committed_tree", return_value={}), \
                 patch.object(gate.scope, "fingerprint", return_value="tested"), \
@@ -530,10 +491,13 @@ class EvidenceTests(unittest.TestCase):
 
     def test_stale_or_failed_receipt_cannot_authorize_publication(self):
         path = self.root / "receipt.json"
-        for data in ({"status": "failed", "failure": "E2E unavailable"}, {"status": "passed", "fingerprint": "old"}):
+        tested = {"status": "passed", "base": "origin/master", "target": "same", "diff_base_sha": "same"}
+        for data, message in (({"status": "failed", "failure": "E2E unavailable"}, "E2E unavailable"),
+                              ({**tested, "fingerprint": "old"}, "Sources changed")):
             path.write_text(json.dumps(data))
-            with patch.object(gate, "RECEIPT", path), patch.object(gate, "source_fingerprint", return_value="new"):
-                with self.assertRaises(gate.GateError):
+            with patch.object(gate, "RECEIPT", path), patch.object(gate, "source_fingerprint", return_value="new"), \
+                    patch.object(gate, "git", return_value="same"):
+                with self.assertRaisesRegex(gate.GateError, message):
                     gate.require_current_receipt()
 
     def test_failed_command_records_failure_without_success_claim(self):
@@ -1048,6 +1012,287 @@ class EvidenceTests(unittest.TestCase):
         self.assertNotIn("canary", data)
         self.assertTrue(json.loads(data)["targets"][0]["nodes"][0]["Ready"])
         self.assertFalse(json.loads(data)["targets"][0]["nodes"][0]["DiskPressure"])
+
+
+class EvidenceHistoryTests(unittest.TestCase):
+    """Real Git histories: what may happen to a branch and its target while local evidence stays valid."""
+    MOVED = "The merge base with origin/master changed"
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = Path(directory.name)
+        self.root, self.other = self.directory / "work", self.directory / "other"
+        self.published = []
+        real_run = subprocess.run
+
+        def run(command, *args, **options):
+            if command[0] == "gh":
+                self.published.append(command)
+                return subprocess.CompletedProcess(command, 0)
+            return real_run(command, *args, **options)
+
+        def execute(name, command, *_):
+            if name == "automation":
+                Path(command[-1]).write_text(json.dumps({"total": 1, "failed": 0}))
+
+        # The developer's own Git settings, such as commit signing, must not reach these repositories.
+        for replacement in (
+                patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}),
+                patch.object(gate, "ROOT", self.root), patch.object(gate, "ARTIFACTS", self.root / ".artifacts/quality"),
+                patch.object(gate, "RECEIPT", self.root / ".artifacts/quality/receipt.json"),
+                patch.object(gate, "source_fingerprint", side_effect=lambda: gate.scope.fingerprint(gate.scope.working_tree(self.root))),
+                patch.object(gate, "test_projects", return_value=["tests/A.csproj"]),
+                patch.object(gate, "run_shell_tests"), patch.object(gate, "run_backend"),
+                patch.object(gate, "capture_headroom"),
+                patch.object(gate, "read_vitest", return_value={"total": 1, "passed": 1}),
+                patch.object(gate, "read_ui_junit", return_value={"total": 1, "passed": 1}),
+                patch.object(gate, "load_template_report", return_value=complete_report()),
+                patch.object(gate.subprocess, "run", side_effect=run)):
+            replacement.start()
+            self.addCleanup(replacement.stop)
+        execution = patch.object(gate, "execute", side_effect=execute)
+        self.execute = execution.start()
+        self.addCleanup(execution.stop)
+
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "master", str(self.directory / "origin")], check=True)
+        for clone in (self.other, self.root):
+            subprocess.run(["git", "clone", "-q", str(self.directory / "origin"), str(clone)], check=True,
+                           stderr=subprocess.DEVNULL)
+            for name, value in (("user.name", "Evidence test"), ("user.email", "evidence@example.invalid")):
+                self.git("config", name, value, cwd=clone)
+            if clone == self.other:
+                self.commit("base", {".gitignore": ".artifacts/\n", "README.md": "base\n", "app.fs": "let app = 1\n",
+                                     "lib.fs": "let lib = 1\n", "notes.txt": "trailing \n"}, cwd=clone)
+                self.git("push", "-q", "origin", "master", cwd=clone)
+        self.start = self.git("rev-parse", "HEAD")
+        self.git("switch", "-q", "-c", "task")
+        self.commit("first", {"app.fs": "let app = 2\n"})
+        self.commit("second", {"lib.fs": "let lib = 2\n"})
+        self.git("push", "-q", "origin", "task")
+
+    def git(self, *args, cwd=None):
+        return subprocess.check_output(["git", *args], cwd=cwd or self.root, text=True, stderr=subprocess.DEVNULL).strip()
+
+    def commit(self, message, files, cwd=None):
+        for name, content in files.items():
+            ((cwd or self.root) / name).write_text(content)
+        self.git("add", ".", cwd=cwd)
+        self.git("commit", "-qm", message, cwd=cwd)
+
+    def merge_on_target(self, *changes, branch="master"):
+        """Another session merges into the target, and this worktree sees it."""
+        for files in changes or ({"other.txt": "1\n"}, {"other.txt": "2\n"}):
+            self.commit("other work", files, cwd=self.other)
+        self.git("push", "-q", "origin", branch, cwd=self.other)
+        self.git("fetch", "-q", "origin")
+
+    def run_gate(self, base="origin/master", profile="draft"):
+        with patch("builtins.print"):
+            gate.run_selected(base, profile)
+        receipt = json.loads(gate.RECEIPT.read_text())
+        self.assertEqual("passed", receipt["status"])
+        return receipt
+
+    def command(self, *argv):
+        with patch.object(gate.sys, "argv", ["quality_gate.py", *argv]), \
+                patch.object(gate.sys, "stdout", new_callable=io.StringIO) as output, \
+                patch.object(gate.sys, "stderr", new_callable=io.StringIO) as errors:
+            code = gate.main()
+        return code, output.getvalue() + errors.getvalue()
+
+    def open_pr(self, base="master"):
+        """The branch is pushed first, so only the evidence can refuse the pull request."""
+        self.git("push", "-q", "--force", "origin", "HEAD")
+        return self.publish(*(("--base", base) if base else ()))
+
+    def publish(self, *arguments):
+        body = self.directory / "body.md"
+        body.write_text("Reviewed change")
+        self.published.clear()
+        code, output = self.command("open-pr", "--title", "Example", "--body-file", str(body), *arguments)
+        self.assertEqual(code == 0, len(self.published) == 1)
+        for command in self.published:
+            self.assertIn("--draft", command)
+            requested = arguments[1] if arguments else "master"
+            self.assertEqual(requested, command[command.index("--base") + 1])
+        return code, output
+
+    def assert_accepted(self, base="master"):
+        code, output = self.command("verify")
+        self.assertEqual(0, code, output)
+        self.assertEqual(0, self.open_pr(base)[0])
+        return output
+
+    def assert_refused(self, message, base="master"):
+        for code, output in (self.command("verify"), self.open_pr(base)):
+            self.assertEqual(1, code)
+            self.assertIn(message, output)
+            self.assertNotIn("Traceback", output)
+        return output
+
+    def assert_reuse(self, expected, base="origin/master"):
+        self.assertEqual(expected, "reused" in self.run_gate(base))
+
+    def test_an_unchanged_history_keeps_the_evidence_and_says_nothing_about_the_target(self):
+        self.run_gate()
+        self.assertNotIn("moved", self.assert_accepted())
+        self.assertEqual(0, self.open_pr(None)[0], "master is the default target")
+
+    def test_a_pull_request_needs_the_tested_files_committed_and_pushed(self):
+        self.commit("third", {"app.fs": "let app = 3\n"})
+        self.run_gate()
+        code, output = self.publish()
+        self.assertEqual((1, True), (code, "Push the tested commit" in output), output)
+        (self.root / "app.fs").write_text("let app = 4\n")
+        self.run_gate()
+        code, output = self.publish()
+        self.assertEqual((1, True), (code, "Commit the tested changes" in output), output)
+
+    def test_new_commits_on_the_target_keep_the_evidence_and_are_named(self):
+        self.run_gate()
+        self.merge_on_target()
+        output = self.assert_accepted()
+        self.assertIn("2 new commits", output)
+        self.assertIn(f"still starts at {self.start[:9]}", output)
+        self.commit("documentation", {"README.md": "changed\n"})
+        self.assert_reuse(True)
+
+    def test_a_rebase_needs_a_new_run_and_the_message_names_both_merge_bases(self):
+        self.run_gate()
+        self.merge_on_target()
+        self.git("rebase", "-q", "origin/master")
+        output = self.assert_refused(self.MOVED)
+        self.assertIn(f"from {self.start[:9]} to {self.git('rev-parse', 'origin/master')[:9]}", output)
+        self.assert_reuse(False)
+
+    def test_a_rebase_that_leaves_the_same_files_needs_a_new_run(self):
+        self.run_gate()
+        tree = self.git("rev-parse", "HEAD^{tree}")
+        self.merge_on_target({"app.fs": "let app = 2\n"})
+        self.git("rebase", "-q", "origin/master")
+        self.assertEqual(tree, self.git("rev-parse", "HEAD^{tree}"))
+        self.assert_refused(self.MOVED)
+        self.assert_reuse(False)
+
+    def test_a_merge_of_the_target_needs_a_new_run_also_when_it_leaves_the_same_files(self):
+        self.merge_on_target()
+        for strategy in ("ort", "ours"):
+            with self.subTest(strategy=strategy):
+                self.git("switch", "-q", "-C", strategy, "origin/task")
+                self.run_gate()
+                tree = self.git("rev-parse", "HEAD^{tree}")
+                self.git("merge", "-q", "-s", strategy, "-m", "merge", "origin/master")
+                self.assertEqual(strategy == "ours", tree == self.git("rev-parse", "HEAD^{tree}"))
+                self.assert_refused(self.MOVED)
+                self.assert_reuse(False)
+
+    def test_a_changed_file_needs_a_new_run_whether_the_target_moved_or_not(self):
+        for target_moves in (False, True):
+            with self.subTest(target_moves=target_moves):
+                self.run_gate()
+                if target_moves:
+                    self.merge_on_target()
+                self.commit("more", {"app.fs": f"let app = {3 + target_moves}\n"})
+                self.assert_refused("Sources changed")
+                self.assert_reuse(False)
+
+    def test_evidence_for_one_target_does_not_open_a_pull_request_for_another(self):
+        self.git("push", "-q", "origin", f"{self.start}:refs/heads/parent")
+        self.git("fetch", "-q", "origin")
+        self.run_gate()
+        self.assertEqual(self.start, self.git("merge-base", "origin/parent", "HEAD"))
+        code, output = self.open_pr("parent")
+        self.assertEqual(1, code)
+        self.assertIn("run --base origin/parent", output)
+        self.assert_accepted()
+        self.assert_reuse(False, "origin/parent")
+
+    def test_evidence_for_a_bare_commit_does_not_open_a_pull_request(self):
+        self.run_gate(self.start)
+        self.assertEqual(0, self.command("verify")[0])
+        code, output = self.open_pr()
+        self.assertEqual(1, code)
+        self.assertIn("run --base origin/master", output)
+
+    def test_a_base_name_that_means_another_branch_now_is_refused(self):
+        self.git("push", "-q", "origin", f"{self.start}:refs/heads/parent")
+        self.git("branch", "-q", "--set-upstream-to", "origin/master")
+        self.run_gate("@{u}")
+        self.assert_accepted()
+        self.git("fetch", "-q", "origin")
+        self.git("branch", "-q", "--set-upstream-to", "origin/parent")
+        self.merge_on_target()
+        # The files and the merge base with the parent stay the same, but the diff against master does not.
+        self.git("merge", "-q", "-s", "ours", "-m", "merge", "origin/master")
+        self.assert_refused("@{u} now means refs/remotes/origin/parent")
+        self.assert_reuse(False, "@{u}")
+
+    def stack(self):
+        self.git("switch", "-q", "-c", "parent", "origin/master", cwd=self.other)
+        self.merge_on_target({"parent.txt": "1\n"}, branch="parent")
+        self.git("switch", "-q", "-c", "stacked", "--no-track", "origin/parent")
+        self.commit("stacked", {"app.fs": "let app = 5\n"})
+        self.run_gate("origin/parent")
+
+    def test_a_stacked_branch_follows_the_same_rule_for_its_parent(self):
+        self.stack()
+        self.merge_on_target({"parent.txt": "2\n"}, branch="parent")
+        self.assertIn("(1 new commit)", self.assert_accepted("parent"))
+        self.assert_reuse(True, "origin/parent")
+
+    def test_a_rewritten_target_needs_a_new_run(self):
+        self.stack()
+        self.git("commit", "-q", "--amend", "-m", "rewritten", cwd=self.other)
+        self.git("push", "-q", "--force", "origin", "parent", cwd=self.other)
+        self.git("fetch", "-q", "origin")
+        self.assert_refused("rewritten target", "parent")
+        self.assert_reuse(False, "origin/parent")
+
+    def test_a_target_that_no_longer_exists_is_refused_with_its_name(self):
+        self.stack()
+        self.git("push", "-q", "origin", "--delete", "parent")
+        self.git("fetch", "-q", "--prune", "origin")
+        self.assert_refused("The target origin/parent does not exist", "parent")
+        with patch("builtins.print"), self.assertRaisesRegex(gate.GateError, "origin/parent does not exist"):
+            gate.run_selected("origin/parent", "draft")
+
+    def test_a_target_without_a_common_history_is_refused(self):
+        self.run_gate()
+        self.git("switch", "-q", "--orphan", "unrelated", cwd=self.other)
+        self.commit("unrelated", {"other.txt": "1\n"}, cwd=self.other)
+        self.git("push", "-q", "--force", "origin", "unrelated:master", cwd=self.other)
+        self.git("fetch", "-q", "origin")
+        self.assert_refused("0 merge bases")
+
+    def test_several_merge_bases_are_refused(self):
+        self.run_gate()
+        self.merge_on_target()
+        before = self.git("rev-parse", "origin/master")
+        self.git("fetch", "-q", "origin", cwd=self.other)
+        self.git("merge", "-q", "-m", "take the task", "origin/task", cwd=self.other)
+        self.merge_on_target()
+        self.git("merge", "-q", "-m", "take the old target", before)
+        self.assertEqual(2, len(self.git("merge-base", "--all", "origin/master", "HEAD").splitlines()))
+        self.assert_refused("2 merge bases")
+        with patch("builtins.print"), self.assertRaisesRegex(gate.GateError, "2 merge bases"):
+            gate.run_selected("origin/master", "draft")
+
+    def test_a_receipt_without_target_or_merge_base_is_refused(self):
+        receipt = self.run_gate()
+        for field in ("target", "diff_base_sha"):
+            with self.subTest(field=field):
+                gate.RECEIPT.write_text(json.dumps({name: value for name, value in receipt.items() if name != field}))
+                self.assert_refused("older version of the gate")
+                self.assert_reuse(False)
+
+    def test_the_complete_gate_checks_whitespace_only_in_the_change_of_the_branch(self):
+        self.merge_on_target({"notes.txt": "trailing\n"})
+        self.run_gate(profile="pr")
+        check = next(call.args[1] for call in self.execute.call_args_list if call.args[0] == "diff-check")
+        self.assertEqual(0, subprocess.run(check, cwd=self.root, capture_output=True).returncode)
+        self.commit("own whitespace", {"lib.fs": "let lib = 3 \n"})
+        self.assertNotEqual(0, subprocess.run(check, cwd=self.root, capture_output=True).returncode)
 
 
 if __name__ == "__main__":

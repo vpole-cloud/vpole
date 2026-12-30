@@ -300,8 +300,9 @@ must all pass without skips or filters. The one filter is the gate's own E2E stu
 count with their method). Unselected lanes are not claimed as passed.
 
 The receipt can retain successful behavioral results across a later committed docs/proven-formatting
-delta with the same base, while recording both source identities and fresh structural checks. Other
-source/base changes require new relevant evidence. `verify` never silently blesses changed sources.
+delta with the same target and merge base, while recording both source identities and fresh structural checks. Other
+source changes and a new merge base require new relevant evidence; [new commits on the target alone do
+not](agent-delivery.md#local-and-ci-gate-profiles). `verify` never silently blesses changed sources.
 Summaries of failing selected tests must identify the tests and reason.
 
 ## Running tests
