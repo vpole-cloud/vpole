@@ -133,8 +133,14 @@ public sealed class RedisStopKubernetesTests(
             NamespaceName,
             cancellationToken: ct);
         await TestWait.UntilAsync(
-            async token => (await Kubernetes.CoreV1.ListNamespacedPodAsync(NamespaceName, cancellationToken: token))
-                .Items.Count == 0,
+            async token =>
+                (await Kubernetes.CoreV1.ListNamespacedPodAsync(NamespaceName, cancellationToken: token)).Items.Count ==
+                0 &&
+                // The controller writes the status after the pod is gone, and an apply at that moment gets a conflict.
+                (await Kubernetes.AppsV1.ReadNamespacedStatefulSetAsync(
+                    manifest.StatefulSetName,
+                    NamespaceName,
+                    cancellationToken: token)).Status is { Replicas: 0 },
             TimeSpan.FromMinutes(3),
             "Redis did not stop.",
             ct,

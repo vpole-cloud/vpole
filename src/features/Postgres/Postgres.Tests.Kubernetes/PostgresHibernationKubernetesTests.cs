@@ -574,7 +574,8 @@ public sealed class PostgresHibernationKubernetesTests(
 
     /// <summary>
     ///     Asks through the read-write service. Only the connection is tried again. A statement is not, because a second
-    ///     attempt would hide that a synchronous cluster cannot commit.
+    ///     attempt would hide that a synchronous cluster cannot commit. For the same reason a timeout sends no cancellation:
+    ///     PostgreSQL answers it with success, although no standby confirmed the commit.
     /// </summary>
     private async Task<List<string>> QueryAsync(
         Subject subject,
@@ -592,7 +593,8 @@ public sealed class PostgresHibernationKubernetesTests(
                 ct);
             await using var connection = new NpgsqlConnection(
                 $"Host=127.0.0.1;Port={portForward.LocalPort};Database=postgres;Username=postgres;" +
-                $"Password={password};SSL Mode=Disable;Pooling=false;Timeout=5;Command Timeout=120");
+                $"Password={password};SSL Mode=Disable;Pooling=false;Timeout=5;" +
+                "Command Timeout=120;Cancellation Timeout=-1");
             try
             {
                 await connection.OpenAsync(ct);
@@ -651,6 +653,12 @@ public sealed class PostgresHibernationKubernetesTests(
                                 new V1EnvVar { Name = "RUSTFS_CONSOLE_ENABLE", Value = "false" },
                             ],
                             SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: false),
+                            // A port forward ends at the first connection that the server does not accept yet.
+                            ReadinessProbe = new V1Probe
+                            {
+                                TcpSocket = new V1TCPSocketAction { Port = StoragePort },
+                                PeriodSeconds = 2,
+                            },
                             VolumeMounts = [new V1VolumeMount { Name = "data", MountPath = "/data" }],
                         },
                     ],
@@ -672,10 +680,9 @@ public sealed class PostgresHibernationKubernetesTests(
             NamespaceName,
             cancellationToken: ct);
         await TestWait.UntilAsync(
-            async token => (await Kubernetes.CoreV1.ReadNamespacedPodAsync(
-                StorageServer,
-                NamespaceName,
-                cancellationToken: token)).Status?.Phase == "Running",
+            async token =>
+                (await Kubernetes.CoreV1.ReadNamespacedPodAsync(StorageServer, NamespaceName, cancellationToken: token))
+                .Status?.Conditions?.Any(condition => condition is { Type: "Ready", Status: "True" }) == true,
             TimeSpan.FromMinutes(5),
             "The S3 server did not start.",
             ct,

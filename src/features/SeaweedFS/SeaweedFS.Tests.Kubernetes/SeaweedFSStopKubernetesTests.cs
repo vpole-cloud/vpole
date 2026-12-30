@@ -1,12 +1,14 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
 using k8s;
+using k8s.Autorest;
 using k8s.Models;
 using MongoDB.Bson;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -135,12 +137,12 @@ public sealed class SeaweedFSStopKubernetesTests(
         var limit = TimeSpan.FromMinutes(6);
         if (options.Mode == SeaweedFSMode.Replicated)
             await UntilAsync(
-                () => objects.DeleteAsync(SeaweedFSObjectKind.Repair, $"{options.Name}-repair", ct),
+                () => DeleteAsync(objects, SeaweedFSObjectKind.Repair, $"{options.Name}-repair", ct),
                 "The repair script did not go away.",
                 limit,
                 ct);
         await UntilAsync(
-            () => objects.DeleteAsync(SeaweedFSObjectKind.Cluster, options.Name, ct),
+            () => DeleteAsync(objects, SeaweedFSObjectKind.Cluster, options.Name, ct),
             "The Seaweed object did not go away.",
             limit,
             ct);
@@ -156,6 +158,23 @@ public sealed class SeaweedFSStopKubernetesTests(
         }
 
         await UntilAsync(async () => (await PodsAsync(ct)).Count == 0, "A pod did not stop.", limit, ct);
+    }
+
+    /// <summary>The operator can write the status between the read and the deletion. Then the next attempt deletes.</summary>
+    private static async Task<bool> DeleteAsync(
+        SeaweedFSCustomObjects objects,
+        SeaweedFSObjectKind kind,
+        string name,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await objects.DeleteAsync(kind, name, ct);
+        }
+        catch (HttpOperationException error) when (error.Response.StatusCode == HttpStatusCode.Conflict)
+        {
+            return false;
+        }
     }
 
     private async Task AssertStaysStoppedAsync(TimeSpan period, CancellationToken ct)
