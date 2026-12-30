@@ -455,8 +455,8 @@ function handlerProblems(
   return problems
 }
 
-const isVariableName = (name: string) => /^[\p{L}_][\p{L}\p{Nd}_]*$/u.test(name)
-const isReserved = (name: string) =>
+export const isVariableName = (name: string) => /^[\p{L}_][\p{L}\p{Nd}_]*$/u.test(name)
+export const isReserved = (name: string) =>
   /^(?:PoleFunctions__.*|ASPNETCORE_URLS|DOTNET_EnableDiagnostics)$/i.test(name)
 
 /**

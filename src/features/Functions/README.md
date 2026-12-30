@@ -350,8 +350,8 @@ keys; the runtime waits for those projections and retains previous references un
 - An active revision serves while its `ResourceDeployment` is applied, verified or updated, and stops
   when that deployment has failed. During each automatic retry of a failed deployment it serves again.
 - Scaling is owned by the Pole runtime; KEDA, Knative, and Kubernetes HPA are not integrated.
-- The console creates, changes and deletes functions and shows their runs and releases. Connecting a function to a
-  resource still needs the API or Git.
+- The console creates, changes, connects and deletes functions and shows their runs and releases. Starting a run by
+  hand has no API yet.
 
 ## Tests
 

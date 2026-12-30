@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useEffect } from 'react'
+import { useEffect, useEffectEvent } from 'react'
 import { useRealtimeInterest } from '../realtime/context'
 import { usePageVisible } from '../realtime/usePageVisible'
 import type { RealtimeSubscription } from '../realtime/types'
@@ -15,10 +15,12 @@ export function useVisibleRefresh(
   const visible = usePageVisible()
   const covered = useRealtimeInterest(realtime, active && visible)
   const interval = covered ? 60000 : milliseconds
+  // A page that renders more often than this interval must not start it again each time.
+  const latest = useEffectEvent(() => void refresh())
   useEffect(() => {
     if (!active) return
     const reconnect = () => {
-      if (!document.hidden) void refresh()
+      if (!document.hidden) latest()
     }
     const timer = window.setInterval(reconnect, interval)
     document.addEventListener('visibilitychange', reconnect)
@@ -28,5 +30,5 @@ export function useVisibleRefresh(
       document.removeEventListener('visibilitychange', reconnect)
       window.removeEventListener('online', reconnect)
     }
-  }, [active, refresh, interval])
+  }, [active, interval])
 }

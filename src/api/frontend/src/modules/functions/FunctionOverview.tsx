@@ -108,6 +108,7 @@ export function FunctionOverview({
             resourceGroupId={resourceGroupId}
             secretIds={secrets?.map(({ secretId }) => secretId)}
             nothing="This function uses no other resource."
+            action={<a href={navigation.href('functions', id, 'connections')}>All connections</a>}
           />
         )}
       </div>

@@ -171,7 +171,10 @@ function ConnectService({
   seesAll,
   onChanged,
   ...form
-}: Omit<ConnectResourceProps, 'source' | 'variables' | 'writes' | 'rollout'> & {
+}: Omit<
+  ConnectResourceProps,
+  'source' | 'variables' | 'writes' | 'rollout' | 'started' | 'saveLabel'
+> & {
   opened: ConnectedResource | undefined
   service: WebService
   seesAll: boolean
@@ -201,6 +204,8 @@ function ConnectService({
       {...form}
       source={sourceOf(service)}
       variables={variables}
+      started={`${service.name} rolls out now`}
+      saveLabel="Save and roll out"
       writes={{ ...writes, refusal: connectionRefusal }}
       rollout={
         replicas === 1

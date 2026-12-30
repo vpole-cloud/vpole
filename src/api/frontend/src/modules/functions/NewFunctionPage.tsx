@@ -536,6 +536,9 @@ function NewFunctionForm() {
             </dd>
           </div>
         </dl>
+        <p className="field__hint">
+          You can connect databases and secrets after the function is created.
+        </p>
         {/* The reason stands beside the button too: its field can be far away, most of all on a phone. */}
         {error instanceof Error && <Notice tone="error">{creationRefusal(error)}</Notice>}
         <MissingRequirements fields={required} />

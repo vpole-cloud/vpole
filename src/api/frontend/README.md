@@ -401,13 +401,14 @@ the service with a draft asks first.
 `modules/connections` holds what the section Connections of every application shares: the list, the form, the choice
 of a resource, and the commands that open and close the access. It gets the application as a `ConnectionSource`. How
 the variables of an application follow a connection, and how they are saved, stays in the module of the application;
-for a web service that is `connections.ts` and `useConnectionWrites.ts`.
+for a web service that is `connections.ts` and `useConnectionWrites.ts`, for a function `functionConnections.ts` and
+`useFunctionConnectionWrites.ts`.
 
 A created service opens on its page, one built from Git on its deployments. `Deployed` reports reconciliation, not
 observed application readiness, so the page of a service says "Ready" only from a fresh observation.
 
 Functions have a list and one page per function (`pole/function-app`) with the sections Overview, Runs,
-Deployments and Activity. The console calls a revision of a function a release, and an invocation of a timer a run. `modules/functions` holds:
+Deployments, Connections, Configuration and Activity. The console calls a revision of a function a release, and an invocation of a timer a run. `modules/functions` holds:
 
 - `model.ts`: the words for a state and a failure, and the sums of the usage. A function is "Ready" again after a
   failed update, so only its newest release tells about the failure. The server counts failed attempts, not failed
@@ -419,6 +420,15 @@ Deployments and Activity. The console calls a revision of a function a release, 
   server applies it. The page has at most the 200 newest runs, so it offers no other filter.
 - `releaseModel.ts`: what a release changed against the one before it, compared in the console. It names variables
   and never their values.
+- `configurationModel.ts`: the settings of a function as the form holds them, what is wrong with them, and the spec that
+  a save sends.
+- `functionConnections.ts`: the variables that come from a connection. A function has only plain variables and those
+  of secrets, so the host and the port are copied. Nothing links a copy to its connection: the page calls a variable a
+  copy of the host only while both values are equal, and "Disconnect" leaves the copies.
+- `FunctionConnections.tsx`: "Disconnect" first saves the function without the variables of the secret, waits until
+  that release is live, and only then removes the access. A sleeping release needs its secrets to start again, so the
+  access stays when the new release fails. The page removes the access by itself only while the reader who asked for it
+  has it open; after a reload it asks again.
 - `AttemptsChart.tsx`: the attempts of 24 hours as columns, with the same numbers as a table.
 
 Functions have no realtime topic, so an open page asks the server again. The message of a failure can come from the

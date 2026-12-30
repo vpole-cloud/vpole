@@ -8,7 +8,7 @@ import type { ConsumerSecretBinding, SecretMetadata } from '../secrets/types'
 import type { ResourceConnection } from './types'
 
 export const secretType = 'pole/secret'
-/** The resources that a service can connect to, with the names that commands give their kinds. */
+/** The resources that an application can connect to, with the names that commands give their kinds. */
 export const connectableKinds: Record<string, { kind: string; label: string }> = {
   'pole/postgresql': { kind: 'PostgresCluster', label: 'PostgreSQL' },
   'pole/redis': { kind: 'RedisService', label: 'Redis' },
@@ -40,11 +40,14 @@ export interface ConnectionSource {
   /** The name that commands give its kind. */
   kind: string
   /** The word for it in a sentence. */
-  noun: 'service'
+  noun: 'service' | 'function'
+  /** Its variables get a copy of the host and other values, and do not follow the resource. */
+  copies?: true
   id: string
   name: string
   resourceGroupId: string
-  isolationScopeId: string | null | undefined
+  /** Undefined when nobody told it; the server refuses a secret of another one. */
+  isolationScopeId: string | undefined
 }
 
 /** One resource or Secret that an application uses. A database and its password are one. */
@@ -56,6 +59,8 @@ export interface ConnectedResource {
   networks: ResourceConnection[]
   secrets: ConsumerSecretBinding[]
   variables: BoundVariable[]
+  /** The variables that are exactly a host of `networks`, for an application that copies values. */
+  copied?: string[]
 }
 
 const byName = (left: { name: string | null }, right: { name: string | null }) =>
@@ -83,7 +88,7 @@ export function connectedResources(
   const at = (id: string, type: string, name: string | null) => {
     const known = found.get(id)
     if (known) return known
-    const created = { id, type, name, networks: [], secrets: [], variables: [] }
+    const created: ConnectedResource = { id, type, name, networks: [], secrets: [], variables: [] }
     found.set(id, created)
     return created
   }
@@ -132,7 +137,7 @@ export interface ConnectionState {
 
 export function connectionState(
   { type, networks, secrets, variables }: ConnectedResource,
-  { noun }: Pick<ConnectionSource, 'noun'>,
+  { noun, copies }: Pick<ConnectionSource, 'noun' | 'copies'>,
 ): ConnectionState {
   if (networks.some(({ status }) => status === 'Deleting'))
     return { label: 'Disconnecting', tone: 'neutral' }
@@ -155,7 +160,9 @@ export function connectionState(
     return {
       label: 'Not complete',
       tone: 'warning',
-      detail: `The ${noun} can reach the database, but it has neither its password nor variables.`,
+      detail: copies
+        ? `The ${noun} can reach the database, but it may not read its password.`
+        : `The ${noun} can reach the database, but it has neither its password nor variables.`,
       incomplete: true,
     }
   const missing = secrets.filter(({ secret }) => secret.missingValueKeys?.length)

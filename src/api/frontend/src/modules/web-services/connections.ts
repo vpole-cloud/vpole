@@ -24,7 +24,8 @@ export const sourceOf = ({
   id,
   name,
   resourceGroupId,
-  isolationScopeId,
+  // None is not the same as one that nobody told.
+  isolationScopeId: isolationScopeId ?? '',
 })
 
 /** The variables that follow a connection or name a Secret. */

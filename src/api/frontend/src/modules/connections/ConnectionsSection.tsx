@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useAppServices } from '../../shell/AppContext'
 import { Button, EmptyState, Notice, StatusBadge } from '../../ui/components'
 import type { FormState } from './ConnectResource'
@@ -47,6 +47,7 @@ export function ConnectionsSection({
   seesAll,
   failure,
   locked,
+  describe,
   notices,
   form,
   onRefresh,
@@ -65,6 +66,12 @@ export function ConnectionsSection({
   failure: string
   /** Why the reader cannot connect anything. */
   locked: string | undefined
+  /** What the list says about one connection beside its state. */
+  describe?: (connection: ConnectedResource) => {
+    note?: string
+    disconnectLabel?: string
+    disconnectOff?: boolean
+  }
   /** What the reader has to know before the list. */
   notices?: ReactNode
   form: (form: ConnectionForm) => ReactNode
@@ -157,6 +164,11 @@ export function ConnectionsSection({
                 const { label, tone, detail, incomplete } = connectionState(connection, source)
                 const parts = removableParts(connection, source, tenant)
                 const called = connection.name ?? connection.id
+                const {
+                  note,
+                  disconnectLabel = 'Disconnect',
+                  disconnectOff,
+                } = describe?.(connection) ?? {}
                 const git =
                   connection.networks.some(({ gitOps: status }) => status) ||
                   connection.secrets.some(({ binding }) => binding.gitOps)
@@ -182,9 +194,26 @@ export function ConnectionsSection({
                       <StatusBadge tone={tone}>{label}</StatusBadge>
                       {connection.variables.length > 0 ? (
                         <Names variables={connection.variables} />
+                      ) : source.copies ? (
+                        // Values of a resource can be copied in a way that nobody recognises.
+                        connection.secrets.length > 0 &&
+                        !note && <p>No variable reads its secrets.</p>
                       ) : (
                         <p>No variables use it.</p>
                       )}
+                      {Boolean(connection.copied?.length) && (
+                        <p>
+                          {connection.copied!.map((name, index) => (
+                            <Fragment key={name}>
+                              {index > 0 && ', '}
+                              <code>{name}</code>
+                            </Fragment>
+                          ))}{' '}
+                          {connection.copied!.length === 1 ? 'has a copy' : 'have copies'} of its
+                          host.
+                        </p>
+                      )}
+                      {note && <p>{note}</p>}
                       {detail && <p>{detail}</p>}
                       {connection.networks.flatMap(({ targets }) =>
                         targets.map(({ host, port }) => (
@@ -207,10 +236,11 @@ export function ConnectionsSection({
                       )}
                       {parts.networks.length + parts.secrets.length > 0 && (
                         <Button
-                          aria-label={`Disconnect ${called}`}
+                          aria-label={disconnectLabel.replace('Disconnect', `Disconnect ${called}`)}
+                          disabled={disconnectOff}
                           onClick={() => onDisconnect(connection)}
                         >
-                          Disconnect
+                          {disconnectLabel}
                         </Button>
                       )}
                     </div>

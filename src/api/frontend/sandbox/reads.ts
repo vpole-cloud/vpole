@@ -515,36 +515,54 @@ export const tenantReads = (
   )
   const [checkout] = known.services
   const [orders] = known.postgres
+  const [jobs] = known.functions
+  const checkoutDatabase = known.postgres.find(({ id }) => id === 'pg-checkout')!
+  const savedConnection = (
+    id: string,
+    name: string,
+    sourceType: string,
+    source: { id: string; resourceGroupId: string },
+    database: { id: string; name: string; resourceGroupId: string },
+  ) => ({
+    id,
+    name,
+    sourceResourceType: sourceType,
+    sourceResourceId: source.id,
+    sourceResourceGroupId: source.resourceGroupId,
+    destinationResourceType: 'pole/postgresql',
+    destinationResourceId: database.id,
+    destinationResourceGroupId: database.resourceGroupId,
+    endpointId: 'postgres',
+    status: 'Applied',
+    generation: 1,
+    targets: [
+      {
+        phase: 'Apply',
+        status: 'Applied',
+        host: `${database.name}.${database.resourceGroupId}.svc`,
+        port: 5432,
+        failureCode: null,
+      },
+    ],
+    gitOps: null,
+  })
+  // Another tenant has none of them, so only a request asks for them.
+  const saved = () => [
+    savedConnection('connection-orders', 'orders-database', 'pole/web-service', checkout, orders),
+    savedConnection(
+      'connection-shop-jobs',
+      'shop-jobs-orders',
+      'pole/function-app',
+      jobs,
+      checkoutDatabase,
+    ),
+  ]
   api.on('GET', `${v1}/resource-connections`, (request) => ({
     body: listing(
       request,
-      parameter(request, 'sourceResourceId') === checkout.id
-        ? [
-            {
-              id: 'connection-orders',
-              name: 'orders-database',
-              sourceResourceType: 'pole/web-service',
-              sourceResourceId: checkout.id,
-              sourceResourceGroupId: checkout.resourceGroupId,
-              destinationResourceType: 'pole/postgresql',
-              destinationResourceId: orders.id,
-              destinationResourceGroupId: orders.resourceGroupId,
-              endpointId: 'postgres',
-              status: 'Applied',
-              generation: 1,
-              targets: [
-                {
-                  phase: 'Apply',
-                  status: 'Applied',
-                  host: `${orders.name}.${orders.resourceGroupId}.svc`,
-                  port: 5432,
-                  failureCode: null,
-                },
-              ],
-              gitOps: null,
-            },
-          ]
-        : [],
+      (known.services.length ? saved() : []).filter(
+        ({ sourceResourceId }) => sourceResourceId === parameter(request, 'sourceResourceId'),
+      ),
     ),
   }))
   api.on('GET', `${v1}/resource-connections/endpoints`, (request) => {

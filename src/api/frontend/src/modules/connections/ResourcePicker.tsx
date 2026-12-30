@@ -213,7 +213,7 @@ export function ResourcePicker({
               resourceTypeId: 'pole/postgresql',
               resourceId: 'new',
               group: groupId,
-              query: { connectTo: source.id },
+              query: { connectTo: source.id, connectType: source.type },
             })}
           >
             Create a new database
