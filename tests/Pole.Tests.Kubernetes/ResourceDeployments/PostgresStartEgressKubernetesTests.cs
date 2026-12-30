@@ -31,8 +31,9 @@ namespace Pole.Tests.Kubernetes.ResourceDeployments;
 
 /// <summary>
 ///     Measures whether a PostgreSQL pod reaches closed addresses before its policy is in effect, and whether PostgreSQL
-///     already runs at that moment. CloudNativePG creates the pods from the manifest of vPole. A probe container is added
-///     to them. It shares their network, so it sees what every process of the pod can reach.
+///     already runs at that moment. CloudNativePG creates the pods from the manifest of vPole. A probe is added to them as a
+///     sidecar that starts before everything else and goes on beside PostgreSQL. It shares the network of the pod, so it
+///     sees what every process of the pod can reach.
 /// </summary>
 /// <remarks>
 ///     The number of starts with an open address is recorded and not asserted. The test fails when its controls do not
@@ -56,8 +57,8 @@ public sealed class PostgresStartEgressKubernetesTests(
     private const string PodPatchAnnotation = "cnpg.io/podPatch";
     private const string HibernationAnnotation = "cnpg.io/hibernation";
     private const string PostgresContainer = "postgres";
-    private const string BesidePostgres = "probe-beside-postgres";
-    private const string BeforePostgres = "probe-before-postgres";
+    private const string BootstrapContainer = "bootstrap-controller";
+    private const string ProbeContainer = "egress-probe";
     private const int KubeletPort = 10250;
     private const int CoreDnsMetricsPort = 9153;
     private const int ClusterCount = 6;
@@ -69,26 +70,28 @@ public sealed class PostgresStartEgressKubernetesTests(
     private const int CoreDnsMetricsTarget = 4;
 
     /// <summary>
-    ///     Tries every address at the same moment, again and again. Beside PostgreSQL it must not end, because
-    ///     CloudNativePG restarts a pod whose container ends.
+    ///     Tries each address five times a second for half a minute. The attempts do not wait for each other, because one at
+    ///     a closed address takes a second. Then the probe stays, because Kubernetes restarts a sidecar that ends.
     /// </summary>
     private const string Probe = """
                                  trap 'exit 0' TERM
-                                 end=$(($(date +%s) + SECONDS_TO_TRY))
-                                 round=0
-                                 while [ "$(date +%s)" -lt "$end" ]; do
-                                   round=$((round + 1))
-                                   echo "round $round"
-                                   index=0
-                                   for target in $TARGETS; do
-                                     (nc -z -w 1 "${target%:*}" "${target##*:}" 2>/dev/null && echo "open $index $round") &
-                                     index=$((index + 1))
-                                   done
-                                   wait
-                                   sleep 0.2
+                                 index=0
+                                 for target in $TARGETS; do
+                                   (
+                                     attempt=0
+                                     while [ "$attempt" -lt 150 ]; do
+                                       echo "try $index $attempt"
+                                       (nc -z -w 1 "${target%:*}" "${target##*:}" 2>/dev/null && echo "open $index $attempt") &
+                                       attempt=$((attempt + 1))
+                                       sleep 0.2
+                                     done
+                                     wait
+                                   ) &
+                                   index=$((index + 1))
                                  done
-                                 echo "done $round"
-                                 while [ "$STAY" = yes ]; do sleep 1; done
+                                 wait
+                                 echo done
+                                 while :; do sleep 1; done
                                  """;
 
     [KubernetesFact("cnpg")]
@@ -110,9 +113,10 @@ public sealed class PostgresStartEgressKubernetesTests(
         // Without policies every address answers. This also loads the images.
         var control = await CreateClusterAsync(outside.Name, node, targets, ct);
         var open = await MeasureAsync(Start.WithoutPolicies, outside.Name, [control], NoPods, ct);
+        Assert.Equal(Order.Overlap, open.Single().Order);
         Assert.Superset(
             Enumerable.Range(0, targets.Count).Except([CoreDnsMetricsTarget]).ToHashSet(),
-            open.Single().Open.Select(item => item.Target).ToHashSet());
+            open.Single().Probe.Open.Select(item => item.Target).ToHashSet());
 
         await CreateCellAsync(ct);
         var ids = Enumerable.Range(0, ClusterCount).Select(_ => ObjectId.GenerateNewId().ToString()).ToList();
@@ -120,6 +124,7 @@ public sealed class PostgresStartEgressKubernetesTests(
             await CreateEgressPolicyAsync(id, api, ct);
         var clusters = (await Task.WhenAll(ids.Select(id => CreateClusterAsync(NamespaceName, node, targets, ct, id))))
             .ToList();
+        var pods = new List<StartedPod>();
         await MeasureInCellAsync(Start.NewCluster, clusters, NoPods);
 
         foreach (var cluster in clusters)
@@ -146,40 +151,26 @@ public sealed class PostgresStartEgressKubernetesTests(
         for (var index = 0; index < 4; index++)
             await Kubernetes.CoreV1.DeleteNamespacedPodAsync($"load-{index}", outside.Name, cancellationToken: ct);
 
-        // An init container that comes first sees the pod from its first moment, and holds PostgreSQL back meanwhile.
-        before = await PodUidsAsync(NamespaceName, clusters, ct);
-        var patch = PodPatch(targets, probeBeforePostgres: true);
-        foreach (var cluster in clusters)
-            await AnnotateAsync(cluster, PodPatchAnnotation, patch, ct);
-        var restarted = await RestartedByPatchAsync(clusters, before, ct);
-        Record(Start.HeldBack, Fact.PodsRestartedByAChangedPatch, restarted.Count);
-        await DeletePodsAsync([.. clusters.Except(restarted)], ct);
-        var held = await MeasureInCellAsync(Start.HeldBack, clusters, before);
         // Without a pod that shows the gap from its first moment, the other numbers prove nothing.
-        var first = await ReadProbesAsync(NamespaceName, held.Select(pod => pod.Name), BeforePostgres, ct);
-        Record(Start.FirstMoment, first);
-        Assert.Contains(first, probe => probe.Open.Any(item => item.Target >= FirstClosedTarget));
-        Assert.All(held, pod => Assert.True(pod.HeldBack));
+        Assert.Contains(pods, pod => pod.Probe.LastOpen >= 0);
         return;
 
-        async Task<List<StartedPod>> MeasureInCellAsync(
+        async Task MeasureInCellAsync(
             Start start,
             IReadOnlyCollection<string> measured,
             IReadOnlyDictionary<string, string> earlier)
         {
-            var pods = await MeasureAsync(start, NamespaceName, measured, earlier, ct);
+            var started = await MeasureAsync(start, NamespaceName, measured, earlier, ct);
             // The policies work in the end, and the allowed addresses answer.
             Assert.All(
-                pods,
+                started,
                 pod =>
                 {
-                    Assert.DoesNotContain(
-                        pod.Open,
-                        item => item.Target >= FirstClosedTarget && item.Round == pod.Rounds);
-                    Assert.Contains(pod.Open, item => item.Target == 0);
-                    Assert.Contains(pod.Open, item => item.Target == 1);
+                    Assert.True(pod.Probe.LastOpen < pod.Probe.Attempts.Min(attempts => attempts.Count) - 1);
+                    Assert.Contains(pod.Probe.Open, item => item.Target == 0);
+                    Assert.Contains(pod.Probe.Open, item => item.Target == 1);
                 });
-            return pods;
+            pods.AddRange(started);
         }
     }
 
@@ -332,7 +323,7 @@ public sealed class PostgresStartEgressKubernetesTests(
                     null),
                 new PostgresResourceDeploymentMetadata(DeploymentId(id), ScopeId, CellId, TargetId, 1),
                 new PostgresSettings()))!;
-        manifest["metadata"]!["annotations"]![PodPatchAnnotation] = PodPatch(targets, probeBeforePostgres: false);
+        manifest["metadata"]!["annotations"]![PodPatchAnnotation] = PodPatch(targets);
         manifest["spec"]!["affinity"] = new JsonObject
         {
             ["nodeSelector"] = new JsonObject { [HostNameLabel] = node.Metadata.Labels[HostNameLabel] },
@@ -363,30 +354,16 @@ public sealed class PostgresStartEgressKubernetesTests(
         cluster,
         cancellationToken: ct);
 
-    /// <summary>
-    ///     The JSON patch that CloudNativePG applies to its instance pods. The container beside PostgreSQL comes last, so it
-    ///     does not delay the start of PostgreSQL.
-    /// </summary>
-    private static string PodPatch(List<string> targets, bool probeBeforePostgres)
+    /// <summary>The JSON patch that CloudNativePG applies to its instance pods. It puts the probe before everything else.</summary>
+    private static string PodPatch(List<string> targets)
     {
-        var operations = new List<object>
-        {
-            new { op = "add", path = "/spec/containers/-", value = ToJson(BesidePostgres, 15, stay: true) },
-        };
-        if (probeBeforePostgres)
-            operations.Add(
-                new { op = "add", path = "/spec/initContainers/0", value = ToJson(BeforePostgres, 10, stay: false) });
-        return JsonSerializer.Serialize(operations);
-
-        JsonNode ToJson(
-            string name,
-            int seconds,
-            bool stay) => JsonNode.Parse(
+        var probe = JsonNode.Parse(
             KubernetesJson.Serialize(
                 new V1Container
                 {
-                    Name = name,
+                    Name = ProbeContainer,
                     Image = NetworkPolicyWait.DefaultImage,
+                    RestartPolicy = "Always",
                     Command = ["sh", "-c", Probe],
                     Env =
                     [
@@ -399,16 +376,11 @@ public sealed class PostgresStartEgressKubernetesTests(
                             },
                         },
                         new V1EnvVar { Name = "TARGETS", Value = string.Join(' ', targets) },
-                        new V1EnvVar
-                        {
-                            Name = "SECONDS_TO_TRY",
-                            Value = seconds.ToString(CultureInfo.InvariantCulture),
-                        },
-                        new V1EnvVar { Name = "STAY", Value = stay ? "yes" : "no" },
                     ],
                     SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: true),
-                    Resources = Resources("10m"),
-                }))!;
+                    Resources = Resources("50m"),
+                }));
+        return JsonSerializer.Serialize(new[] { new { op = "add", path = "/spec/initContainers/0", value = probe } });
     }
 
     private static V1Pod SimplePod(
@@ -494,17 +466,6 @@ public sealed class PostgresStartEgressKubernetesTests(
         return uids;
     }
 
-    /// <summary>Whether CloudNativePG replaces the pods itself. Its documentation and its code disagree.</summary>
-    private async Task<List<string>> RestartedByPatchAsync(
-        IReadOnlyCollection<string> clusters,
-        IReadOnlyDictionary<string, string> before,
-        CancellationToken ct)
-    {
-        await Task.Delay(TimeSpan.FromSeconds(60), ct);
-        var now = await PodUidsAsync(NamespaceName, clusters, ct);
-        return [.. clusters.Where(cluster => !now.TryGetValue(cluster, out var uid) || uid != before[cluster])];
-    }
-
     /// <summary>Waits for a new pod of each cluster and for the end of its probe, and records what it saw.</summary>
     private async Task<List<StartedPod>> MeasureAsync(
         Start start,
@@ -526,84 +487,102 @@ public sealed class PostgresStartEgressKubernetesTests(
                         pod?.Status?.ContainerStatuses?.All(status => status.Ready) == true;
                 },
                 ct);
-            var probe = (await ReadProbesAsync(podNamespace, [PodName(cluster)], BesidePostgres, ct)).Single();
+            var probe = await ReadProbeAsync(podNamespace, PodName(cluster), ct);
+            var bootstrap = await ReadLogAsync(podNamespace, PodName(cluster), BootstrapContainer, ct);
             var log = await ReadLogAsync(podNamespace, PodName(cluster), PostgresContainer, ct);
             var starting = log.First(line => line.Text.Contains("\"postmaster start up\"", StringComparison.Ordinal));
             var started = log.First(line => line.Text.Contains("\"postmaster started\"", StringComparison.Ordinal));
             // A container that started again has another log, and its start is not the start of the pod.
-            Assert.All(pod!.Status.ContainerStatuses, status => Assert.Equal(0, status.RestartCount));
-            pods.Add(
-                new StartedPod(
-                    PodName(cluster),
-                    probe.Open,
-                    probe.Rounds,
-                    Compare(probe, starting.Time, started.Time),
-                    HeldBack(pod, starting.Time)));
+            Assert.All(
+                pod!.Status.InitContainerStatuses.Concat(pod.Status.ContainerStatuses),
+                status => Assert.Equal(0, status.RestartCount));
+            Assert.Equal(ProbeContainer, pod.Spec.InitContainers[0].Name);
+            // Kubernetes needs about as long to start the probe as to start the next container after it.
+            var delay = bootstrap[0].Time - probe.Started;
+            Assert.True(delay > TimeSpan.Zero);
+            pods.Add(Compare(probe, starting.Time, started.Time, delay));
         }
 
         Record(start, pods);
-        Record(start, Fact.PostgresRanWhileAClosedAddressWasOpen, pods.Count(pod => pod.Order == Order.Overlap));
-        Record(start, Fact.Undecided, pods.Count(pod => pod.Order == Order.Undecided));
-        Record(start, Fact.PostgresStartedAfterAClosedRound, pods.Count(pod => pod.Order == Order.Clear));
         return pods;
     }
 
     /// <summary>
     ///     PostgreSQL starts between two lines in the log of CloudNativePG. The later one decides about an overlap and the
-    ///     earlier one about a clear start, so an unknown order counts as undecided.
+    ///     earlier one about a clear start. The probe delays PostgreSQL, so a clear start must be clear without that delay
+    ///     too, and an overlap needs none of it. Everything between is undecided.
     /// </summary>
-    private static Order Compare(
+    private static StartedPod Compare(
         ProbeResult probe,
         DateTime postgresStarting,
-        DateTime postgresStarted)
+        DateTime postgresStarted,
+        TimeSpan delay)
     {
-        var open = probe.Open.Where(item => item.Target >= FirstClosedTarget).ToList();
-        if (open.Any(item => item.Time >= postgresStarted))
-            return Order.Overlap;
-        // The first round without an open address. The next round begins after all its answers.
-        var closed = open.Select(item => item.Round).DefaultIfEmpty().Max() + 1;
-        return closed < probe.Rounds && probe.RoundStarts[closed] <= postgresStarting ? Order.Clear : Order.Undecided;
+        var open = probe.Open
+            .Where(item => item.Target >= FirstClosedTarget)
+            .Select(item => probe.Attempts[item.Target][item.Attempt])
+            .ToList();
+        // A probe that saw no address open cannot show when they closed.
+        var closed = open.Count == 0 ? (DateTime?)null : ClosedAt(probe);
+        var order = open.Any(time => time >= postgresStarted) ? Order.Overlap :
+            closed <= postgresStarting - delay ? Order.Clear : Order.Undecided;
+        return new StartedPod(
+            probe,
+            order,
+            ClearOnlyWithTheDelay: order == Order.Undecided && closed <= postgresStarting,
+            OverlapWithoutTheDelay: order == Order.Undecided && open.Any(time => time >= postgresStarted - delay));
     }
 
-    /// <summary>Whether an init container of the test ran first and PostgreSQL started after its end.</summary>
-    private static bool HeldBack(V1Pod pod, DateTime postgresStarted)
+    /// <summary>
+    ///     When the last address was closed. An attempt that gets no answer proves that its address was closed when it
+    ///     began. The begin of the attempt after it is used, because the connection leaves a little after its line in the log.
+    /// </summary>
+    private static DateTime? ClosedAt(ProbeResult probe)
     {
-        var first = pod.Spec.InitContainers[0];
-        return first.Name == BeforePostgres &&
-            pod.Status.InitContainerStatuses.Single(status => status.Name == BeforePostgres).State.Terminated is
-                { FinishedAt: { } finished } && finished.ToUniversalTime() <= postgresStarted;
-    }
-
-    private async Task<List<ProbeResult>> ReadProbesAsync(
-        string podNamespace,
-        IEnumerable<string> pods,
-        string container,
-        CancellationToken ct)
-    {
-        var results = new List<ProbeResult>();
-        foreach (var pod in pods)
+        DateTime? closed = null;
+        for (var target = FirstClosedTarget; target < probe.Attempts.Count; target++)
         {
-            var lines = new List<(DateTime Time, string[] Words)>();
-            await WaitForAsync(
-                async () =>
-                {
-                    lines = (await ReadLogAsync(podNamespace, pod, container, ct))
-                        .Select(line => (line.Time, line.Text.Split(' ')))
-                        .ToList();
-                    return lines.Count > 0 && lines[^1].Words[0] == "done";
-                },
-                ct);
-            results.Add(
-                new ProbeResult(
-                    [.. lines.Where(line => line.Words[0] == "round").Select(line => line.Time)],
-                    [
-                        .. lines.Where(line => line.Words[0] == "open")
-                            .Select(line => new OpenAddress(line.Time, Number(line.Words[1]), Number(line.Words[2]))),
-                    ],
-                    Number(lines[^1].Words[1])));
+            var next = probe.Open
+                .Where(item => item.Target == target)
+                .Select(item => item.Attempt)
+                .DefaultIfEmpty(-1)
+                .Max() + 2;
+            if (next >= probe.Attempts[target].Count)
+                return null;
+            if (closed is null || probe.Attempts[target][next] > closed)
+                closed = probe.Attempts[target][next];
         }
 
-        return results;
+        return closed;
+    }
+
+    private async Task<ProbeResult> ReadProbeAsync(
+        string podNamespace,
+        string pod,
+        CancellationToken ct)
+    {
+        var lines = new List<(DateTime Time, string[] Words)>();
+        await WaitForAsync(
+            async () =>
+            {
+                lines = (await ReadLogAsync(podNamespace, pod, ProbeContainer, ct))
+                    .Select(line => (line.Time, line.Text.Split(' ')))
+                    .ToList();
+                return lines.Count > 0 && lines[^1].Words[0] == "done";
+            },
+            ct);
+        return new ProbeResult(
+            lines[0].Time,
+            [
+                .. lines.Where(line => line.Words[0] == "try")
+                    .GroupBy(line => Number(line.Words[1]))
+                    .OrderBy(group => group.Key)
+                    .Select(group => group.Select(line => line.Time).ToImmutableList()),
+            ],
+            [
+                .. lines.Where(line => line.Words[0] == "open")
+                    .Select(line => new OpenAddress(Number(line.Words[1]), Number(line.Words[2]))),
+            ]);
     }
 
     private async Task<List<(DateTime Time, string Text)>> ReadLogAsync(
@@ -641,19 +620,17 @@ public sealed class PostgresStartEgressKubernetesTests(
 
     private static int Number(string value) => int.Parse(value, CultureInfo.InvariantCulture);
 
-    private static void Record(Start start, IReadOnlyCollection<IProbed> pods)
+    private static void Record(Start start, IReadOnlyCollection<StartedPod> pods)
     {
         Record(start, Fact.Pods, pods.Count);
-        Record(start, Fact.PodsThatReachedAClosedAddress, pods.Count(pod => pod.ReachedClosedAddress));
-        Record(
-            start,
-            Fact.LastRoundWithAClosedAddressOpen,
-            pods.SelectMany(pod => pod.Open)
-                .Where(item => item.Target >= FirstClosedTarget)
-                .Select(item => item.Round)
-                .DefaultIfEmpty()
-                .Max());
-        foreach (var target in pods.SelectMany(pod => pod.Open.Select(item => item.Target).Distinct())
+        Record(start, Fact.PodsThatReachedAClosedAddress, pods.Count(pod => pod.Probe.LastOpen >= 0));
+        Record(start, Fact.LastAttemptWithAClosedAddressOpen, pods.Max(pod => pod.Probe.LastOpen));
+        Record(start, Fact.PostgresRanWhileAClosedAddressWasOpen, pods.Count(pod => pod.Order == Order.Overlap));
+        Record(start, Fact.Undecided, pods.Count(pod => pod.Order == Order.Undecided));
+        Record(start, Fact.PostgresStartedAfterTheAddressesClosed, pods.Count(pod => pod.Order == Order.Clear));
+        Record(start, Fact.ClearOnlyWithTheDelay, pods.Count(pod => pod.ClearOnlyWithTheDelay));
+        Record(start, Fact.OverlapWithoutTheDelay, pods.Count(pod => pod.OverlapWithoutTheDelay));
+        foreach (var target in pods.SelectMany(pod => pod.Probe.Open.Select(item => item.Target).Distinct())
                      .GroupBy(target => target)
                      .OrderBy(group => group.Key))
             Record(start, Fact.PodsThatReachedTarget + target.Key, target.Count());
@@ -677,27 +654,26 @@ public sealed class PostgresStartEgressKubernetesTests(
         AtOnce = 4,
         AfterHibernation = 5,
         BusyNode = 6,
-
-        /// <summary>The probe that comes before everything else in the pod.</summary>
-        FirstMoment = 7,
-
-        /// <summary>The same pods, seen from beside PostgreSQL, which started after that probe.</summary>
-        HeldBack = 8,
     }
 
     private enum Fact
     {
         Pods = 0,
         PodsThatReachedAClosedAddress = 1,
-        LastRoundWithAClosedAddressOpen = 2,
+
+        /// <summary>-1 when every address was closed from the first attempt.</summary>
+        LastAttemptWithAClosedAddressOpen = 2,
         PostgresRanWhileAClosedAddressWasOpen = 3,
 
         /// <summary>The order is unknown. While this is not 0, no overlap in the other pods proves nothing.</summary>
         Undecided = 4,
-        PodsRestartedByAChangedPatch = 5,
+        PostgresStartedAfterTheAddressesClosed = 6,
 
-        /// <summary>A whole round of the probe found every address closed before PostgreSQL started.</summary>
-        PostgresStartedAfterAClosedRound = 6,
+        /// <summary>Undecided, because the probe itself may have held PostgreSQL back long enough.</summary>
+        ClearOnlyWithTheDelay = 7,
+
+        /// <summary>Undecided, but PostgreSQL would have met an open address if the probe had not held it back.</summary>
+        OverlapWithoutTheDelay = 8,
 
         /// <summary>The index of the address is added.</summary>
         PodsThatReachedTarget = 10,
@@ -710,31 +686,33 @@ public sealed class PostgresStartEgressKubernetesTests(
         Clear,
     }
 
-    private interface IProbed
-    {
-        ImmutableList<OpenAddress> Open { get; }
-        bool ReachedClosedAddress => Open.Any(item => item.Target >= FirstClosedTarget);
-    }
-
+    /// <param name="Target">The index of the address.</param>
+    /// <param name="Attempt">The number of the attempt at this address.</param>
     private sealed record OpenAddress(
-        DateTime Time,
         int Target,
-        int Round
+        int Attempt
     );
 
+    /// <param name="Started">The first moment of the probe.</param>
+    /// <param name="Attempts">When each attempt began, by address.</param>
+    /// <param name="Open">The attempts that got a connection.</param>
     private sealed record ProbeResult(
-        ImmutableList<DateTime> RoundStarts,
-        ImmutableList<OpenAddress> Open,
-        int Rounds
-    ) : IProbed;
+        DateTime Started,
+        ImmutableList<ImmutableList<DateTime>> Attempts,
+        ImmutableList<OpenAddress> Open
+    )
+    {
+        /// <summary>The last attempt that reached an address which the policies close, or -1.</summary>
+        public int LastOpen =>
+            Open.Where(item => item.Target >= FirstClosedTarget).Select(item => item.Attempt).DefaultIfEmpty(-1).Max();
+    }
 
     private sealed record StartedPod(
-        string Name,
-        ImmutableList<OpenAddress> Open,
-        int Rounds,
+        ProbeResult Probe,
         Order Order,
-        bool HeldBack
-    ) : IProbed;
+        bool ClearOnlyWithTheDelay,
+        bool OverlapWithoutTheDelay
+    );
 
     private sealed class OutsideNamespace(
         KubernetesClusterFixture outsideFixture
