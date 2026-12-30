@@ -16,7 +16,11 @@ public sealed record BackupCatalogCredentials(
     public override string ToString() => "BackupCatalogCredentials([REDACTED])";
 }
 
+/// <param name="DeploymentTargetId">Its settings say which private addresses the control plane may connect to.</param>
+/// <param name="Archive">Where the copies are.</param>
+/// <param name="Credentials">Access to the bucket.</param>
 public sealed record ListBackupCatalogRequest(
+    string DeploymentTargetId,
     BackupArchiveLocation Archive,
     BackupCatalogCredentials Credentials
 );

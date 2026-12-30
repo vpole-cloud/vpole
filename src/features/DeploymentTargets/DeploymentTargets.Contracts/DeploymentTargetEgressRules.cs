@@ -14,7 +14,7 @@ public static class DeploymentTargetEgressRules
 
     // The IPv4 blocks that IANA registers as not globally reachable, multicast and reserved addresses,
     // and platform endpoints outside these blocks.
-    private static readonly IPNetwork[] NonPublicRanges =
+    internal static readonly IPNetwork[] NonPublicRanges =
     [
         IPNetwork.Parse("0.0.0.0/8"),
         IPNetwork.Parse("10.0.0.0/8"),

@@ -61,6 +61,7 @@ public static class BackupsFeature
         services.AddScoped<CreateBackupArchive>();
         services.AddScoped<RetireBackupArchive>();
         services.AddScoped<BackupPolicyWrites>();
+        services.AddSingleton<BackupCatalogReadLimit>();
         services.AddScoped<BackupArchiveAccess>();
         services.AddScoped<RequestManualBackup>();
         services.AddScoped<RequestBackupRestore>();

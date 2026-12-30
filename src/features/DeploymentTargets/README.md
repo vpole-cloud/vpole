@@ -72,6 +72,9 @@ No other tenant request, response or problem names the target. An architecture t
   not changed. GitOps declarations, placements and observation writers use them.
 - **References** register or remove the use of a target in the owner's transaction. Runtime cells, compute profiles,
   storage profiles, domain zones, and Private Access sessions and gateways register references.
+- **`DeploymentTargetConnectionRules`** says whether Pole itself may connect to an address that a tenant chose: a public
+  one, or one that a [CIDR destination](../../../docs/deployment-targets.md#backup-storage) lists with its port. Use it for
+  every such connection, at the moment of connecting.
 - **`IKubernetesClientProvider`** supplies the Kubernetes client of a target. `GetForCleanupAsync` also works for a
   disabled target, and its callers may remove only resources they own.
 

@@ -124,6 +124,10 @@ timestamp. Each restore uses a fresh password and checks the recovered rows over
 the namespace UID and ownership labels before deletion. The script requires curl with AWS SigV4 support,
 Python 3, OpenSSL, jq, and the same runtime and tooling as `lab.sh`.
 
+The E2E backup scenario connects to its storage through the address of the cluster node, from the pods and from the host.
+Docker on Linux gives the host a route to this address. Rootless Podman does not, so this scenario needs a lab with
+Docker on Linux, as in CI.
+
 Plain `dotnet test` expects the full profile. Use project or trait filters when deliberately working
 with a smaller profile.
 

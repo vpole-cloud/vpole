@@ -24,7 +24,8 @@ public union ResolveBackupArchiveProjectionOutcome(BackupCredentialProjection, B
 
 public sealed class BackupArchiveAccess(
     ReadConsumerSecretValues read,
-    EnsureConsumerSecretProjections projections
+    EnsureConsumerSecretProjections projections,
+    BackupCatalogReadLimit reads
 )
 {
     public async Task<ReadAuthorizedBackupCatalogOutcome> ListAsync(
@@ -32,6 +33,9 @@ public sealed class BackupArchiveAccess(
         IBackupProvider provider,
         CancellationToken ct)
     {
+        using var turn = await reads.WaitAsync(archive.TenantId, ct);
+        if (turn is null)
+            return new BackupCatalogTimeout();
         var s = archive.Storage;
         var access = await read(
             new(
@@ -46,7 +50,10 @@ public sealed class BackupArchiveAccess(
         if (access is not ConsumerSecretValues credentials)
             return new BackupCatalogCredentialUnavailable();
         var result = await provider.ListAsync(
-            new(Location(archive), new(credentials.Values[s.AccessKeyIdKey], credentials.Values[s.SecretAccessKeyKey])),
+            new(
+                archive.Placement.DeploymentTargetId,
+                Location(archive),
+                new(credentials.Values[s.AccessKeyIdKey], credentials.Values[s.SecretAccessKeyKey])),
             ct);
         return result switch
         {

@@ -175,7 +175,7 @@ Cilium policy.
 | Name                        | Used by                                                                                 | When it is missing                                  |
 | --------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------- |
 | `kubernetes-api`            | CloudNativePG inside PostgreSQL and replicated SeaweedFS pods                           | These resources are not applied and report a reason |
-| `backup-storage`            | PostgreSQL backups and restores                                                         | Backups cannot reach their storage                  |
+| `backup-storage`            | PostgreSQL backups and restores, and [vPole itself](#backup-storage)                    | Backups cannot reach their storage                  |
 | `cluster-dns`               | Every workload, in addition to the `kube-dns` pods in `kube-system`                     | Only the `kube-dns` pods are reachable              |
 | `telemetry/collector`       | Web services and functions with a [telemetry destination](#telemetry-collector)         | Their OTLP is not collected                         |
 | `telemetry-endpoint/<name>` | The [telemetry exporter](../infrastructure/telemetry-collector/README.md#exporter) only | It reaches only public IPv4 addresses               |
@@ -269,6 +269,45 @@ Tenants cannot see or change destinations. A tenant may choose the endpoint of a
 it only when the operator lists its address here.
 
 With `DeploymentTargets:Bootstrap:Enabled=false` the server starts without a cluster. Tenants see that new applications are paused until a platform administrator connects the cluster with `POST /api/v1/platform/deployment-targets/`. The [default compute profile](../src/features/ComputeProfiles/README.md) follows shortly after, without a restart.
+
+#### Backup storage
+
+A tenant chooses the endpoint of a backup destination. PostgreSQL pods write the copies there, and vPole reads the list
+of copies from the same endpoint, also before a restore. The pods reach only listed addresses, also when the storage is
+public. vPole itself connects to:
+
+- public addresses, on every port;
+- other addresses only if the CIDR destination `backup-storage` lists the address and the port.
+
+Every tenant can use these addresses as an endpoint. List the narrowest ranges, and make sure that everything that listens
+there on these ports asks for credentials. Other network destinations close nothing for vPole itself. If cluster nodes,
+pods or the server of vPole have public addresses, use a firewall or an egress policy on the server to close them.
+
+```json
+"NetworkDestinations": {
+    "Cidrs": {
+        "backup-storage": { "Cidrs": ["192.0.2.20/32"], "Ports": [9000] }
+    }
+}
+```
+
+With this example, vPole reads from `http://192.0.2.20:9000`, or from a name with this address. It checks the address of
+a name for each connection, also after a redirect.
+
+- **Never allowed.** Loopback, link-local, unspecified and multicast addresses and the well-known NAT64 prefixes stay
+  closed even when they are listed. Storage on the same host needs another address of that host.
+- **Storage in the cluster.** A pod destination opens the storage only for the PostgreSQL pods, because labels say nothing
+  about an address. Use one CIDR destination instead. List the address and port of its Service, which vPole uses if it
+  runs in the same cluster, and the pod range and pod port, which the network policy sees. All these addresses are open on
+  all listed ports, to every PostgreSQL pod and to vPole itself. On Cilium, a CIDR does not match pods by default, so first
+  add your own Cilium policy from the PostgreSQL pods to the storage; without it, backups stop. Before an upgrade from a
+  version that read such storage with a pod destination, change the entry in this way.
+- **When the address is not listed.** Backups can go on, but the list of copies and restores answer that the storage is
+  unavailable. The log of vPole has a warning with the address and the port.
+- **Certificates.** For storage with a certificate of a private authority, add the authority to the trust store of the
+  image or host that runs vPole. vPole does not read `AWS_CA_BUNDLE`.
+- **Proxy.** vPole connects to the storage directly and ignores `HTTP_PROXY` and `HTTPS_PROXY`. If the
+  server of vPole reaches the storage only through a proxy, backups work, but vPole cannot list or restore them.
 
 #### Upgrade from a version without egress isolation
 

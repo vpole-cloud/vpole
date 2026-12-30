@@ -14,7 +14,12 @@ open Pole.Features.Postgres.Application.Kubernetes
 open Pole.Features.Postgres.Domain
 
 type PostgresBackupProvider
-    (clients: IKubernetesClientProvider, load: LoadPostgresClusterById, recovery: PostgresBackupRecovery) =
+    (
+        clients: IKubernetesClientProvider,
+        load: LoadPostgresClusterById,
+        recovery: PostgresBackupRecovery,
+        catalog: PostgresBackupCatalog
+    ) =
 
     let resourceType = PostgresResourceDeployment.ResourceType
     let clientFor (archive: BackupArchiveContext) ct = clients.GetAsync(archive.Placement.DeploymentTargetId, ct)
@@ -47,7 +52,7 @@ type PostgresBackupProvider
                     | None -> return DescribeBackupSourceOutcome(BackupSourceUnavailable())
             }
 
-        member _.ListAsync(request,ct) = BarmanCatalog.read request ct
+        member _.ListAsync(request, ct) = catalog.ReadAsync(request, ct)
 
         member _.ApplyScheduleAsync(request, ct) =
             task {
