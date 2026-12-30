@@ -8,6 +8,7 @@
         <RootNamespace>Pole.Features.SeaweedFS.Tests.Kubernetes</RootNamespace>
     </PropertyGroup>
     <ItemGroup>
+        <PackageReference Include="AWSSDK.S3"/>
         <PackageReference Include="KubernetesClient"/>
         <PackageReference Include="Microsoft.NET.Test.Sdk"/>
         <PackageReference Include="xunit"/>
