@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useState } from 'react'
-import { fetchResourceGroup, getSeaweedFS, restoreSeaweedFS } from '../../api'
+import { eraseSeaweedFS, fetchResourceGroup, getSeaweedFS, restoreSeaweedFS } from '../../api'
 import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useScopedQuery } from '../../data/useScopedQuery'
@@ -12,7 +12,8 @@ import { useVisibleRefresh } from '../../hooks/useVisibleRefresh'
 import { groupInterests, resourceInterests } from '../../realtime/resourceInterests'
 import { useAppServices } from '../../shell/AppContext'
 import type { ResourcePlacement } from '../../types'
-import { Button, ConfirmationDialog, EmptyState, Notice } from '../../ui/components'
+import { Button, EmptyState, Notice } from '../../ui/components'
+import { EraseQuestion } from '../../ui/deletion/KeptResource'
 import { DeploymentDetails } from '../../ui/DeploymentDetails'
 import { Disclosure } from '../../ui/Disclosure'
 import { Facts, type Fact } from '../../ui/Facts'
@@ -176,8 +177,8 @@ function Instance({
   const mutation = useScopedMutation(scopeKey)
   const retry = useDeploymentRetry()
   const [deleting, setDeleting] = useState(false)
-  /** The version that the question about a restore is about. */
-  const [restoring, setRestoring] = useState<SeaweedFSInstance | null>(null)
+  /** The version that the question about an erasure is about. */
+  const [erasing, setErasing] = useState<SeaweedFSInstance | null>(null)
   const [configured, setConfigured] = useState(section === 'configuration')
   const [bucketDirty, setBucketDirty] = useState(false)
   const addingBucket = section === 'buckets' && item === newBucket
@@ -209,10 +210,29 @@ function Instance({
   // back when the instance is restored.
   if (deleting && !canDelete) setDeleting(false)
   const canRestore = canEditDesiredConfiguration(can.write, gitOps) && lifecycle === 'Deleting'
-  if (restoring && !canRestore) setRestoring(null)
+  // An instance that Git removed can be erased too: the removal waits for exactly that.
+  const canErase = can.delete && lifecycle === 'Deleting'
+  if (erasing && !canErase) setErasing(null)
+  const endRetention = (command: typeof restoreSeaweedFS, version: SeaweedFSInstance) => {
+    mutation.clearError()
+    void mutation
+      .run(
+        (signal) => command({ ...api, token: origin.credential() }, version, signal),
+        async () => {
+          setErasing(null)
+          await afterWrite()
+        },
+      )
+      .catch(async (failure: unknown) => {
+        // Somebody was faster: show their version, so the reader decides against it.
+        if (!isOutdated(failure)) return
+        setErasing(null)
+        await onRefresh()
+      })
+  }
   // Its S3 gateway is closed, so the numbers of its pods would say that it starts.
   const retained = lifecycle === 'Deleting' || lifecycle === 'Purging'
-  const now = useNow(retained)
+  const now = useNow(retained, instance.revision)
   const facts: Fact[] = [
     ['Mode', modeLabels[spec.mode]],
     ['Disk for files', diskText(spec)],
@@ -305,11 +325,13 @@ function Instance({
             what="instance"
             item={instance}
             busy={mutation.busy}
-            onRestore={
-              canRestore
+            comesBack="the same files, buckets, keys and address, but not its connections"
+            onRestore={canRestore ? () => endRetention(restoreSeaweedFS, instance) : undefined}
+            onErase={
+              canErase
                 ? () => {
                     mutation.clearError()
-                    setRestoring(instance)
+                    setErasing(instance)
                   }
                 : undefined
             }
@@ -337,7 +359,7 @@ function Instance({
               }
             />
           )}
-          {failure && !restoring && (
+          {failure && !erasing && (
             <Notice tone="error">
               {isOutdated(mutation.error)
                 ? 'The instance changed after this page loaded it, so nothing was done. Check it and try again.'
@@ -470,37 +492,19 @@ function Instance({
           onOutdated={onRefresh}
         />
       )}
-      {restoring && (
-        <ConfirmationDialog
-          title={`Restore ${restoring.name}?`}
-          confirmLabel="Restore instance"
+      {erasing?.deletionDeadlineUtc && (
+        <EraseQuestion
+          name={erasing.name}
+          keptUntilUtc={erasing.deletionDeadlineUtc}
+          erasedWithIt="All its buckets are erased with it, also those that were deleted earlier."
           busy={mutation.busy}
           failure={failure}
           onCancel={() => {
             mutation.clearError()
-            setRestoring(null)
+            setErasing(null)
           }}
-          onConfirm={() =>
-            void mutation
-              .run(
-                (signal) =>
-                  restoreSeaweedFS({ ...api, token: origin.credential() }, restoring, signal),
-                async () => {
-                  setRestoring(null)
-                  await afterWrite()
-                },
-              )
-              .catch(async (failure: unknown) => {
-                // Somebody was faster: show their version, so the reader decides against it.
-                if (!isOutdated(failure)) return
-                setRestoring(null)
-                await onRefresh()
-              })
-          }
-        >
-          The files can be reached again when the change is deployed. Its connections do not come
-          back: create them again.
-        </ConfirmationDialog>
+          onConfirm={() => endRetention(eraseSeaweedFS, erasing)}
+        />
       )}
     </ResourcePage>
   )

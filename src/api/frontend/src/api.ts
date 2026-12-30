@@ -140,6 +140,7 @@ export {
   fetchSeaweedFSDeletion,
   deleteSeaweedFS,
   restoreSeaweedFS,
+  eraseSeaweedFS,
   updateSeaweedFSBucketLifecycle,
   rotateSeaweedFSBucketKey,
   revealSeaweedFSCredential,

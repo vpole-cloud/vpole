@@ -81,15 +81,14 @@ const templates: Record<string, Template> = {
   'pole/seaweedfs.restored': 'restored {0:the instance}',
   'pole/seaweedfs.erasure-requested':
     'erased {0:the instance} before the end of its retention time',
-  'pole/seaweedfs.purged':
-    'permanently deleted the SeaweedFS instance[ {0}] after its retention time',
+  'pole/seaweedfs.purged': 'permanently deleted the SeaweedFS instance[ {0}]',
   'pole/seaweedfs.credentials-read': 'read the administrator credentials of {0:the instance}',
   'pole/seaweedfs-bucket.created': 'created the bucket {0}[ in {1}]',
   'pole/seaweedfs-bucket.deletion-requested': 'started the deletion of the bucket {0}[ in {1}]',
   'pole/seaweedfs-bucket.restored': 'restored the bucket {0}[ in {1}]',
   'pole/seaweedfs-bucket.erasure-requested':
     'erased the bucket {0}[ in {1}] before the end of its retention time',
-  'pole/seaweedfs-bucket.purged': 'permanently deleted the bucket {0} after its retention time',
+  'pole/seaweedfs-bucket.purged': 'permanently deleted the bucket {0}',
   'pole/seaweedfs-bucket.credentials-rotated':
     'replaced the credentials of the bucket {0}[ in {1}]',
   'pole/seaweedfs-bucket.credentials-read': 'read the credentials of the bucket {0}[ in {1}]',

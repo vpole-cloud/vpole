@@ -3,8 +3,8 @@
 
 import { useEffect, useState } from 'react'
 
-/** The current time, read again every ten seconds and when the page becomes visible. */
-export function useNow(active = true) {
+/** The current time, read again every ten seconds, when the page becomes visible and when `version` changes. */
+export function useNow(active = true, version?: number) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     if (!active) return
@@ -16,6 +16,6 @@ export function useNow(active = true) {
       document.removeEventListener('visibilitychange', updateClock)
       window.clearInterval(timer)
     }
-  }, [active])
+  }, [active, version])
   return now
 }

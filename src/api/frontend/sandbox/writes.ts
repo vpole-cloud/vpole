@@ -137,6 +137,7 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
     deletionRequestedAtUtc: '2098-12-25T00:00:00Z',
     deletionDeadlineUtc: '2099-01-01T00:00:00Z',
   }
+  const erased = { ...retained, deletionDeadlineUtc: '2026-01-01T00:00:00Z' }
   const restored = {
     lifecycle: 'Active',
     deletionRequestedAtUtc: null,
@@ -421,6 +422,12 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
       202,
       (r) => ({ id: at(known.seaweedFS, r).id, placement: pending(at(known.seaweedFS, r).id) }),
     ],
+    [
+      'POST',
+      '/seaweedfs/*/erase',
+      202,
+      (r) => ({ id: at(known.seaweedFS, r).id, placement: pending(at(known.seaweedFS, r).id) }),
+    ],
     ['POST', '/seaweedfs/*/buckets', 200, (r) => ({ ...bucket, ...echo(r, 'name') })],
     ['DELETE', '/seaweedfs/*/buckets/*', 200, () => ({ ...updated(bucket), ...retained })],
     [
@@ -429,6 +436,7 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
       200,
       () => ({ ...updated(deletedBucket), ...restored }),
     ],
+    ['POST', '/seaweedfs/*/buckets/*/erase', 200, () => ({ ...updated(deletedBucket), ...erased })],
     ['POST', '/seaweedfs/*/buckets/*/rotate-credentials', 200, () => updated(bucket)],
 
     ['POST', '/secrets', 201, () => ({ id: secret.id, revision: secret.revision })],
