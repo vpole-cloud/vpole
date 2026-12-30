@@ -8,16 +8,31 @@ interface ConnectedResource {
   name: string | null
 }
 
-/** The connections that deleting a resource removes. */
+/** Until when the deleted ends of a connection can be restored; null for an end that is not deleted. */
+export interface ConnectionSuspension {
+  sourceRestorableUntilUtc: string | null
+  destinationRestorableUntilUtc: string | null
+}
+
+export interface ResourceDeletionConnection {
+  id: string
+  name: string
+  source: ConnectedResource
+  destination: ConnectedResource
+}
+
+/** The connections that a restore could not open, because the endpoint that they used does not exist any more. */
+export interface LostConnections {
+  visible: ResourceDeletionConnection[]
+  /** Connections with a resource group that the user may not read. */
+  hiddenCount: number
+}
+
+/** The connections that deleting a resource closes. */
 export interface ResourceDeletionConnections {
   /** Send it back with the deletion; it covers the hidden connections too. Null when there are none. */
   confirmation: string | null
-  visible: {
-    id: string
-    name: string
-    source: ConnectedResource
-    destination: ConnectedResource
-  }[]
+  visible: ResourceDeletionConnection[]
   /** Connections with a resource group that the user may not read. */
   hiddenCount: number
 }

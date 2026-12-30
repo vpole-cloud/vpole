@@ -862,7 +862,7 @@ it.each([
       return outdated()
     }
     await render('Owner')
-    expect(container.textContent).toContain('but not its connections')
+    expect(container.textContent).toContain('and opens its connections again')
     await endRetention()
     expect(container.textContent).toContain('The instance changed after this page loaded it')
     expect(document.querySelector('dialog')).toBeNull()
@@ -975,7 +975,7 @@ it('confirms the connections and the version on the screen, and shows what chang
   await openDeletion()
   expect(dialogText()).toContain('uploads · checkout → media')
   expect(dialogText()).toContain('and 2 connections in groups you cannot see.')
-  expect(dialogText()).toContain('A restore does not bring connections back.')
+  expect(dialogText()).toContain('A restore opens them again.')
 
   await click('Delete SeaweedFS', container.querySelector('dialog')!)
   expect(dialogText()).toContain('The connections changed')

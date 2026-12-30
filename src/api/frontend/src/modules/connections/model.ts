@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { StatusTone } from '../../ui/components'
+import { suspensionText } from '../../ui/deletion/deletionTexts'
 import { pairName } from '../../data/resourceName'
 import type { ResourceEndpointDiscovery } from '../operations/types'
 import type { ConsumerSecretBinding, SecretMetadata } from '../secrets/types'
@@ -76,7 +77,7 @@ export interface ConnectionReads {
 }
 
 /**
- * What an application uses, and the variables whose connection or Secret is not there. The server refuses every
+ * What an application uses, and the variables whose connection or Secret is not there or suspended. The server refuses every
  * change with a `broken` one. An `unknown` one can name a connection to a group that the reader may not see, and
  * then it works.
  */
@@ -125,6 +126,20 @@ export function connectedResources(
   return { connections: [...found.values()].sort(byName), broken, unknown }
 }
 
+/** The variables whose connection waits for the restore of its resource. The other broken ones name nothing. */
+export const suspendedVariables = (
+  broken: readonly BoundVariable[],
+  connections: readonly ConnectedResource[],
+) => {
+  const suspended = new Set(
+    connections
+      .flatMap(({ networks }) => networks)
+      .filter(({ status }) => status === 'Suspended')
+      .map(({ id }) => id),
+  )
+  return broken.filter(({ referenceId }) => suspended.has(referenceId))
+}
+
 const settled = (status: string) => ['Applied', 'Completed'].includes(status)
 
 export interface ConnectionState {
@@ -142,12 +157,9 @@ export function connectionState(
 ): ConnectionState {
   if (networks.some(({ status }) => status === 'Deleting'))
     return { label: 'Disconnecting', tone: 'neutral' }
-  if (networks.some(({ status }) => status === 'Suspended'))
-    return {
-      label: 'Suspended',
-      tone: 'neutral',
-      detail: 'The resource is deleted. The connection opens again when the resource is restored.',
-    }
+  const suspended = networks.find(({ status }) => status === 'Suspended')
+  if (suspended)
+    return { label: 'Suspended', tone: 'neutral', detail: suspensionText(suspended.suspension) }
   if (type !== secretType && !networks.length)
     return {
       label: 'Not complete',

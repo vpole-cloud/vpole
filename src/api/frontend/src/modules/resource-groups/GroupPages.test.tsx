@@ -125,6 +125,7 @@ const connection = (changes: Partial<GroupConnectionDto> = {}): GroupConnectionD
   destination: connected('orders', 'pole/postgresql'),
   status: 'Applied',
   failureCode: null,
+  suspension: null,
   ...changes,
 })
 const ready: WorkloadObservation = {

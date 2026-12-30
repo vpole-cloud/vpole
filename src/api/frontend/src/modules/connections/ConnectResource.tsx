@@ -718,9 +718,10 @@ function ConnectionForm({
         {obstacle === 'broken' ? (
           <Notice tone="warning">
             {broken.map((variable) => variable.name).join(', ')}{' '}
-            {broken.length === 1 ? 'names' : 'name'} something that is not there any more, and vPole
-            refuses to change the {source.noun} until {broken.length === 1 ? 'it is' : 'they are'}{' '}
-            removed. <a href={listHref}>Remove {broken.length === 1 ? 'it' : 'them'} first</a>
+            {broken.length === 1 ? 'names' : 'name'} something that is suspended or not there any
+            more, and vPole refuses to change the {source.noun} until{' '}
+            {broken.length === 1 ? 'it is' : 'they are'} removed.{' '}
+            <a href={listHref}>Remove {broken.length === 1 ? 'it' : 'them'} first</a>
           </Notice>
         ) : (
           obstacle && <Notice tone="warning">{obstacle}</Notice>

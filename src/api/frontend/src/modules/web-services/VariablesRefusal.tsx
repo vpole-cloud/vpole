@@ -21,7 +21,7 @@ export function VariablesRefusal({ service, error }: { service: WebService; erro
   return (
     <>
       {variables.length > 0
-        ? `Refused: ${variables.map(({ name }) => name).join(', ')} ${variables.length === 1 ? 'names' : 'name'} a connection or a secret that is not there any more${broken.length ? '' : ', or that you may not see'}.`
+        ? `Refused: ${variables.map(({ name }) => name).join(', ')} ${variables.length === 1 ? 'names' : 'name'} a connection or a secret that is suspended or not there any more${broken.length ? '' : ', or that you may not see'}.`
         : connectionRefusal(error)}{' '}
       <a href={navigation.href('web-services', service.id, 'connections')}>Open Connections</a>
     </>

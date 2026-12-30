@@ -79,7 +79,7 @@ export const network = (
   destinationResourceGroupId: to.group,
   endpointId: 'postgres',
   status: 'Applied',
-  suspension: null,
+  suspension: null as object | null,
   generation: 1,
   targets: [
     {

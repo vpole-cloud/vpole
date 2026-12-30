@@ -68,10 +68,10 @@ export function SeaweedFSDeletionDialog({
           instance can be restored until then.
         </p>
       )}
-      <DeletionConnectionsState connections={connections} />
-      {confirmed?.confirmation && instance.lifecycle !== 'Prepared' && (
-        <p>A restore does not bring connections back.</p>
-      )}
+      <DeletionConnectionsState
+        connections={connections}
+        restorable={instance.lifecycle !== 'Prepared'}
+      />
       {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
     </ConfirmationDialog>
   )

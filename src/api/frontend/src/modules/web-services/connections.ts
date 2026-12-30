@@ -65,10 +65,16 @@ export const serviceConnections = (service: WebService, reads: ConnectionReads) 
   connectedResources(boundVariables(service, reads.networks), reads)
 
 /** What nobody can do while `count` variables name a connection or a Secret that is not there. */
-export const brokenConsequence = ({ gitOps }: Pick<WebService, 'gitOps'>, count: number) =>
-  gitOps
-    ? `Until ${count === 1 ? 'it is' : 'they are'} removed in Git, Git cannot apply changes of this service, vPole refuses “Deploy again”, and no new build can roll out.`
-    : `Until ${count === 1 ? 'it is' : 'they are'} removed, vPole refuses new settings and “Deploy again”, and no new build can roll out.`
+export const brokenConsequence = (
+  { gitOps }: Pick<WebService, 'gitOps'>,
+  count: number,
+  restorable = false,
+) => {
+  const until = `Until ${restorable ? 'then, or until ' : ''}${count === 1 ? 'it is' : 'they are'} removed`
+  return gitOps
+    ? `${until} in Git, Git cannot apply changes of this service, vPole refuses “Deploy again”, and no new build can roll out.`
+    : `${until}, vPole refuses new settings and “Deploy again”, and no new build can roll out.`
+}
 
 const variableName = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/
 export const mostBoundVariables = 64
