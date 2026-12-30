@@ -751,7 +751,7 @@ test('a further endpoint of a connected resource is connected too', async ({ pag
   await expect(question).toContainText('All of these connections close:')
   await expect(question.getByRole('listitem').filter({ hasText: 'checkout-' })).toHaveText([
     'checkout-orders-db: postgres, port 5432',
-    'checkout-orders-db-metrics: metrics',
+    'checkout-orders-db-metrics: metrics, port 9187',
   ])
   await question.getByRole('button', { name: 'Disconnect' }).click()
   await expect(row(page, 'orders-db')).toHaveCount(0)

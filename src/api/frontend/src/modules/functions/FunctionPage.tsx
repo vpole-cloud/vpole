@@ -11,6 +11,7 @@ import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useVisibleRefresh } from '../../hooks/useVisibleRefresh'
 import { groupInterests } from '../../realtime/resourceInterests'
 import { useAppServices } from '../../shell/AppContext'
+import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { Button, EmptyState, Notice } from '../../ui/components'
 import { GitOwnershipNotice } from '../../ui/GitOwnershipNotice'
 import { ChevronIcon } from '../../ui/icons'
@@ -23,6 +24,7 @@ import { resourceDeploymentPermissions } from '../operations/permissions'
 import { useDeploymentRetry } from '../operations/useDeploymentRetry'
 import { fetchFunction, fetchFunctionReleases } from './api'
 import { FunctionConfiguration } from './FunctionConfiguration'
+import { FunctionConnections } from './FunctionConnections'
 import { FunctionDeletionDialog } from './FunctionDeletionDialog'
 import { FunctionDeployments } from './FunctionDeployments'
 import { FunctionOverview } from './FunctionOverview'
@@ -35,7 +37,15 @@ import { ReleaseProblem } from './ReleaseProblem'
 import type { FunctionDetails } from './types'
 import { useRefreshOn } from './useRefreshOn'
 
-export function FunctionPage({ id, section }: { id: string; section: string }) {
+export function FunctionPage({
+  id,
+  section,
+  item,
+}: {
+  id: string
+  section: string
+  item?: string
+}) {
   const { api, navigation } = useAppServices()
   const { credential, identity } = useApiScope(api)
   const read = useScopedQuery<FunctionDetails>({
@@ -85,6 +95,7 @@ export function FunctionPage({ id, section }: { id: string; section: string }) {
       key={`${identity}:${id}`}
       details={details}
       section={section}
+      item={item}
       parent={parent}
       failure={read.failure}
       onRefresh={read.refresh}
@@ -96,6 +107,7 @@ export function FunctionPage({ id, section }: { id: string; section: string }) {
 function OpenFunction({
   details,
   section,
+  item,
   parent,
   failure,
   onRefresh,
@@ -103,6 +115,7 @@ function OpenFunction({
 }: {
   details: FunctionDetails
   section: string
+  item?: string
   parent: { label: string; href: string }
   /** Why the last read failed. It stays until a read succeeds. */
   failure: string
@@ -142,6 +155,13 @@ function OpenFunction({
   const [deleting, setDeleting] = useState(false)
   const [visited, setVisited] = useState(section === 'configuration')
   const [configurationDirty, setConfigurationDirty] = useState(false)
+  const [connectionsVisited, setConnectionsVisited] = useState(section === 'connections')
+  const [connectionsDirty, setConnectionsDirty] = useState(false)
+  if (section === 'connections' && !connectionsVisited) setConnectionsVisited(true)
+  useUnsavedChanges(connectionsDirty, functionApp.name)
+  // The entry of Connections that was open last, for the time when another section is shown.
+  const [connectionItem, setConnectionItem] = useState(item)
+  if (section === 'connections' && connectionItem !== item) setConnectionItem(item)
   if (section === 'configuration' && !visited) setVisited(true)
   const mayWrite = tenant.can(functionPermissions.write, { resourceGroupId })
   const mayDelete = tenant.can(functionPermissions.delete, { resourceGroupId })
@@ -253,7 +273,11 @@ function OpenFunction({
       }
       section={section}
       sections={functionSections.map((item) =>
-        item.id === 'configuration' ? { ...item, dirty: configurationDirty } : item,
+        item.id === 'configuration'
+          ? { ...item, dirty: configurationDirty }
+          : item.id === 'connections'
+            ? { ...item, dirty: connectionsDirty }
+            : item,
       )}
     >
       {section === 'overview' && <FunctionOverview details={details} releases={releases} />}
@@ -280,6 +304,26 @@ function OpenFunction({
       )}
       {section === 'configuration' && !releases.resource && !releases.failure && (
         <p>Loading the settings…</p>
+      )}
+      {/* Stays mounted, so a form and a disconnection that waits for a release survive a look at another section. */}
+      {connectionsVisited && releases.resource && (
+        <div hidden={section !== 'connections'}>
+          <FunctionConnections
+            details={details}
+            releases={releases.resource}
+            item={connectionItem}
+            active={section === 'connections'}
+            mayWrite={mayWrite}
+            canConfigure={canConfigure}
+            onDirtyChange={setConnectionsDirty}
+            onChanged={async () => {
+              await Promise.all([afterWrite(), releases.refreshAfterWrite()])
+            }}
+          />
+        </div>
+      )}
+      {section === 'connections' && !releases.resource && !releases.failure && (
+        <p>Loading the connections…</p>
       )}
       {section === 'activity' && (
         <ResourceActivity

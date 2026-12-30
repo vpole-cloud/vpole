@@ -28,10 +28,13 @@ import {
   type BoundVariable,
   type ConnectedResource,
   type ConnectionSource,
+  type OfferedValue,
   type VariableRow,
+  type VariableSource,
 } from './model'
 import { ResourcePicker, type PickedResource } from './ResourcePicker'
 
+const list = new Intl.ListFormat('en-GB')
 const obstacles = (noun: string): Record<string, string> => ({
   SourceHasNoPlacements: `This ${noun} does not run yet. Deploy it first.`,
   DestinationHasNoPlacement: 'This resource does not run yet. Its address appears when it does.',
@@ -46,7 +49,17 @@ export interface SourceVariables {
   /** The names of all of them. */
   taken: ReadonlySet<string>
   /** What the server would refuse, by the ID of the row. `own` are the names that this connection already has. */
-  problems: (rows: readonly VariableRow[], own: ReadonlySet<string>) => Record<string, string>
+  problems: (
+    rows: readonly VariableRow[],
+    own: ReadonlySet<string>,
+    /** The value that the resource has now, as far as the form knows it. */
+    valueOf: (source: VariableSource) => string | undefined,
+  ) => Record<string, string>
+  /**
+   * Whether it has this variable with this value already, for an application whose variables do not name the
+   * connection. Without it every change is a new variable.
+   */
+  has?: (row: VariableRow, valueOf: (source: VariableSource) => string | undefined) => boolean
   /** Why it cannot have so many. */
   tooMany?: (rows: readonly VariableRow[], own: ReadonlySet<string>) => string | undefined
 }
@@ -58,7 +71,8 @@ export interface ConnectWrites {
   /** The steps that the last press did. */
   done: readonly ConnectStep[]
   clearError: () => void
-  connect: (command: ConnectCommand, accepted: () => void) => void
+  /** `released` is false when the variables were saved already. */
+  connect: (command: ConnectCommand, accepted: (released: boolean) => void) => void
   /** What an error says. */
   refusal: (error: unknown) => string
 }
@@ -70,6 +84,11 @@ export interface ConnectResourceProps {
   writes: ConnectWrites
   /** What happens to the instances when the variables change. */
   rollout: string
+  /** What starts after a change of the variables, for the message. */
+  started: string
+  saveLabel: string
+  /** Why the variables cannot change now. */
+  blocked?: string
   /** The list of connections. */
   listHref: string
   /** The variables that make the server refuse every change. */
@@ -164,6 +183,9 @@ function ConnectionForm({
   variables,
   writes,
   rollout,
+  started,
+  saveLabel,
+  blocked,
   listHref,
   resource: { type, id, name: givenName },
   connection,
@@ -218,7 +240,8 @@ function ConnectionForm({
   const sameScope = all.filter(
     (secret) =>
       secret.resourceGroupId === source.resourceGroupId &&
-      secret.isolationScopeId === source.isolationScopeId,
+      (source.isolationScopeId === undefined ||
+        secret.isolationScopeId === source.isolationScopeId),
   )
   const shareable = sameScope.filter(({ managedBy }) => managedBy?.sharingPolicy !== 'OwnerOnly')
   const usable = shareable.filter((secret) => bound.has(secret.id) || mayBind)
@@ -235,8 +258,12 @@ function ConnectionForm({
   const offers = offeredValues({ type, name: name ?? '' }, endpoint, usable)
   /** The saved variables and one row for each other value, which suggests a name in a new connection. */
   const initialRows = () => {
+    // Who copied the host chose the names of the other values of the network too.
+    const copied = Boolean(network && connection?.copied?.length)
+    const suggests = ({ source }: OfferedValue) =>
+      !before.length && !(copied && source.from === 'network')
     // A second database cannot take DB_HOST, so all its variables start with its own name.
-    const prefix = offers.some((offer) => variables.taken.has(offer.name))
+    const prefix = offers.some((offer) => suggests(offer) && variables.taken.has(offer.name))
       ? variablePrefix(name ?? '')
       : undefined
     const suggested = prefix
@@ -250,7 +277,7 @@ function ConnectionForm({
       ...missing.map((offer) => ({
         id: `offer:${sourceKey(offer.source)}`,
         source: offer.source,
-        name: before.length ? '' : offer.name,
+        name: suggests(offer) ? offer.name : '',
       })),
     ]
   }
@@ -282,7 +309,18 @@ function ConnectionForm({
     setEdit({ before: edit?.before ?? before, rows: next })
   }
   const own = new Set((edit?.before ?? before).map((row) => row.name))
-  const problems = variables.problems(rows, own)
+  const valueOf = (source: VariableSource) => {
+    if (source.from === 'secret') return undefined
+    const at = endpoints.find((item) => item.id === source.endpointId)
+    return source.value === 'Configuration'
+      ? at?.configuration.find(({ key }) => key === source.key)?.value
+      : source.value === 'Port'
+        ? at && String(at.port)
+        : networks
+            .find((item) => item.endpointId === source.endpointId)
+            ?.targets.find(({ phase }) => phase === 'Apply')?.host
+  }
+  const problems = variables.problems(rows, own, valueOf)
   const filled = rows.filter((row) => row.name.trim())
   const opensNetwork = !isSecret && !network
   const newSecrets = usable.filter(
@@ -303,6 +341,14 @@ function ConnectionForm({
       ),
   }))
   const changesVariables = !sameVariables(before, rows)
+  const counts = {
+    added: filled.filter((row) => !own.has(row.name.trim()) && !variables.has?.(row, valueOf))
+      .length,
+    removed: [...own].filter((saved) => !filled.some((row) => row.name.trim() === saved)).length,
+  }
+  const releases =
+    changesVariables &&
+    (!variables.has || counts.removed > 0 || filled.some((row) => !variables.has!(row, valueOf)))
   const tooMany = variables.tooMany?.(filled, own)
   const nameProblem = opensNetwork && !isResourceName(connectionName) ? resourceNameRule : ''
   const accessProblem = accesses.some(({ accessName }) => !isResourceName(accessName))
@@ -324,6 +370,7 @@ function ConnectionForm({
             ? 'This resource offers nothing to connect to yet.'
             : null
         : null
+  const waits = releases ? blocked : undefined
   const nothing = !opensNetwork && !newSecrets.length && !changesVariables
   const failure = writes.error ? writes.refusal(writes.error) : ''
   const code = writes.error instanceof ApiError ? writes.error.code : ''
@@ -333,7 +380,7 @@ function ConnectionForm({
   const form = useRef<HTMLFormElement>(null)
 
   const submit = () => {
-    if (writes.busy || loading || obstacle || !name) return
+    if (writes.busy || loading || obstacle || waits || !name) return
     setTried(true)
     if (Object.keys(problems).length || nameProblem || accessProblem || tooMany || nothing) {
       if (nameProblem || accessProblem) setMoreOpen(true)
@@ -351,10 +398,10 @@ function ConnectionForm({
         before: edit?.before ?? before,
         rows: filled,
       },
-      () =>
+      (released) =>
         onDone(
-          changesVariables
-            ? `${name} is connected, and ${source.name} rolls out now.`
+          released
+            ? `${name} is connected, and ${started}.`
             : `${name} is connected to ${source.name}.`,
         ),
     )
@@ -374,10 +421,9 @@ function ConnectionForm({
     const other = endpoints.find(({ id }) => id === source.endpointId)
     return other && other.id !== endpointId ? `${value} of ${other.displayName}` : value
   }
-  const counts = {
-    added: filled.filter((row) => !own.has(row.name.trim())).length,
-    removed: [...own].filter((saved) => !filled.some((row) => row.name.trim() === saved)).length,
-  }
+  const copies = offers
+    .filter((offer) => offer.source.from === 'network')
+    .map((offer) => offer.label)
   const missingPassword = !isSecret && shareable.some((secret) => !bound.has(secret.id)) && !mayBind
   const elsewhere = !isSecret && all.length > 0 && !sameScope.length
 
@@ -487,6 +533,15 @@ function ConnectionForm({
               )
             })}
           </div>
+          {source.copies && copies.length > 0 && (
+            <p className="field__hint">
+              vPole copies {list.format(copies)} into the variables. If{' '}
+              {copies.length === 1 ? 'it changes' : 'they change'} later, change them in
+              Configuration.
+              {Boolean(connection?.copied?.length) &&
+                ` ${list.format(connection!.copied!)} ${connection!.copied!.length === 1 ? 'has' : 'have'} the host already.`}
+            </p>
+          )}
           {missingPassword && (
             <p className="field__hint">
               Your access does not allow sharing the password of {name}. An admin of the group can
@@ -615,7 +670,13 @@ function ConnectionForm({
               </dd>
             </div>
           )}
-          {changesVariables && (
+          {changesVariables && !releases && (
+            <div>
+              <dt>Variables</dt>
+              <dd>The newest release has them already</dd>
+            </div>
+          )}
+          {releases && (
             <>
               <div>
                 <dt>Variables</dt>
@@ -651,6 +712,7 @@ function ConnectionForm({
         ) : (
           obstacle && <Notice tone="warning">{obstacle}</Notice>
         )}
+        {waits && !obstacle && <Notice>{waits}</Notice>}
         {tooMany && <Notice tone="error">{tooMany}</Notice>}
         {failure && (
           <Notice tone="error">
@@ -663,12 +725,12 @@ function ConnectionForm({
           <Button
             variant="primary"
             type="submit"
-            disabled={writes.busy || Boolean(obstacle) || nothing}
+            disabled={writes.busy || Boolean(obstacle ?? waits) || nothing}
           >
             {writes.busy
               ? 'Connecting…'
               : connection && !opensNetwork && !newSecrets.length
-                ? 'Save and roll out'
+                ? saveLabel
                 : 'Connect'}
           </Button>
           <Button disabled={writes.busy} onClick={onCancel}>

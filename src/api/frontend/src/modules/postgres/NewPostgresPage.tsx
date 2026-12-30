@@ -92,6 +92,12 @@ export function NewPostgresPage() {
   )
 }
 
+/** The applications that can ask for a database, by type. */
+const applications: Record<string, string> = {
+  'pole/web-service': 'web service',
+  'pole/function-app': 'function',
+}
+
 function NewPostgresForm() {
   const { api, navigation, tenant } = useAppServices()
   const origin = useProviderInvalidation(api)
@@ -101,12 +107,16 @@ function NewPostgresForm() {
     load: (signal) =>
       fetchPostgresCapabilities(api.baseUrl, origin.credential(), api.tenantId, signal),
   })
-  // The service that asked for a database gets its new one offered. Only the ID comes from the address, so the way
-  // back always leads to a page of this console.
-  const [service] = useState(() => new URLSearchParams(navigation.search).get('connectTo'))
-  const back = service && {
-    resourceTypeId: 'pole/web-service',
-    resourceId: service,
+  // The application that asked for a database gets its new one offered. Its type must be a known one, so the way back
+  // always leads to a page of this console.
+  const [asked] = useState(() => {
+    const query = new URLSearchParams(navigation.search)
+    const [id, type] = [query.get('connectTo'), query.get('connectType') ?? '']
+    return id && Object.hasOwn(applications, type) ? { id, type } : null
+  })
+  const back = asked && {
+    resourceTypeId: asked.type,
+    resourceId: asked.id,
     section: 'connections',
     item: 'new',
   }
@@ -593,8 +603,10 @@ function NewPostgresForm() {
         {validation && <Notice tone="error">{validation}</Notice>}
         {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
         <MissingRequirements fields={required} />
-        {back && (
-          <p className="field__hint">After that you connect the web service to this database.</p>
+        {asked && (
+          <p className="field__hint">
+            After that you connect the {applications[asked.type]} to this database.
+          </p>
         )}
         <div className="create-layout__actions">
           <Button

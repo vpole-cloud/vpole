@@ -123,7 +123,7 @@ function Settings({
   onSaved,
 }: Parameters<typeof FunctionConfiguration>[0] & { release: FunctionRelease }) {
   const { functionApp: app, pendingRevision, publicUrl } = details
-  const { api, tenant, notifications } = useAppServices()
+  const { api, navigation, tenant, notifications } = useAppServices()
   const origin = useProviderInvalidation(api)
   const { resourceGroupId } = app
   const profilesRead = useScopedQuery({
@@ -179,7 +179,11 @@ function Settings({
   /** After the first try to save, a field that is still empty shows its problem too. */
   const [tried, setTried] = useState(false)
   /** The last text that the reader typed as the number of instances that are always ready. */
-  const [typedMinimum, setTypedMinimum] = useState<string | null>(null)
+  const [typed, setTyped] = useState<{ text: string; saved: string } | null>(null)
+  // The text ends with the change that it made. It can also be the saved number, and then it is no change: it counts
+  // while that number stays. After somebody else saved the same number, the page shows it as saved.
+  const typedMinimum =
+    typed && (changed.minInstances || typed.saved === saved.minInstances) ? typed.text : null
   /** Whether the last save was a new attempt with the same settings. */
   const [repeated, setRepeated] = useState(false)
 
@@ -323,7 +327,7 @@ function Settings({
   }
   const restore = (older: FunctionSettings) => {
     mutation.clearError()
-    setTypedMinimum(null)
+    setTyped(null)
     for (const [setting, value] of restoredSettings(saved, changed, older, profiles))
       draft.change(setting, value)
   }
@@ -483,8 +487,8 @@ function Settings({
                   saved={saved.minInstances}
                   problem={problemOf('minInstances', draft.valueOf('minInstances'))}
                   conflict={conflictOf('minInstances')}
-                  onChange={(value, typed) => {
-                    setTypedMinimum(typed ? value : null)
+                  onChange={(value, isText) => {
+                    setTyped(isText ? { text: value, saved: saved.minInstances } : null)
                     change('minInstances', value)
                   }}
                 />
@@ -642,6 +646,12 @@ function Settings({
                     </ul>
                   </div>
                 )}
+                {canConfigure && (
+                  <p className="field__hint">
+                    To read a value from a secret or a database, go to{' '}
+                    <a href={navigation.href('functions', app.id, 'connections')}>Connections</a>.
+                  </p>
+                )}
               </div>
             </SettingsSection>
             <details
@@ -691,7 +701,7 @@ function Settings({
           onCancel={() => setDiscarding(false)}
           onConfirm={() => {
             draft.discard()
-            setTypedMinimum(null)
+            setTyped(null)
             mutation.clearError()
             setTried(false)
             setDiscarding(false)

@@ -484,7 +484,12 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     {
       createdAtUtc: readyAtUtc,
       configuration: {
-        environmentVariables: { LOG_LEVEL: 'info' },
+        // The host is a copy from the connection with the database.
+        environmentVariables: {
+          LOG_LEVEL: 'info',
+          DB_HOST: `${checkoutDatabase.name}.${checkoutDatabase.resourceGroupId}.svc`,
+          DB_PORT: '5432',
+        },
         secretReferences: {
           ORDERS_PASSWORD: {
             secretId: 'secret-db',

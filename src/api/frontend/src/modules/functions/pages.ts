@@ -8,6 +8,7 @@ export const functionSections = [
   { id: 'overview', label: 'Overview' },
   { id: 'runs', label: 'Runs' },
   { id: 'deployments', label: 'Deployments' },
+  { id: 'connections', label: 'Connections', items: true },
   { id: 'configuration', label: 'Configuration' },
   { id: 'activity', label: 'Activity' },
 ] as const

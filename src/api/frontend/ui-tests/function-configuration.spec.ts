@@ -780,6 +780,39 @@ test('the number of instances that are always ready can be typed over a zero', a
   })
 })
 
+test('a typed zero ends when somebody else saves that number, or when the reader takes theirs', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  // The page reads a function often while a release starts.
+  const saved = (number: number, minInstances: number) =>
+    functionRelease(id, number, live.spec.handlers, starting, {
+      configuration,
+      scaling: { ...live.spec.scaling, minInstances },
+    })
+  const { now } = shopJobs(api, [saved(4, 1)])
+  await page.goto(settingsPage)
+  const ready = page.getByLabel('Instances always ready')
+  const choice = page.getByLabel('Without calls')
+  await ready.fill('0')
+  now(saved(5, 0))
+  await expect(choice).toHaveValue('zero')
+  await expect(page.getByText('Use a whole number from 1.')).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
+
+  now(saved(6, 1))
+  await expect(ready).toHaveValue('1')
+  await ready.fill('0')
+  now(saved(7, 3))
+  // The field stays while the reader has not answered.
+  await page.getByRole('button', { name: 'Use the new value' }).click()
+  await expect(ready).toHaveValue('3')
+  now(saved(8, 0))
+  await expect(choice).toHaveValue('zero')
+  await expect(ready).toHaveCount(0)
+})
+
 test('discarding asks first and names what is lost', async ({ page, api }) => {
   memberOf(api, alpha)
   shopJobs(api)

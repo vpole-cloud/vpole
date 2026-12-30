@@ -4,6 +4,7 @@
 import { useAppServices } from '../../shell/AppContext'
 import { ConfirmationDialog, Notice } from '../../ui/components'
 import { Names } from '../connections/ConnectionsSection'
+import { ClosingNetworks, Remaining } from '../connections/DisconnectParts'
 import { secretType, type BoundVariable, type ConnectedResource } from '../connections/model'
 import type { RemovableParts } from '../connections/removable'
 import { brokenConsequence } from './connections'
@@ -47,10 +48,6 @@ export function DisconnectQuestion({
   const others = affected.length
     ? broken.filter(({ name }) => !affected.some((variable) => variable.name === name))
     : []
-  const stays = [
-    ...(connection.networks.length > parts.networks.length ? ['the network access'] : []),
-    ...(connection.secrets.length > parts.secrets.length ? ['the access to its secrets'] : []),
-  ]
   return (
     <ConfirmationDialog
       title={`Disconnect ${called}?`}
@@ -94,19 +91,7 @@ export function DisconnectQuestion({
           : 'Running instances lose the access at once.'}{' '}
         {called} itself stays.
       </p>
-      {parts.networks.length > 1 && (
-        <>
-          <p>All of these connections close:</p>
-          <ul>
-            {parts.networks.map(({ id, name, endpointId, targets }) => (
-              <li key={id}>
-                {name}: {endpointId}
-                {targets[0] && `, port ${targets[0].port}`}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
+      <ClosingNetworks networks={parts.networks} />
       {affected.length > 0 &&
         (canConfigure ? (
           <>
@@ -131,12 +116,7 @@ export function DisconnectQuestion({
           <Names variables={others} />
         </>
       )}
-      {stays.length > 0 && (
-        <p>
-          Something stays: {stays.join(' and ')}. It belongs to Git, or your access does not allow
-          removing it.
-        </p>
-      )}
+      <Remaining connection={connection} parts={parts} />
     </ConfirmationDialog>
   )
 }

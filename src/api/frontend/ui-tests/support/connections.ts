@@ -1,14 +1,10 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { FunctionSpec } from '../../src/modules/functions/types'
 import type { FakePoleApi } from './fakePoleApi'
-import {
-  registration,
-  running,
-  type placement,
-  type resourceGroup,
-  type webService,
-} from './resources'
+import { functionApp, functionPages, functionRelease, type Release } from './functions'
+import { placement, registration, running, type resourceGroup, type webService } from './resources'
 import { secretProjection, secretUsage, tenantSecret } from './secrets'
 import { page } from './world'
 
@@ -21,6 +17,8 @@ type Resource = {
   endpoints?: Endpoint[]
 }
 type Service = ReturnType<typeof webService>
+/** The application that uses the resources: a web service, unless it has another type. */
+type Source = { type?: string; id: string; name: string; resourceGroupId: string }
 export type Secret = ReturnType<typeof tenantSecret>
 
 /** What an update sends: names instead of IDs. */
@@ -67,15 +65,15 @@ export const databasePassword = (
 
 export const network = (
   id: string,
-  service: Service,
+  source: Source,
   to: { id: string; name: string; type?: string; group: string },
   changes: Record<string, unknown> = {},
 ) => ({
   id,
-  name: `${service.name}-${to.name}`,
-  sourceResourceType: 'pole/web-service',
-  sourceResourceId: service.id,
-  sourceResourceGroupId: service.resourceGroupId,
+  name: `${source.name}-${to.name}`,
+  sourceResourceType: source.type ?? 'pole/web-service',
+  sourceResourceId: source.id,
+  sourceResourceGroupId: source.resourceGroupId,
   destinationResourceType: to.type ?? 'pole/postgresql',
   destinationResourceId: to.id,
   destinationResourceGroupId: to.group,
@@ -96,31 +94,28 @@ export const network = (
 })
 type Network = ReturnType<typeof network>
 
+interface Connected {
+  databases?: Resource[]
+  secrets?: Secret[]
+  networks?: Network[]
+  /** The Secrets that the application may use. */
+  bound?: string[]
+}
+
 /**
- * The connections and Secrets of one service. The fake keeps them, so the pages see the result of each command,
- * and refuses to save a service with a variable whose connection or Secret is gone, as the server does.
+ * The connections and Secrets of one application. The fake keeps them, so the pages see the result of each command.
  */
-export function connectionsOf(
+function accessOf(
   api: FakePoleApi,
   group: Group,
-  first: Service,
-  {
-    databases = [],
-    secrets = [],
-    networks = [],
-    bound = [],
-  }: {
-    databases?: Resource[]
-    secrets?: Secret[]
-    networks?: Network[]
-    /** The Secrets that the service may use. */
-    bound?: string[]
-  },
+  first: Source & { placement: Service['placement'] },
+  { databases = [], secrets = [], networks = [], bound = [] }: Connected,
 ) {
-  const state = { service: first, networks: [...networks], bound: [...bound] }
+  const type = first.type ?? 'pole/web-service'
+  const state = { networks: [...networks], bound: [...bound] }
   const all = [
     ...databases.map((item) => registration('pole/postgresql', item, item.placement)),
-    registration('pole/web-service', first, first.placement),
+    registration(type, first, first.placement),
     ...secrets.map((item) => registration('pole/secret', item)),
   ]
   api.on('GET', `/api/v1/resource-groups/${group.id}/resources`, (request) => {
@@ -163,7 +158,7 @@ export function connectionsOf(
       state.networks.map((item) => ({
         id: item.id,
         name: item.name,
-        source: end('pole/web-service', first.id, group.id),
+        source: end(type, first.id, group.id),
         destination: end(
           item.destinationResourceType,
           item.destinationResourceId,
@@ -177,6 +172,7 @@ export function connectionsOf(
   }))
   const binding = (secret: Secret) => ({
     ...secretUsage(first).binding,
+    consumerType: type,
     id: `binding-${secret.id}`,
     name: `access-${secret.id}`,
   })
@@ -240,12 +236,35 @@ export function connectionsOf(
       state.networks.some(({ id }) => id === 'network-new') ? 'network-new-2' : 'network-new',
       first,
       { ...to, group: group.id },
-      { name, endpointId: endpoint, status: 'Pending', targets: [] },
+      {
+        name,
+        endpointId: endpoint,
+        status: 'Pending',
+        // The first read has the address already, and the cluster opens the way later.
+        targets: network('', first, { ...to, group: group.id }).targets.map((target) => ({
+          ...target,
+          status: 'Pending',
+          port: (to.endpoints ?? [postgresEndpoint]).find((item) => item.id === endpoint)!.port,
+        })),
+      },
     )
     state.networks.push(created)
     deletes(created)
     const { id, endpointId, generation, status } = created
     return { status: 202, body: { id, name, endpointId, generation, status } }
+  })
+  return state
+}
+
+/** The same with one web service. A save with a variable whose connection or Secret is gone is refused. */
+export function connectionsOf(
+  api: FakePoleApi,
+  group: Group,
+  first: Service,
+  { secrets = [], ...connected }: Connected,
+) {
+  const state = Object.assign(accessOf(api, group, first, { secrets, ...connected }), {
+    service: first,
   })
   /** A read names what is there now. */
   const named = ({ spec, ...service }: Service) => {
@@ -325,4 +344,126 @@ export function connectionsOf(
     return { status: 202, body: { id, resourceRevision: activeRevision, placement } }
   })
   return state
+}
+
+/** What a function sends when it is saved: the names of Secrets. */
+export interface WrittenFunction {
+  spec: FunctionSpec
+  tags: string[]
+}
+
+/**
+ * The same with one function, whose releases are newest first. A save starts the next release, and the test decides
+ * with `settle` how it ends.
+ */
+export function functionConnectionsOf(
+  api: FakePoleApi,
+  group: Group,
+  id: string,
+  releases: Release[],
+  {
+    app: changes,
+    secrets = [],
+    ...connected
+  }: Connected & { app?: Parameters<typeof functionApp>[3] } = {},
+) {
+  const appOf = (all: Release[]) => functionApp(id, group, all, changes)
+  const pages = functionPages(api, group, { app: appOf(releases), releases })
+  const { name } = pages.state.app
+  const access = accessOf(
+    api,
+    group,
+    {
+      type: 'pole/function-app',
+      id,
+      name,
+      resourceGroupId: group.id,
+      placement: placement(id, group),
+    },
+    { secrets, ...connected },
+  )
+  /** What the next reads answer. */
+  const now = (...next: Release[]) => {
+    pages.state.releases = next
+    pages.state.app = appOf(next)
+  }
+  const refuse = (status: number, code: string) => ({
+    status,
+    headers: { 'Content-Type': 'application/problem+json' },
+    body: { status, title: 'Server title', code },
+  })
+  /** Somebody saved these variables: the next release starts with them. */
+  const start = (configuration: Release['spec']['configuration']) => {
+    const [newest] = pages.state.releases
+    const next = functionRelease(
+      id,
+      newest.revisionNumber + 1,
+      newest.spec.handlers,
+      { type: 'provisioning', startFailures: null },
+      { image: newest.spec.image, configuration },
+    )
+    now(next, ...pages.state.releases)
+    return next
+  }
+  api.on('PUT', `/api/v1/function-apps/${name}`, ({ body, headers }) => {
+    const { app, releases: all } = pages.state
+    if (headers['if-match'] !== `"${id}.${app.revision}"`)
+      return refuse(412, 'function-apps.version-changed')
+    if (all[0].status.type === 'provisioning')
+      return refuse(409, 'function-apps.pending-revision.exists')
+    const { environmentVariables, secretReferences } = (body as WrittenFunction).spec.configuration
+    const references = Object.entries(secretReferences).map(([variable, { secret, key }]) => {
+      const known = secrets.find((item) => item.name === secret && access.bound.includes(item.id))
+      return [variable, known && { secretId: known.id, secret, key }] as const
+    })
+    if (references.some(([, reference]) => !reference))
+      return refuse(409, 'function-apps.secret-reference-unavailable')
+    const next = start({
+      environmentVariables,
+      secretReferences: Object.fromEntries(
+        references,
+      ) as Release['spec']['configuration']['secretReferences'],
+    })
+    return {
+      status: 202,
+      body: {
+        functionAppId: id,
+        revisionId: next.id,
+        revisionNumber: next.revisionNumber,
+        placement: placement(id, group, { status: 'Pending' }),
+      },
+    }
+  })
+  return Object.assign(access, {
+    address: `${pages.address}/connections`,
+    now,
+    start,
+    /** The newest release becomes live, or fails and leaves the one before. */
+    settle: (how: 'live' | 'failed') => {
+      const [newest, ...older] = pages.state.releases
+      if (how === 'live')
+        now(
+          { ...newest, status: { type: 'active', readyAtUtc: '2026-11-02T09:00:00Z' } },
+          ...older.map((item) =>
+            item.status.type === 'active'
+              ? {
+                  ...item,
+                  status: { type: 'retired' as const, readyAtUtc: item.status.readyAtUtc },
+                }
+              : item,
+          ),
+        )
+      else
+        now(
+          {
+            ...newest,
+            status: {
+              type: 'failed',
+              failure: { code: 'readiness', message: 'The container answered nothing.' },
+            },
+          },
+          ...older,
+        )
+    },
+  })
 }
