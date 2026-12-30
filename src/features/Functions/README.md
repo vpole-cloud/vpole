@@ -77,7 +77,7 @@ The create request describes one initial immutable revision:
 - `configuration`: plain environment variables and logical Secret ID/key references;
 - `resources`: CPU and memory requests and limits;
 - `scaling`: minimum and maximum instances, target and hard concurrency per instance, scale-down
-  delay, and activation timeout;
+  delay (counted from the end of the last call), and activation timeout;
 - `handlers`: a unique name, per-handler concurrency limit, and an HTTP or timer trigger.
 
 An HTTP trigger defines a relative route, allowed methods, and `Public` or `Internal` exposure.
@@ -409,6 +409,11 @@ keys; the runtime waits for those projections and retains previous references un
   the selected Pod and does not retry user code after an ambiguous start.
 - Cold starts add activation and image startup latency. A request fails when the configured
   activation or execution deadline is exceeded.
+- A request that arrives while its function is being scaled down waits for the end and then, if needed, for a new pod.
+  The activation timeout covers both. See
+  [calls during a scale-down](docs/runtime-architecture.md#calls-during-a-scale-down).
+- A function that is called more often than its scale-down delay keeps all its instances, also the additional ones of
+  an earlier peak.
 - On most clusters a new pod first
   [waits for its network policy](../../../docs/deployment-targets.md#the-start-of-a-pod), about 6 to 9 seconds on K3s. The
   activation timeout includes this wait. When the timeout ends during it, the error of the revision says so.

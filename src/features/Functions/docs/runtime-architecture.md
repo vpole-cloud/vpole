@@ -98,6 +98,9 @@ sequenceDiagram
         Gateway->>Traffic: acquire rate token
     end
     Gateway->>Coordinator: acquire admission lease
+    opt serving revision is being scaled down
+        Gateway->>Coordinator: ask again until the scale-down has ended
+    end
     alt revision has no ready endpoint
         Gateway->>K8s: read replicas and scale generation
         Gateway->>Coordinator: begin activation
@@ -230,14 +233,48 @@ its own start, as if a call had just ended. So a restart can delay a stop but ne
 
 A revision that is called more often than its delay keeps all its instances, also the additional ones of an earlier peak.
 
-Before decreasing replicas, the coordinator enters **quiescing**: new admissions are rejected,
+Before decreasing replicas, the coordinator enters **quiescing**: it admits no call to a Pod that may be stopping,
 demand and endpoint state are observed again, and only then is the scale write issued. Every write
 has a monotonically increasing generation stored both in Orleans and on the Kubernetes Deployment.
-This fences a late or retried write from an older scaler owner. If demand reappears, quiescing is
+This fences a late or retried write from an older scaler owner. If demand reappears before the write, quiescing is
 aborted and admissions reopen.
 
 An inactive draining revision scales to zero. It becomes retired only after Kubernetes has
 converged to zero and it has no durable invocation left to process.
+
+### Calls during a scale-down
+
+When the scaler announces a scale-down, it also says whether the revision serves. Calls to the serving revision normally
+do not fail because of the scale-down:
+
+| State                                       | HTTP request                                | Timer run                                         |
+| ------------------------------------------- | ------------------------------------------- | ------------------------------------------------- |
+| Announced, nothing written to Kubernetes    | Cancels the scale-down and uses a ready Pod | Cancels it too                                    |
+| The write is open, or its result is unknown | Waits and asks the coordinator every 250 ms | Tried again after 1 s, counts as no attempt       |
+| Written, Pods are still stopping            | Waits as above                              | Tried again as above                              |
+| Ended                                       | Uses a Pod that stayed, or starts a new one | Uses a Pod that stayed, or starts a new one       |
+| Any scale-down of a replaced revision       | 503 `revision_scaling`                      | Tried again after the lease, counts as no attempt |
+
+Calls wait for the end and do not start a Pod at once, because a Pod that is stopping can still look ready. When 1 is
+written right after 0, Kubernetes may also keep the old Pod, and the gateway cannot tell the two cases apart. The wait
+is usually no longer than one or two looks of the scaler (`Functions:Scaler:PollIntervalSeconds`, 2 seconds). Several
+waiting calls share one start.
+
+The wait and the start of the new Pod together take at most `activationTimeoutSeconds`. A scale-down that has not
+ended by then gives 503 `revision_scaling` with `Retry-After`, and a Pod that is not ready by then gives 503
+`activation_failed`. A waiting request counts toward the pending limits of its server.
+
+A revision can be replaced after the announcement. Then a late call can still cancel that one scale-down, but it does
+not move the [drain limit](#drain-limit-of-a-replaced-revision).
+
+Known limits:
+
+- If a write to zero never reached Kubernetes and a timer run is waiting, the scaler does not repeat the write, because
+  the run counts as demand. The scale-down then ends with its lease, after up to
+  `Functions:Coordination:ScaleTransitionLeaseSeconds` (300 seconds). Until then HTTP requests get `revision_scaling`
+  at their limit, and timer runs are tried again.
+- Every server has its own list of ready Pods. A server that learns a moment later that a Pod is gone can still try it,
+  and the caller can get 503 `agents_unavailable`.
 
 ### Lost or older Orleans state
 
