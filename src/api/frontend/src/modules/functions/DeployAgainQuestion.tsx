@@ -23,7 +23,8 @@ export function DeployAgainQuestion({
   app: FunctionApp
   /** The newest release, whose configuration runs again. It can have failed. */
   newest: FunctionRelease
-  live?: number
+  /** The release that answers calls and starts timers now. */
+  live: FunctionRelease | null
   /** What the page says about its unsaved changes, if there are any. */
   unsaved: ReactNode
   onClose: () => void
@@ -33,11 +34,14 @@ export function DeployAgainQuestion({
   const { api, notifications } = useAppServices()
   const { credential, identity } = useApiScope(api)
   const mutation = useScopedMutation(`${identity}:${app.id}`)
-  /** What the reader saw when the question opened; the server refuses another version. */
-  const [asked] = useState({ app, newest })
-  const settingsOf = asked.newest.revisionNumber
-  const hasTimer = asked.newest.spec.handlers.some(({ trigger }) => trigger.type === 'timer')
-  const changed = asked.app.revision !== app.revision
+  /**
+   * The release that the question named when it opened, and the version that the server must still have. The releases
+   * are a read of their own, so they can be older than the function.
+   */
+  const [settingsOf] = useState(newest.revisionNumber)
+  const changed = settingsOf !== app.revision
+  // Only failed runs of the live release can be retried now.
+  const losesRetries = live?.spec.handlers.some(({ trigger }) => trigger.type === 'timer')
   const starting = Boolean(app.pendingRevisionId)
   const refusal = saveRefusal(mutation.error, true)
   return (
@@ -53,7 +57,13 @@ export function DeployAgainQuestion({
         void mutation
           .run(
             (signal) =>
-              redeployFunction(api.baseUrl, asked.app, credential(), api.tenantId, signal),
+              redeployFunction(
+                api.baseUrl,
+                { id: app.id, name: app.name, revision: settingsOf },
+                credential(),
+                api.tenantId,
+                signal,
+              ),
             async ({ revisionNumber }) => {
               notifications.publish(
                 `Release ${revisionNumber} of ${app.name} starts now, with the settings of release ${settingsOf}.`,
@@ -68,14 +78,14 @@ export function DeployAgainQuestion({
     >
       <p>
         This starts a new release with the settings of release {settingsOf}.
-        {live && ` Release ${live} stays live until the new one is ready.`}
+        {live && ` Release ${live.revisionNumber} stays live until the new one is ready.`}
       </p>
       <p>
         Use it after a secret changed while instances keep running, or after the platform changed
         where telemetry is sent.
       </p>
       <p>A new image with the same tag may not be used. Give a new build a new tag.</p>
-      {hasTimer && (
+      {losesRetries && (
         <p>
           When the new release is live, failed runs of the releases before it can no longer be
           retried.

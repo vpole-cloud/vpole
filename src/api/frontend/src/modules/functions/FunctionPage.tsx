@@ -24,6 +24,7 @@ import { resourceDeploymentPermissions } from '../operations/permissions'
 import { useDeploymentRetry } from '../operations/useDeploymentRetry'
 import { fetchFunction, fetchFunctionReleases } from './api'
 import { DeployAgainQuestion } from './DeployAgainQuestion'
+import { newestRelease } from './functionConnections'
 import { FunctionConfiguration } from './FunctionConfiguration'
 import { FunctionConnections } from './FunctionConnections'
 import { FunctionDeletionDialog } from './FunctionDeletionDialog'
@@ -172,7 +173,7 @@ function OpenFunction({
   const canConfigure =
     canEditDesiredConfiguration(mayWrite, functionApp.gitOps) && status !== 'Deleting'
   // It repeats what the function has, so Git has nothing to repair and does not refuse it.
-  const newest = releases.resource?.[0]
+  const newest = newestRelease(functionApp, releases.resource ?? [])
   const canDeploy = mayWrite && status !== 'Deleting' && Boolean(newest)
   const dirtySections = [
     ...(configurationDirty ? ['Configuration'] : []),
@@ -359,7 +360,7 @@ function OpenFunction({
         <DeployAgainQuestion
           app={functionApp}
           newest={newest}
-          live={servingRelease(details)?.revisionNumber}
+          live={servingRelease(details)}
           unsaved={
             dirtySections.length > 0 && (
               <p>

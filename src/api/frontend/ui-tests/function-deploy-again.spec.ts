@@ -18,6 +18,7 @@ import { ada, alpha, memberOf } from './support/world'
 const group = resourceGroup('group-apps', { name: 'Applications' })
 const id = 'fn-shop-jobs'
 const command = '/api/v1/function-apps/shop-jobs/redeploy'
+const releasesOf = `/api/v1/function-apps/${id}/revisions`
 const starting = { type: 'provisioning', startFailures: null } as const
 const failed = {
   type: 'failed',
@@ -109,12 +110,59 @@ test('a failed release is tried again while an older one stays live', async ({ p
   await expect(question(page)).toContainText(
     'with the settings of release 5. Release 4 stays live until the new one is ready.',
   )
-  // It has no timer, so it has no runs.
+  // The live release has no timer, so it has no runs.
   await expect(question(page)).not.toContainText('retried')
   await confirm(page).click()
   await expect(
     page.getByText('Release 6 of shop-jobs starts now, with the settings of release 5.'),
   ).toBeVisible()
+})
+
+test('failed runs count when only the live release has a timer', async ({ page, api }) => {
+  const { address } = shopJobs(api, functionRelease(id, 5, [shopHandlers.create], failed), live)
+  await page.goto(address)
+  await ask(page)
+  await expect(question(page)).toContainText('with the settings of release 5.')
+  await expect(question(page)).toContainText('failed runs of the releases before it')
+})
+
+test('a release that the page could not read is not deployed under the name of an older one', async ({
+  page,
+  api,
+}) => {
+  const { address, now } = shopJobs(api, live)
+  await page.clock.install()
+  await page.goto(address)
+  await expect(page.getByRole('button', { name: 'More actions' })).toBeVisible()
+  // The function is read again, but its releases are not.
+  now(release(5), release(4, replaced))
+  let readable = false
+  api.on('GET', releasesOf, () =>
+    readable
+      ? { body: [release(5), release(4, replaced)] }
+      : { status: 503, body: { status: 503, title: 'Unavailable' } },
+  )
+  await page.clock.runFor(30000)
+  await expect(page.getByText(/The releases could not be read/)).toBeVisible()
+  await ask(page)
+  await expect(question(page)).toContainText('with the settings of release 4. Release 5 stays live')
+  await expect(question(page)).toContainText('The function has another release now.')
+  await expect(confirm(page)).toBeDisabled()
+  // The releases arrive while the question is open. It still names the older one.
+  readable = true
+  await page.clock.runFor(30000)
+  await expect(page.getByText(/The releases could not be read/)).toHaveCount(0)
+  await expect(question(page)).toContainText('with the settings of release 4.')
+  await expect(confirm(page)).toBeDisabled()
+  await question(page).getByRole('button', { name: 'Cancel' }).click()
+  await ask(page)
+  await expect(question(page)).toContainText('with the settings of release 5. Release 5 stays live')
+  api.on('POST', command, () => accepted(6))
+  await confirm(page).click()
+  await expect(
+    page.getByText('Release 6 of shop-jobs starts now, with the settings of release 5.'),
+  ).toBeVisible()
+  expect(api.requestsTo('POST', command)[0].headers['if-match']).toBe(`"${id}.5"`)
 })
 
 test('nothing is deployed while a release starts', async ({ page, api }) => {
