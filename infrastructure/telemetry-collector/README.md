@@ -144,13 +144,14 @@ vPole creates everything in the namespace of the exporter. Its settings are in t
 
 - **Destination down:** the exporter keeps data on its volume and tries again for up to one hour. A full queue drops data of
   this destination only.
-- **Exporter replaced:** nothing is lost, also for a destination that refuses data at this moment. Applications
-  get no error, also when they never repeat a request, except in these cases:
-    - Before Kubernetes 1.34, a StatefulSet of this kind does not wait the 45 seconds. Applications then get errors for 10 to
-      25 seconds in every rollout.
-    - The DNS server of the cluster keeps answers for more than about ten seconds.
-    - A rollout is not finished after five minutes, and the next one starts.
-    - Wrong settings of a destination stop a new pod. vPole then replaces the pods again without that destination.
+- **Exporter replaced:** nothing is lost, also for a destination that refuses data at this moment. From Kubernetes 1.34 on,
+  applications get no error during a rollout, also when they never repeat a request. An older Kubernetes does not wait the 45
+  seconds between the pods, so there applications get errors for 10 to 25 seconds in every rollout. With any version, errors
+  for some seconds are possible when:
+    - the DNS server of the cluster keeps answers for more than about ten seconds;
+    - a rollout is not finished after five minutes, and the next one starts;
+    - wrong settings of a destination stop a new pod, and vPole replaces the pods again without that destination;
+    - both pods have just restarted, for example with the whole cluster, and a rollout starts within 45 seconds.
 - **New service:** the exporter drops data of a service that its configuration does not know yet. Everything that a new
   service writes before the next rollout is lost, and most of it until the second pod is replaced.
 - **Exporter killed:** nothing that it accepted was lost in tests. A request that it was reading is sent again.
