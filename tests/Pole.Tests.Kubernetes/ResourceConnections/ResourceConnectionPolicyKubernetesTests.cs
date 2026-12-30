@@ -131,6 +131,23 @@ public sealed class ResourceConnectionPolicyKubernetesTests : KubernetesIntegrat
         await WaitForTrafficAsync("destination", sourceAddress, 8888, false, ct);
         await WaitForTrafficAsync("source", host, 80, true, ct, sourceNamespace.Name);
 
+        var opened = current;
+        var receiver = ResourceTypeId.Create(current.DestinationResourceTypeId);
+        current = current.Suspend(receiver, ResourceId, DateTime.UtcNow.AddDays(7));
+        Assert.IsType<ResourceConnectionPolicySucceeded>((await writer.DeleteAsync(current, snapshot, ct)).Value);
+        await WaitForTrafficAsync("source", host, 80, false, ct, sourceNamespace.Name);
+
+        // A write of the policy that was on its way before the suspension opens nothing.
+        Assert.IsType<ResourceConnectionPolicyDesiredStateChanged>(
+            (await writer.ApplyAsync(opened, snapshot, ct)).Value);
+        await WaitForTrafficAsync("source", host, 80, false, ct, sourceNamespace.Name);
+
+        current = current.RestoreEnd(receiver, ResourceId).Resume(snapshot);
+        Assert.IsType<ResourceConnectionPolicySucceeded>((await writer.ApplyAsync(current, snapshot, ct)).Value);
+        await WaitForTrafficAsync("source", host, 80, true, ct, sourceNamespace.Name);
+        await WaitForTrafficAsync("other-source", host, 80, false, ct, sourceNamespace.Name);
+        Assert.Equal(ConnectionId, current.Id);
+
         current = current.BeginDeletion(DateTime.UtcNow);
         Assert.IsType<ResourceConnectionPolicySucceeded>((await writer.DeleteAsync(current, snapshot, ct)).Value);
         await WaitForTrafficAsync("source", host, 80, false, ct, sourceNamespace.Name);

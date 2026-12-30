@@ -9865,7 +9865,7 @@
       },
       "delete": {
         "tags": ["SeaweedFS"],
-        "description": "Closes a SeaweedFS instance and removes its connections. Its data stays until the deletion deadline, and a restore before then does not bring the connections back. When it has connections, confirmedConnections must be the confirmation that GET /seaweedfs/{name}/deletion returned; a missing or outdated one is a 409. With If-Match, only the version that a read returned as its ETag is deleted; otherwise the answer is 412.",
+        "description": "Closes a SeaweedFS instance and suspends its connections. Its data stays until the deletion deadline, and a restore before then opens the connections again. When it has connections, confirmedConnections must be the confirmation that GET /seaweedfs/{name}/deletion returned; a missing or outdated one is a 409. With If-Match, only the version that a read returned as its ETag is deleted; otherwise the answer is 412.",
         "operationId": "DeleteSeaweedFSService",
         "parameters": [
           {
@@ -9953,7 +9953,7 @@
     "/api/v1/seaweedfs/{Name}/restore": {
       "post": {
         "tags": ["SeaweedFS"],
-        "description": "Restores a deleted SeaweedFS instance by its name, until its deletion deadline. With If-Match, only the version that a read returned as its ETag is restored; otherwise the answer is 412.",
+        "description": "Restores a deleted SeaweedFS instance with its connections by its name, until its deletion deadline. lostConnections names those that cannot come back, because the endpoint that they used no longer exists; connections of resource groups that the caller cannot read are only counted. With If-Match, only the version that a read returned as its ETag is restored; otherwise the answer is 412.",
         "operationId": "RestoreSeaweedFSService",
         "parameters": [
           {
@@ -16181,7 +16181,7 @@
         "enum": ["Manual", "AnotherSource", "ThisSourceDeclared", "ThisSourceRemoved"]
       },
       "GitLifecyclePresence": {
-        "enum": ["Active", "Deleting", null]
+        "enum": ["Active", "Deleting", "Suspended", null]
       },
       "GitPlannedAction": {
         "enum": ["Create", "Update", "NoOp", "Blocked", "Adopt", "Replace", "Remove", "Detach"]
@@ -17017,6 +17017,23 @@
             "format": "int32"
           },
           "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          }
+        }
+      },
+      "LostResourceConnections": {
+        "required": ["visible", "hiddenCount"],
+        "type": "object",
+        "properties": {
+          "visible": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResourceDeletionConnection"
+            }
+          },
+          "hiddenCount": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": ["integer", "string"],
             "format": "int32"
@@ -19610,6 +19627,7 @@
           "status",
           "generation",
           "targets",
+          "suspension",
           "gitOps"
         ],
         "type": "object",
@@ -19655,6 +19673,16 @@
               "$ref": "#/components/schemas/ResourceConnectionTargetDto"
             }
           },
+          "suspension": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ResourceConnectionSuspensionDto"
+              }
+            ]
+          },
           "gitOps": {
             "oneOf": [
               {
@@ -19698,6 +19726,20 @@
           },
           "topology": {
             "$ref": "#/components/schemas/ConnectionEndpointTopology"
+          }
+        }
+      },
+      "ResourceConnectionSuspensionDto": {
+        "required": ["sourceRestorableUntilUtc", "destinationRestorableUntilUtc"],
+        "type": "object",
+        "properties": {
+          "sourceRestorableUntilUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          },
+          "destinationRestorableUntilUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
           }
         }
       },
@@ -20132,7 +20174,7 @@
         ]
       },
       "ResourceGroupConnectionDto": {
-        "required": ["id", "name", "source", "destination", "status", "failureCode"],
+        "required": ["id", "name", "source", "destination", "status", "failureCode", "suspension"],
         "type": "object",
         "properties": {
           "id": {
@@ -20152,6 +20194,16 @@
           },
           "failureCode": {
             "type": ["null", "string"]
+          },
+          "suspension": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ResourceConnectionSuspensionDto"
+              }
+            ]
           }
         }
       },
@@ -20375,7 +20427,7 @@
         }
       },
       "RestoreSeaweedFSServiceResponse": {
-        "required": ["id", "placement"],
+        "required": ["id", "placement", "lostConnections"],
         "type": "object",
         "properties": {
           "id": {
@@ -20383,6 +20435,9 @@
           },
           "placement": {
             "$ref": "#/components/schemas/PlacementSummaryDto"
+          },
+          "lostConnections": {
+            "$ref": "#/components/schemas/LostResourceConnections"
           }
         }
       },

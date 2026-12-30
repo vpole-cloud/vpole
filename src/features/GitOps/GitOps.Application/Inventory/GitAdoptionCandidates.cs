@@ -103,8 +103,14 @@ public sealed class GitAdoptionCandidates(
                         .FirstOrDefaultAsync(token);
                     var owned = owner is not null && (owner.SourceId != request.Source.SourceId ||
                         owner.Materialization == GitResourceMaterialization.Created);
-                    var blocker = owned ? "OwnershipConflict" :
-                        current.Presence == GitLifecyclePresence.Deleting ? "ResourceDeleting" : null;
+                    var blocker = owned
+                        ? "OwnershipConflict"
+                        : current.Presence switch
+                        {
+                            GitLifecyclePresence.Deleting => "ResourceDeleting",
+                            GitLifecyclePresence.Suspended => "ResourceSuspended",
+                            _ => null,
+                        };
                     items.Add(
                         new AdoptionCandidateView(
                             request.Kind,

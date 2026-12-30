@@ -7,7 +7,14 @@ public enum GitLifecycleAction { Adopt, Remove, Replace, Detach, Apply, Retain }
 
 public enum GitLifecycleProtection { ConfigurationOnly, ProtectedData }
 
-public enum GitLifecyclePresence { Active, Deleting }
+public enum GitLifecyclePresence
+{
+    Active,
+    Deleting,
+
+    /// <summary>It exists without effect until a deleted resource that it uses is restored or erased.</summary>
+    Suspended,
+}
 
 /// <summary>Who manages a resource that blocks a lifecycle plan, seen from the source of that plan.</summary>
 public enum GitLifecycleBlockerManager

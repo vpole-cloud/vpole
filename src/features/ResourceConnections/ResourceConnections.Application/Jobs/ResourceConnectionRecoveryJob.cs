@@ -3,15 +3,18 @@
 
 using Hangfire;
 using Microsoft.Extensions.Logging;
+using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Application.Kubernetes;
 using Pole.Features.ResourceConnections.Application.Reconciliation;
 using Pole.Features.ResourceConnections.Application.Recovery;
+using Pole.Features.ResourceConnections.Domain;
 
 namespace Pole.Features.ResourceConnections.Application.Jobs;
 
 public sealed class ResourceConnectionRecoveryJob(
     LoadResourceConnectionRecoveryPage loadPage,
     LoadResourceConnectionTombstoneRecoveryPage loadTombstones,
+    ResumeResourceConnection resume,
     ResourceConnectionReconciler reconciler,
     IResourceConnectionPolicyTarget policyTarget,
     ILogger<ResourceConnectionRecoveryJob> logger
@@ -31,6 +34,8 @@ public sealed class ResourceConnectionRecoveryJob(
             foreach (var connection in page)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (connection.Lifecycle is SuspendedResourceConnection { WaitsForRestore: false })
+                    await resume(connection, cancellationToken);
                 await reconciler.ReconcileAsync(
                     connection.TenantId,
                     connection.Id,

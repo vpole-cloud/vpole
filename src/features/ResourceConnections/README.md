@@ -194,8 +194,8 @@ The first failure is reported and retried. A changed desired state stops the who
 a timeout, which postpones closing access to the next attempt.
 
 Deleting either logical resource marks its connections `Deleting` within the resource-deletion
-transaction before requesting workload deletion. This also holds for a resource that can be restored, such as a SeaweedFS
-instance: a restore does not bring its connections back. Cleanup uses complete retained placement
+transaction before requesting workload deletion. The connections of a resource that can be restored are
+[suspended](#suspended-connections) instead. Cleanup uses complete retained placement
 snapshots, so it does not need the deleted resource, endpoint catalog, or deployment rows.
 Unavailable targets keep cleanup pending. An absent policy or namespace is already cleaned.
 
@@ -209,6 +209,35 @@ limit. Successful cleanup and deletion do not promise immediate termination of e
 sessions or eliminate the temporary interval before CNI convergence or recovery.
 Each recovery cycle revisits these tombstones, so historical deletions retain Mongo metadata and
 generate cleanup reads; there is currently no garbage-collection policy.
+
+### Suspended connections
+
+A deleted SeaweedFS instance can be restored for some days. Its connections are `Suspended` for that time, whoever deleted
+it, a user or Git. A suspended connection keeps its ID, name, ends and endpoint and stores which of its ends are deleted and
+until when they can be restored. Its policies are removed as in a deletion, and a late write of an old generation opens
+nothing.
+
+| Event                                            | Result                                                                               |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| One end is restored, the other is still deleted  | The connection stays `Suspended`                                                     |
+| The last deleted end is restored                 | The connection is `Active` again, at the address and port that the other end has now |
+| The endpoint no longer exists                    | The connection is deleted. The restore succeeds and names it as lost                 |
+| An end has no placement at the moment            | The connection stays `Suspended`, and the recovery job tries again                   |
+| The retention of an end is over, or it is erased | The connection is deleted, and its name is free after the cleanup                    |
+| The other end is deleted for good                | The connection is deleted. The confirmation of that deletion lists it                |
+| A user deletes the connection                    | The connection is deleted, as an active one                                          |
+
+A restore needs only the right on the restored resource, because it brings back access that was allowed before. Its answer
+names the lost connections whose two groups the caller may read and only counts the others. A lost connection has its own
+`pole/resource-connection.deletion-requested` audit record. A connection that Git removed together with the resource is
+deleted and not suspended, so a restore neither opens it nor names it as lost.
+
+The other end can be changed meanwhile, also its ports. Only a web service with variables of a suspended connection cannot:
+as with any connection that is not active, its change is refused until the restore, or until the variables are removed.
+
+`CascadeConnectionsForResourceDeletion` suspends when the request has `RestorableUntilUtc` and deletes without it.
+`RestoreConnectionsForResource` joins the transaction of the restore, after the feature has stored its resource as active.
+Both fence the registrations of the ends, so a change of a port and a restore cannot miss each other.
 
 ### Shared commands
 
@@ -236,7 +265,7 @@ A user who deletes a resource confirms the connections that go with it. Its feat
 - `LoadResourceDeletionConfirmation` reads the current confirmation inside the deletion's transaction. The command
   refuses when it differs from the one that the user sent, so a connection that appeared or disappeared is reviewed again.
 
-The confirmation is a hash of the resource and its active connections, hidden ones included. It does not change when a
+The confirmation is a hash of the resource and its active and suspended connections, hidden ones included. It does not change when a
 policy is applied. GitOps keeps its own approval: the plan lists the connections, and the removal checks that list.
 [`DeleteRedis`](../RedisServices/RedisServices.Application/Commands/DeleteRedis.cs) is the reference.
 

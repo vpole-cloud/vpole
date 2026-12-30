@@ -618,17 +618,20 @@ it('gives the reason of a failed connection and opens the resource that uses it'
   expect(main().textContent).not.toContain('A dotted line')
 })
 
-it('leaves out a connection that is being deleted, with the resource of another group', async () => {
-  connections = [
-    connection({
-      status: 'Deleting',
-      destination: connected('ledger', 'pole/postgresql', 'second'),
-    }),
-  ]
-  await open('/resource-groups/group')
-  expect(tile('checkout')).not.toContain('Uses')
-  expect(tile('ledger')).toBeUndefined()
-})
+it.each(['Deleting', 'Suspended'] as const)(
+  'leaves out a closed connection (%s)',
+  async (status) => {
+    connections = [
+      connection({
+        status,
+        destination: connected('ledger', 'pole/postgresql', 'second'),
+      }),
+    ]
+    await open('/resource-groups/group')
+    expect(tile('checkout')).not.toContain('Uses')
+    expect(tile('ledger')).toBeUndefined()
+  },
+)
 
 it('shows every problem in its place', async () => {
   resources = [

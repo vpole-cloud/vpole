@@ -293,6 +293,119 @@ public sealed class ResourceConnectionTests
         Assert.Equal("source-namespace-target-1", cleanup.Targets[0].Snapshot.Source.Namespace);
     }
 
+    [Fact]
+    public void Suspend_closes_every_policy_and_keeps_the_identity()
+    {
+        var opened = AssertApply<ConnectionApplyRecorded>(
+                Create(Target("target-1", "destination-deployment-1")).RecordApplied(1, Timestamp))
+            .Connection
+            .RefreshResolvedTarget(Target("target-2", "destination-deployment-2"));
+
+        var connection = SuspendDestination(opened);
+
+        Assert.Equal(
+            (opened.Id, opened.Name, opened.EndpointId),
+            (connection.Id, connection.Name, connection.EndpointId));
+        Assert.Equal((opened.Generation + 1, opened.Revision + 1), (connection.Generation, connection.Revision));
+        var suspended = Assert.IsType<SuspendedResourceConnection>(connection.Lifecycle);
+        Assert.Equal((null, Until), (suspended.SourceRestorableUntilUtc, suspended.DestinationRestorableUntilUtc));
+        Assert.Equal(
+            [Location("target-2"), Location("target-1")],
+            suspended.Targets.Select(target => target.Snapshot.PolicyLocation));
+        Assert.All(suspended.Targets, target => Assert.IsType<PendingConnectionCleanup>(target.Status));
+        Assert.IsType<StaleConnectionApply>(connection.RecordApplied(opened.Generation, Timestamp).Value);
+    }
+
+    [Fact]
+    public void Resume_needs_both_ends()
+    {
+        var target = Target("target-1", "destination-deployment-1");
+        var connection = SuspendDestination(SuspendSource(Create(target)));
+
+        Assert.Throws<InvalidOperationException>(() => connection.Resume(target));
+        connection = connection.RestoreEnd(Source.Type, Source.Id);
+        Assert.Throws<InvalidOperationException>(() => connection.Resume(target));
+        connection = connection.RestoreEnd(Destination.Type, Destination.Id);
+        var resumed = connection.Resume(target);
+
+        Assert.True(resumed.Generation > connection.Generation);
+        var active = Assert.IsType<ActiveResourceConnection>(resumed.Lifecycle);
+        Assert.IsType<PendingConnectionApply>(active.Target.Status);
+        Assert.Empty(active.RetiringTargets);
+        Assert.Throws<InvalidOperationException>(() => resumed.Resume(target));
+        Assert.Throws<InvalidOperationException>(() => resumed.RestoreEnd(Source.Type, Source.Id));
+    }
+
+    [Fact]
+    public void Resume_at_another_place_still_cleans_the_old_one()
+    {
+        var connection = SuspendSource(Create(Target("target-1", "destination-deployment-1")))
+            .RestoreEnd(Source.Type, Source.Id);
+
+        var active = Assert.IsType<ActiveResourceConnection>(
+            connection.Resume(Target("target-2", "destination-deployment-2")).Lifecycle);
+
+        Assert.Equal(Location("target-1"), Assert.Single(active.RetiringTargets).Snapshot.PolicyLocation);
+    }
+
+    [Fact]
+    public void Suspend_does_not_stop_a_deletion_and_a_deletion_ends_a_suspension()
+    {
+        var suspended = SuspendDestination(Create(Target("target-1", "destination-deployment-1")));
+
+        var deleting = suspended.BeginDeletion(Timestamp);
+
+        Assert.True(deleting.Generation > suspended.Generation);
+        Assert.Equal(
+            Location("target-1"),
+            Assert.Single(Assert.IsType<DeletingResourceConnection>(deleting.Lifecycle).Targets)
+                .Snapshot.PolicyLocation);
+        Assert.Same(deleting, SuspendSource(deleting));
+    }
+
+    [Fact]
+    public void Suspend_rejects_a_foreign_resource_and_a_local_time()
+    {
+        var connection = Create(Target("target-1", "destination-deployment-1"));
+
+        Assert.Throws<ArgumentException>(() => connection.Suspend(Source.Type, Destination.Id, Until));
+        Assert.ThrowsAny<ArgumentException>(() => connection.Suspend(
+            Source.Type,
+            Source.Id,
+            DateTime.SpecifyKind(Until, DateTimeKind.Local)));
+    }
+
+    [Fact]
+    public void MongoRoundTrip_PreservesTheSuspendedState()
+    {
+        var connection = SuspendDestination(Create(Target("target-1", "destination-deployment-1")));
+        connection = AssertCleanup<ConnectionCleanupRecorded>(
+                connection.RecordCleanupCompleted(Location("target-1"), connection.Generation, Timestamp))
+            .Connection;
+
+        var reloaded = BsonSerializer.Deserialize<ResourceConnection>(connection.ToBson());
+
+        var suspended = Assert.IsType<SuspendedResourceConnection>(reloaded.Lifecycle);
+        Assert.Equal((null, Until), (suspended.SourceRestorableUntilUtc, suspended.DestinationRestorableUntilUtc));
+        Assert.IsType<CompletedConnectionCleanup>(Assert.Single(suspended.Targets).Status);
+        // Only a deletion ends with the removal of the connection.
+        Assert.False(reloaded.IsCleanupComplete);
+    }
+
+    private static readonly DateTime Until = Timestamp.AddDays(7);
+
+    private static readonly (ResourceTypeId Type, string Id) Source = (ResourceTypeId.Create("pole/web-service"),
+        "source-resource-id");
+
+    private static readonly (ResourceTypeId Type, string Id) Destination = (ResourceTypeId.Create("pole/redis"),
+        "destination-resource-id");
+
+    private static ResourceConnection SuspendSource(ResourceConnection connection) =>
+        connection.Suspend(Source.Type, Source.Id, Until);
+
+    private static ResourceConnection SuspendDestination(ResourceConnection connection) =>
+        connection.Suspend(Destination.Type, Destination.Id, Until);
+
     private static T AssertApply<T>(ConnectionApplyOutcome outcome)
         where T : class => Assert.IsType<T>(outcome.Value);
 

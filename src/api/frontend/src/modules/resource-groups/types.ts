@@ -51,6 +51,6 @@ export interface GroupConnectionDto {
   name: string
   source: ConnectedResource
   destination: ConnectedResource
-  status: 'Pending' | 'Applied' | 'Failed' | 'Deleting'
+  status: 'Pending' | 'Applied' | 'Failed' | 'Suspended' | 'Deleting'
   failureCode: string | null
 }

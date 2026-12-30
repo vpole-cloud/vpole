@@ -61,7 +61,9 @@ export function useGroupContents(groupId: string, section: string) {
       fetchGroupConnections(api.baseUrl, groupId, origin.credential(), api.tenantId, signal),
   })
   const registered = resources.resource?.items ?? []
-  const all = (connections.resource?.items ?? []).filter(({ status }) => status !== 'Deleting')
+  const all = (connections.resource?.items ?? []).filter(
+    ({ status }) => !['Deleting', 'Suspended'].includes(status),
+  )
   const connected = (resource: ResourceRegistration) =>
     all.filter(({ source, destination }) =>
       [source.resourceId, destination.resourceId].includes(resource.resourceId),

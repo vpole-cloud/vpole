@@ -6,6 +6,7 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.Postgres.Contracts;
+using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
@@ -38,7 +39,8 @@ internal sealed record PlacedSeaweedFS(
     SeaweedFSService Instance,
     PlacementSummaryDto Placement,
     ActorAuditEntry? AuditEntry = null,
-    bool Changed = true
+    bool Changed = true,
+    LostResourceConnections? LostConnections = null
 );
 
 internal union SeaweedFSStepOutcome(PlacedSeaweedFS, SeaweedFSCommandError);

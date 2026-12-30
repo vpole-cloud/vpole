@@ -66,6 +66,7 @@ const connection = (source: { id: string; name: string }, status: string) => ({
   },
   status,
   failureCode: status === 'Failed' ? 'NetworkPolicyApplyFailed' : null,
+  suspension: null,
 })
 
 /** A group with a service that works, one that does not, and the database that both use. */

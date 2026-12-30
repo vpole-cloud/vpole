@@ -481,6 +481,35 @@ public sealed class ResourceConnectionPolicyTargetTests
         Assert.Equal([fixture.EgressKey("source-namespace", "source-deployment")], fixture.PolicyKeys);
     }
 
+    [Fact]
+    public async Task SuspendedConnection_IgnoresWritesOfTheStateBefore_AndSoDoesTheResumedOne()
+    {
+        using var fixture = new Fixture();
+        await fixture.ApplyAsync();
+        string[] opened = [.. fixture.PolicyKeys];
+        var receiver = ResourceTypeId.Create(fixture.Connection.DestinationResourceTypeId);
+        var suspended = fixture.Connection.Suspend(
+            receiver,
+            fixture.Connection.DestinationResourceId,
+            DateTime.UtcNow.AddDays(7));
+        fixture.ConnectionInStore = suspended;
+        Assert.IsType<ResourceConnectionPolicySucceeded>(
+            (await fixture.Target.DeleteAsync(suspended, fixture.Snapshot)).Value);
+        Assert.Empty(fixture.PolicyKeys);
+
+        Assert.IsType<ResourceConnectionPolicyDesiredStateChanged>(
+            (await fixture.Target.ApplyAsync(fixture.Connection, fixture.Snapshot)).Value);
+        Assert.Empty(fixture.PolicyKeys);
+
+        var resumed = suspended.RestoreEnd(receiver, fixture.Connection.DestinationResourceId).Resume(fixture.Snapshot);
+        fixture.ConnectionInStore = resumed;
+        Assert.IsType<ResourceConnectionPolicySucceeded>(
+            (await fixture.Target.ApplyAsync(resumed, fixture.Snapshot)).Value);
+        Assert.IsType<ResourceConnectionPolicyDesiredStateChanged>(
+            (await fixture.Target.DeleteAsync(suspended, fixture.Snapshot)).Value);
+        Assert.Equal(opened, fixture.PolicyKeys);
+    }
+
     private static string OtherEgress(Fixture fixture) =>
         fixture.EgressKey("other-source-namespace", "other-source-deployment");
 

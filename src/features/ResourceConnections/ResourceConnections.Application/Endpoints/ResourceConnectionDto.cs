@@ -28,7 +28,17 @@ public sealed record ResourceConnectionDto(
     string Status,
     long Generation,
     IReadOnlyList<ResourceConnectionTargetDto> Targets,
+    ResourceConnectionSuspensionDto? Suspension,
     GitResourceStatus? GitOps
+);
+
+/// <summary>
+///     Why a connection is suspended. A date says that the resource at this end is deleted and until when it can be
+///     restored. "Erase now" ends that time earlier; the connection is deleted when the erasure starts.
+/// </summary>
+public sealed record ResourceConnectionSuspensionDto(
+    DateTime? SourceRestorableUntilUtc,
+    DateTime? DestinationRestorableUntilUtc
 );
 
 internal static class ResourceConnectionDtoMapping
@@ -50,11 +60,13 @@ internal static class ResourceConnectionDtoMapping
                             FailedConnectionApply failed => ("Failed", failed.Reason),
                         }))
                 .ToArray(),
+            SuspendedResourceConnection suspended => suspended.Targets.Select(ToCleanupDto).ToArray(),
             DeletingResourceConnection deleting => deleting.Targets.Select(ToCleanupDto).ToArray(),
         };
         var status = connection.Lifecycle switch
         {
             DeletingResourceConnection => "Deleting",
+            SuspendedResourceConnection => "Suspended",
             ActiveResourceConnection { Target.Status: AppliedConnectionApply } active when
                 active.RetiringTargets.All(target => target.Status is CompletedConnectionCleanup) => "Applied",
             ActiveResourceConnection active when active.Target.Status is FailedConnectionApply ||
@@ -74,8 +86,16 @@ internal static class ResourceConnectionDtoMapping
             status,
             connection.Generation,
             targets,
+            connection.Suspension(),
             null);
     }
+
+    public static ResourceConnectionSuspensionDto? Suspension(this ResourceConnection connection) =>
+        connection.Lifecycle is SuspendedResourceConnection suspended
+            ? new ResourceConnectionSuspensionDto(
+                suspended.SourceRestorableUntilUtc,
+                suspended.DestinationRestorableUntilUtc)
+            : null;
 
     private static ResourceConnectionTargetDto ToCleanupDto(CleanupConnectionTarget target) => ToTargetDto(
         target.Snapshot,

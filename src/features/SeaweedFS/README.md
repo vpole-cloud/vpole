@@ -30,8 +30,8 @@ Replicated mode defaults to a dedicated CNPG cluster. Choose an existing, eligib
 | `CreateSeaweedFS`    | `POST /seaweedfs`                                  | An active instance. It takes both steps below in one transaction.           |
 | `PrepareSeaweedFS`   | GitOps, `Prepare` phase                            | The instance, its registration, administrator key and an inactive placement |
 | `ConfigureSeaweedFS` | `PUT /seaweedfs/{name}`; GitOps, `Configure` phase | Tags applied, metadata database claimed, placement active                   |
-| `DeleteSeaweedFS`    | `DELETE /seaweedfs/{name}`; GitOps removal         | The instance is deleted but retained, its connections are removed           |
-| `RestoreSeaweedFS`   | `POST /seaweedfs/{name}/restore`                   | A deleted instance is active again, without its former connections          |
+| `DeleteSeaweedFS`    | `DELETE /seaweedfs/{name}`; GitOps removal         | The instance is deleted but retained, its connections are suspended         |
+| `RestoreSeaweedFS`   | `POST /seaweedfs/{name}/restore`                   | A deleted instance is active again, with its connections                    |
 | `EraseSeaweedFS`     | `POST /seaweedfs/{name}/erase`                     | A deleted instance and all its buckets are erased now                       |
 
 The body of `POST /seaweedfs` has the shape of a `SeaweedFSService` declaration: the resource group, the placement, the
@@ -66,12 +66,12 @@ event or audit record, but the version and the ownership of Git are still checke
 failed deployment that Pole no longer retries: change the tags, or retry the deployment. Starting a prepared instance is
 recorded even with the same tags.
 
-`DELETE` also removes the instance's connections, so a user confirms them first, as
+`DELETE` also closes the instance's connections, so a user confirms them first, as
 [for Redis](../ResourceConnections/README.md#deletion-confirmation): `GET /seaweedfs/{name}/deletion` lists them and returns
 the `confirmation`, and `DELETE` takes it as `confirmedConnections` or answers 409 `seaweedfs.connections-not-confirmed`.
-They go at the deletion and not at the purge, because a connection to an instance that is not active blocks every change of
-the other resource. A restore therefore does not bring them back. Repeating a deletion answers 202 again and moves no
-deadline.
+They are [suspended](../ResourceConnections/README.md#suspended-connections) until the restore, which opens them again and
+returns as `lostConnections` those whose endpoint no longer exists. The purge deletes them. Repeating a deletion answers 202
+again and moves no deadline.
 
 `SeaweedFSCommandParityTests` compares both routes. `SeaweedFSDeletionTests` does it for the deletion and covers its
 connections. `SeaweedFSCommandTests` covers the refusals and the choice of the cluster.
@@ -105,9 +105,9 @@ The list uses the partial index `UX_SeaweedFS_Tenant_Name` and no group index wa
 
 ## Retention and cleanup
 
-Deleting an instance removes its connections and closes its S3 gateway during reconciliation. Deleting an individual bucket disables its managed identity and applies an explicit deny policy. Pole retains the data, names and quota until cleanup succeeds. The disks count toward the [storage quota](../../../docs/quotas.md#storage) that all services of the tenant share, so a deleted instance can prevent new databases during its retention. Privileged operations performed directly on the native service can modify or destroy these data.
+Deleting an instance suspends its connections and closes its S3 gateway during reconciliation. Deleting an individual bucket disables its managed identity and applies an explicit deny policy. Pole retains the data, names and quota until cleanup succeeds. The disks count toward the [storage quota](../../../docs/quotas.md#storage) that all services of the tenant share, so a deleted instance can prevent new databases during its retention. Privileged operations performed directly on the native service can modify or destroy these data.
 
-`DeletedResources:Retention` in Pole.Server configuration says how long deleted data is kept, for every kind of resource that keeps it. It defaults to seven days and must be positive. It replaces `SeaweedFS:DeletionRetention`: a server that still sets the old key ignores it and uses the default, so move the value to the new key. Pole stores the deadline when deletion is requested, so a new value applies only to later deletions. Restore the instance or bucket before that deadline to reopen access; connect an instance again after its restore. Secret bindings of an instance stay until its purge. Once purge begins, Pole waits for the operator, storage provisioner and any claimed metadata database to finish cleanup before releasing capacity and the name.
+`DeletedResources:Retention` in Pole.Server configuration says how long deleted data is kept, for every kind of resource that keeps it. It defaults to seven days and must be positive. It replaces `SeaweedFS:DeletionRetention`: a server that still sets the old key ignores it and uses the default, so move the value to the new key. Pole stores the deadline when deletion is requested, so a new value applies only to later deletions. Restore the instance or bucket before that deadline to reopen access, also through the instance's connections. Secret bindings of an instance stay until its purge. Once purge begins, Pole waits for the operator, storage provisioner and any claimed metadata database to finish cleanup before releasing capacity and the name.
 
 "Erase now" (`POST /seaweedfs/{name}/erase`, and `POST /seaweedfs/{id}/buckets/{bucketId}/erase` for one bucket) ends that time early. Nobody can undo it. The answer comes at once, and the erasure starts with the next run of the retention job, within about a minute. An instance takes all its buckets with it, also one that was deleted earlier and still had time left. The same happens at the normal deadline of the instance. Every kind of request refuses an outdated version: a repeated request that sends the version from before the first one gets 412, or 409 `seaweedfs.revision-conflict` for a bucket, so read the resource again. While the instance is deleted, a single bucket cannot be erased.
 

@@ -81,6 +81,18 @@ it.each<[string, Partial<ConnectedResource>]>([
   ['Connected', {}],
   ['Connected', { type: 'pole/redis', secrets: [] }],
   ['Disconnecting', { networks: [network({ status: 'Deleting' })] }],
+  // Its policies are closed, so every target is settled.
+  [
+    'Suspended',
+    {
+      networks: [
+        network({
+          status: 'Suspended',
+          targets: [{ ...target, phase: 'Cleanup', status: 'Completed' }],
+        }),
+      ],
+    },
+  ],
   ['Not complete', { networks: [] }],
   ['Not complete', { secrets: [] }],
   ['Connecting', { networks: [network({ targets: [] })] }],

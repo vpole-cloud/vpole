@@ -7,6 +7,7 @@ using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Postgres.Contracts;
 using Pole.Features.Quotas.Contracts;
+using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.SeaweedFS.Application.Services;
@@ -35,9 +36,11 @@ public sealed record SeaweedFSMetadataSpec(
 );
 
 /// <summary>The command is saved. The reconciler applies it later.</summary>
+/// <param name="LostConnections">Only after a restore.</param>
 public sealed record SeaweedFSSaved(
     string SeaweedFSId,
-    PlacementSummaryDto Placement
+    PlacementSummaryDto Placement,
+    LostResourceConnections? LostConnections = null
 );
 
 public enum SeaweedFSReference

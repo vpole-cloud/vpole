@@ -49,6 +49,8 @@ public sealed class ResourceConnectionReconciliationTests(
         collection.AddSingleton<MongoRunTransaction>();
         collection.AddSingleton<StoreOutboxWrites>(Fixture.StoreOutboxWrites);
         collection.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        // No connection waits here, so nothing is opened again.
+        collection.AddScoped<ResumeResourceConnection>(_ => (_, _) => throw new InvalidOperationException());
         collection.AddGitOpsFeature();
         collection.AddResourceConnectionsFeature();
         collection.RemoveAll<IResourceConnectionPolicyTarget>();
@@ -188,41 +190,4 @@ public sealed class ResourceConnectionReconciliationTests(
             $"source-deployment-{targetId}",
             $"source-cell-{targetId}",
             $"source-namespace-{targetId}"));
-
-    private sealed class FakePolicyTarget : IResourceConnectionPolicyTarget
-    {
-        public readonly Dictionary<string, int> ApplyAttempts = new();
-        public string? ApplyFailureTarget;
-        public string? CleanupFailureTarget;
-        public int TombstoneCleanupAttempts;
-
-        public Task<ResourceConnectionPolicyApplyOutcome> ApplyAsync(
-            ResourceConnection connection,
-            ConnectionTargetSnapshot snapshot,
-            CancellationToken cancellationToken = default)
-        {
-            ApplyAttempts[snapshot.TargetId] = ApplyAttempts.GetValueOrDefault(snapshot.TargetId) + 1;
-            return Task.FromResult<ResourceConnectionPolicyApplyOutcome>(
-                ApplyFailureTarget == snapshot.TargetId
-                    ? new ResourceConnectionPolicyTargetUnavailable()
-                    : new ResourceConnectionPolicySucceeded());
-        }
-
-        public Task<ResourceConnectionPolicyDeleteOutcome> DeleteAsync(
-            ResourceConnection connection,
-            ConnectionTargetSnapshot snapshot,
-            CancellationToken cancellationToken = default) => Task.FromResult<ResourceConnectionPolicyDeleteOutcome>(
-            CleanupFailureTarget == snapshot.TargetId
-                ? new ResourceConnectionPolicyTargetUnavailable()
-                : new ResourceConnectionPolicySucceeded());
-
-        public Task<ResourceConnectionPolicyDeleteOutcome> DeleteTombstoneAsync(
-            ResourceConnectionCleanupTombstone tombstone,
-            ConnectionTargetSnapshot snapshot,
-            CancellationToken cancellationToken = default)
-        {
-            TombstoneCleanupAttempts++;
-            return Task.FromResult<ResourceConnectionPolicyDeleteOutcome>(new ResourceConnectionPolicySucceeded());
-        }
-    }
 }

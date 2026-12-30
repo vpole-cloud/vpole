@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
+using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.SeaweedFS.Application.Commands;
 using Pole.Features.SeaweedFS.Application.Common;
@@ -25,13 +26,18 @@ public static class RestoreSeaweedFSServiceEndpoint
                     (await mediator.Send(request.ToCommand(), cancellationToken)).ToHttpResult(outcome => outcome switch
                     {
                         SeaweedFSSaved saved => Results.Accepted(
-                            value: new RestoreSeaweedFSServiceResponse(saved.SeaweedFSId, saved.Placement)),
+                            value: new RestoreSeaweedFSServiceResponse(
+                                saved.SeaweedFSId,
+                                saved.Placement,
+                                saved.LostConnections!)),
                         SeaweedFSCommandError error => SeaweedFSHttpMappings.MapCommandError(error),
                     }))
             .WithName("RestoreSeaweedFSService")
             .WithDescription(
-                "Restores a deleted SeaweedFS instance by its name, until its deletion deadline. With If-Match, only " +
-                "the version that a read returned as its ETag is restored; otherwise the answer is 412.")
+                "Restores a deleted SeaweedFS instance with its connections by its name, until its deletion deadline. " +
+                "lostConnections names those that cannot come back, because the endpoint that they used no longer " +
+                "exists; connections of resource groups that the caller cannot read are only counted. With If-Match, " +
+                "only the version that a read returned as its ETag is restored; otherwise the answer is 412.")
             .Sends<RestoreSeaweedFS>()
             .WithAuditActions(SeaweedFSAudit.Restored)
             .Produces<RestoreSeaweedFSServiceResponse>(StatusCodes.Status202Accepted);
@@ -51,5 +57,6 @@ public sealed record RestoreSeaweedFSServiceRequest(
 
 public sealed record RestoreSeaweedFSServiceResponse(
     string Id,
-    PlacementSummaryDto Placement
+    PlacementSummaryDto Placement,
+    LostResourceConnections LostConnections
 );

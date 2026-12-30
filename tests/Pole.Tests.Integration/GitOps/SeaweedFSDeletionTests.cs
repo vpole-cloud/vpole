@@ -36,8 +36,8 @@ public sealed class SeaweedFSDeletionTests(
     private const string Consumer = "consumer";
 
     /// <summary>
-    ///     Git removes a declared connection by an operation of its own and waits for its cleanup; a user removes it with
-    ///     the instance. After that cleanup both instances must be in the same state.
+    ///     Git removes a declared connection by an operation of its own and waits for its cleanup; a user suspends it with
+    ///     the instance. Otherwise both instances must be in the same state.
     /// </summary>
     [Theory]
     [InlineData(false)]
@@ -62,8 +62,6 @@ public sealed class SeaweedFSDeletionTests(
         var confirmation = (await DeletionAsync()).Confirmation;
         Assert.Equal(connected, confirmation is not null);
         Saved(await SendAsync(Deletion(confirmation)));
-        if (connected)
-            await CleanUpConnectionsAsync(Requested);
 
         await AssertSameStateAsync();
         // The data stays until the deadline, and so does its quota.
@@ -75,7 +73,8 @@ public sealed class SeaweedFSDeletionTests(
             Assert.Equal(ResourceDeploymentOperation.Apply, (await PlacementAsync(name)).DesiredOperation);
         }
 
-        Assert.Empty(await ConnectionsAsync());
+        var suspended = (await ConnectionsAsync()).Select(item => (item.Name, item.Lifecycle.GetType()));
+        Assert.Equal(connected ? [("manual", typeof(SuspendedResourceConnection))] : [], suspended);
     }
 
     [Fact]
@@ -103,7 +102,7 @@ public sealed class SeaweedFSDeletionTests(
         Assert.Equal(0, both.HiddenCount);
 
         Saved(await SendAsync(Deletion(both.Confirmation)));
-        Assert.All(await ConnectionsAsync(), item => Assert.IsType<DeletingResourceConnection>(item.Lifecycle));
+        Assert.All(await ConnectionsAsync(), item => Assert.IsType<SuspendedResourceConnection>(item.Lifecycle));
     }
 
     [Fact]
@@ -144,37 +143,6 @@ public sealed class SeaweedFSDeletionTests(
         Assert.Equal(before, await CountsAsync());
     }
 
-    /// <summary>
-    ///     While one end of a connection is not active, the other end cannot be changed. So the connection goes with the
-    ///     deletion, and a restore does not bring it back.
-    /// </summary>
-    [Fact]
-    public async Task A_connected_web_service_can_be_changed_after_the_deletion_and_after_a_restore()
-    {
-        await ApplyGroupsAsync();
-        Saved(await SendAsync(Creation()));
-        var service = await CreateWebServiceAsync();
-        await ConnectAsync("objects", new ResourceReference("WebService", service.Name));
-        await ChangeAsync(service, "connected");
-
-        Saved(await SendAsync(Deletion((await DeletionAsync()).Confirmation)));
-
-        await ChangeAsync(service, "deleted");
-        await CleanUpConnectionsAsync(Requested);
-        await ChangeAsync(service, "cleaned");
-
-        var usage = await UsageAsync();
-        Assert.NotEqual(0, usage["StorageGb"]);
-        Saved(await SendAsync(new RestoreSeaweedFS(Data.TenantId, Requested)));
-
-        Assert.IsType<ActiveSeaweedFSLifecycle>((await InstanceAsync(Requested)).Lifecycle);
-        // The deletion released nothing, so the restore charges nothing.
-        Assert.Equal(usage, await UsageAsync());
-        Assert.Empty(await ConnectionsAsync());
-        await ChangeAsync(service, "restored");
-        await ConnectAsync("objects", new ResourceReference("WebService", service.Name));
-    }
-
     private static DeleteSeaweedFS Deletion(IntegrationTestData data, string? confirmation) => new(
         data.TenantId,
         Requested,
@@ -209,52 +177,8 @@ public sealed class SeaweedFSDeletionTests(
             endpoint: s3
           """);
 
-    private Task ConnectAsync(
-        string name,
-        ResourceReference source,
-        string destination = Requested) => Services.ConnectAsync(
-        Data,
-        name,
-        source,
-        new ResourceReference("SeaweedFSService", destination),
-        "s3");
-
-    private Task<List<ResourceConnection>> ConnectionsAsync() =>
-        Connections.Find(FilterDefinition<ResourceConnection>.Empty).ToListAsync();
-
     private async Task<ResourceDeletionConnections> DeletionAsync() => Assert.IsType<ResourceDeletionConnections>(
         Assert.IsType<GetSeaweedFSServiceDeletionOutcome>(
                 (await SendAsync(new GetSeaweedFSServiceDeletionRequest(Requested, Data.TenantId))).Value)
             .Value);
-
-    private async Task<WebService> CreateWebServiceAsync()
-    {
-        var group = await DbContext.ResourceGroups.Find(item => item.Name == "objects").SingleAsync();
-        var request = Data.CreateWebServiceRequest(group.Name);
-        var created = (await SendAsync(
-                (request with { Body = request.Body with { Exposure = WebServiceExposureMode.Private } }).ToCommand()))
-            .AssertSuccess();
-        return await WebServices.Find(item => item.Id == created.WebServiceId).SingleAsync();
-    }
-
-    /// <summary>A change of the service resolves its connections again.</summary>
-    private async Task ChangeAsync(WebService service, string value)
-    {
-        var current = await WebServices.Find(item => item.Id == service.Id).SingleAsync();
-        var spec = current.Spec.ToDto();
-        spec = spec with
-        {
-            Config = spec.Config with
-            {
-                EnvironmentVariables = spec.Config.EnvironmentVariables.SetItem("MODE", value),
-            },
-        };
-        (await SendAsync(
-            Data.UpdateWebService(
-                current.Name,
-                spec,
-                exposure: current.Exposure.Mode,
-                tags: current.Tags,
-                seen: current))).AssertSuccess();
-    }
 }

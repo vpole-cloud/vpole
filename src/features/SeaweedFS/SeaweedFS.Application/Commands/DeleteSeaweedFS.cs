@@ -25,8 +25,8 @@ public sealed record AcceptedSeaweedFSRemoval(
 );
 
 /// <summary>
-///     Closes an instance and removes its connections. Its data and quota stay until the deadline, and a user can restore
-///     it before then, without the connections. A repeated deletion changes nothing and keeps the deadline.
+///     Closes an instance and suspends its connections. Its data and quota stay until the deadline, and a user can restore
+///     it before then, with the connections. A repeated deletion changes nothing and keeps the deadline.
 /// </summary>
 [RequiresTenantPermission(SeaweedFSPermissions.Delete)]
 public sealed record DeleteSeaweedFS(

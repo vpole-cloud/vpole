@@ -4,6 +4,7 @@
 using MongoDB.Driver;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Outbox.Contracts;
+using Pole.Features.ResourceConnections.Application.Common;
 using Pole.Features.ResourceConnections.Application.Mongo;
 using Pole.Features.ResourceConnections.Application.Topology;
 using Pole.Features.ResourceConnections.Contracts;
@@ -14,19 +15,11 @@ using Pole.Workloads;
 
 namespace Pole.Features.ResourceConnections.Application.Connections;
 
-internal union ResolveConnectionSnapshotOutcome(
-    ConnectionTargetSnapshot,
-    ResourceConnectionSourceHasNoPlacements,
-    ResourceConnectionDestinationHasNoPlacement,
-    ResourceConnectionEndpointMissing,
-    ResourceConnectionDestinationDeletingConflict);
-
 internal union RefreshConnectionOutcome(ResourceConnectionTopologyValid, ResourceConnectionConcurrentMutation);
 
 internal sealed class MongoResourceConnectionMutationProvider(
     IMongoCollection<ResourceConnection> connections,
-    ResourceConnectionPlacements placements,
-    ResourceConnectionEndpointCatalog endpointCatalog,
+    ResourceConnectionSnapshots snapshots,
     LoadResourceRegistrationPlanningSnapshot loadRegistration,
     FenceResourceRegistrationPlanningSnapshot fenceRegistration,
     StoreOutboxWrites storeOutboxWrites,
@@ -50,7 +43,7 @@ internal sealed class MongoResourceConnectionMutationProvider(
         {
             if (current.Lifecycle is not ActiveResourceConnection active)
                 continue;
-            var resolved = await ResolveSnapshotAsync(current, session, cancellationToken);
+            var resolved = await snapshots.ResolveAsync(current, session, cancellationToken);
             ReconcileConnectionsForResourceOutcome resolution = resolved switch
             {
                 ConnectionTargetSnapshot snapshot => await RefreshAsync(
@@ -193,7 +186,9 @@ internal sealed class MongoResourceConnectionMutationProvider(
                 continue;
             }
 
-            var updated = current.BeginDeletion(timeProvider.GetUtcNow().UtcDateTime);
+            var updated = request.RestorableUntilUtc is { } restorableUntil
+                ? current.Suspend(request.ResourceType, request.ResourceId, restorableUntil)
+                : current.BeginDeletion(timeProvider.GetUtcNow().UtcDateTime);
             var result = await connections.ReplaceOneAsync(
                 session,
                 ResourceConnectionFilters.AtPlanningVersion(
@@ -204,71 +199,12 @@ internal sealed class MongoResourceConnectionMutationProvider(
             if (result.ModifiedCount != 1)
                 return new ResourceConnectionCascadeConflict(current.Id);
             cascaded++;
-            outbox.Add(
-                OutboxWrite.Create(
-                    new ResourceConnectionDeletionRequestedEvent(
-                        current.Id,
-                        updated.Generation,
-                        current.SourceResourceGroupId,
-                        current.DestinationResourceGroupId)
-                    {
-                        EventCore = EventCore.Create(request.TenantId),
-                    }));
+            outbox.Add(updated.ToLifecycleEvent(current));
         }
 
         if (outbox.Count > 0)
             await storeOutboxWrites(session, outbox, cancellationToken);
         return new ResourceConnectionsCascaded(cascaded);
-    }
-
-    private async Task<ResolveConnectionSnapshotOutcome> ResolveSnapshotAsync(
-        ResourceConnection connection,
-        IClientSessionHandle session,
-        CancellationToken cancellationToken)
-    {
-        var destinationType = ResourceTypeId.Create(connection.DestinationResourceTypeId);
-        var endpointResult = await endpointCatalog.ResolveAsync(
-            connection.TenantId,
-            destinationType,
-            connection.DestinationResourceId,
-            connection.EndpointId,
-            session,
-            cancellationToken);
-        return endpointResult switch
-        {
-            ResolvedConnectionEndpoint endpoint => await ResolvePlacementsAsync(
-                connection,
-                ResourceTypeId.Create(connection.SourceResourceTypeId),
-                destinationType,
-                endpoint,
-                session,
-                cancellationToken),
-            ConnectionDestinationDeleting => new ResourceConnectionDestinationDeletingConflict(connection.Id),
-            ConnectionEndpointMissing => new ResourceConnectionEndpointMissing(connection.Id),
-            ConnectionEndpointUnsupportedByProvider => new ResourceConnectionEndpointMissing(connection.Id),
-        };
-    }
-
-    private async Task<ResolveConnectionSnapshotOutcome> ResolvePlacementsAsync(
-        ResourceConnection connection,
-        ResourceTypeId sourceType,
-        ResourceTypeId destinationType,
-        ResolvedConnectionEndpoint endpoint,
-        IClientSessionHandle session,
-        CancellationToken cancellationToken)
-    {
-        return await placements.ResolveAsync(
-                connection.TenantId,
-                (sourceType, connection.SourceResourceId),
-                (destinationType, connection.DestinationResourceId),
-                endpoint,
-                session,
-                cancellationToken) switch
-            {
-                ConnectionTargetSnapshot snapshot => snapshot,
-                ConnectionSourceHasNoPlacements => new ResourceConnectionSourceHasNoPlacements(connection.Id),
-                ConnectionDestinationHasNoPlacement => new ResourceConnectionDestinationHasNoPlacement(connection.Id),
-            };
     }
 
     private static void RequireTransaction(IClientSessionHandle session)

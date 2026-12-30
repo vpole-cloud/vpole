@@ -38,7 +38,8 @@ public sealed record ResourceGroupConnectionDto(
     ConnectedResourceDto Source,
     ConnectedResourceDto Destination,
     string Status,
-    string? FailureCode
+    string? FailureCode,
+    ResourceConnectionSuspensionDto? Suspension
 );
 
 /// <summary>
@@ -106,7 +107,8 @@ public sealed class GetResourceGroupConnectionsHandler(
                 Named(Source(connection), connection.SourceResourceGroupId),
                 Named(Destination(connection), connection.DestinationResourceGroupId),
                 state.Status,
-                state.Targets.Select(target => target.FailureCode).FirstOrDefault(code => code is not null));
+                state.Targets.Select(target => target.FailureCode).FirstOrDefault(code => code is not null),
+                state.Suspension);
         }
 
         ConnectedResourceDto Named(RegisteredResourceIdentity resource, string resourceGroupId) => new(

@@ -41,6 +41,15 @@ public sealed class ResourceConnectionReconciler(
                 active.Target.Status is AppliedConnectionApply,
                 cancellationToken);
         }
+        else if (connection.Lifecycle is SuspendedResourceConnection suspended)
+        {
+            foreach (var target in suspended.Targets)
+                await CleanupAsync(
+                    connection,
+                    target.Snapshot,
+                    target.Status is CompletedConnectionCleanup,
+                    cancellationToken);
+        }
         else if (connection.Lifecycle is DeletingResourceConnection deleting)
         {
             foreach (var target in deleting.Targets)

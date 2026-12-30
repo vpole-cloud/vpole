@@ -26,8 +26,24 @@ internal sealed class MongoResourceDeletionConnections(
         // One read decides what is confirmed and what is shown, so they describe the same connections.
         var affected = await connections
             .Find(
-                ResourceConnectionFilters.ActiveByResource(request.TenantId, request.ResourceType, request.ResourceId))
+                ResourceConnectionFilters.NotDeletingByResource(
+                    request.TenantId,
+                    request.ResourceType,
+                    request.ResourceId))
             .ToListAsync(cancellationToken);
+        var (visible, hiddenCount) = await DescribeAsync(request.TenantId, affected, cancellationToken);
+        return new ResourceDeletionConnections(
+            Confirmation(request, affected.Select(connection => connection.Id)),
+            visible,
+            hiddenCount);
+    }
+
+    /// <summary>The connections that the caller may read, with the names of their ends, and the number of the others.</summary>
+    public async Task<(IReadOnlyList<ResourceDeletionConnection> Visible, int HiddenCount)> DescribeAsync(
+        string tenantId,
+        IReadOnlyCollection<ResourceConnection> affected,
+        CancellationToken cancellationToken)
+    {
         var scope = permissions.ReadScopeFor(ResourceConnectionsPermissions.Read);
         var visible = affected
             .Where(connection => scope.Includes(connection.SourceResourceGroupId) &&
@@ -39,21 +55,17 @@ internal sealed class MongoResourceDeletionConnections(
             .ToArray();
         var names = ends.Length == 0
             ? []
-            : (await loadResources(new LoadRegisteredResourcesRequest(request.TenantId, ends), cancellationToken))
-            .ToDictionary(
+            : (await loadResources(new LoadRegisteredResourcesRequest(tenantId, ends), cancellationToken)).ToDictionary(
                 resource => new RegisteredResourceIdentity(resource.ResourceTypeId, resource.ResourceId),
                 resource => resource.DisplayName);
 
-        return new ResourceDeletionConnections(
-            Confirmation(request, affected.Select(connection => connection.Id)),
-            [
-                .. visible.Select(connection => new ResourceDeletionConnection(
-                    connection.Id,
-                    connection.Name,
-                    Named(Source(connection)),
-                    Named(Destination(connection)))),
-            ],
-            affected.Count - visible.Length);
+        return ([
+            .. visible.Select(connection => new ResourceDeletionConnection(
+                connection.Id,
+                connection.Name,
+                Named(Source(connection)),
+                Named(Destination(connection)))),
+        ], affected.Count - visible.Length);
 
         ConnectedResource Named(RegisteredResourceIdentity resource) => new(
             resource.ResourceTypeId.Value,
@@ -73,7 +85,7 @@ internal sealed class MongoResourceDeletionConnections(
             await connections
                 .Find(
                     session,
-                    ResourceConnectionFilters.ActiveByResource(
+                    ResourceConnectionFilters.NotDeletingByResource(
                         request.TenantId,
                         request.ResourceType,
                         request.ResourceId))

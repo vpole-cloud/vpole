@@ -53,7 +53,7 @@ internal sealed class SeaweedFSCommandTransaction(
         async (session, token) => await write(session, token) switch
         {
             PlacedSeaweedFS placed => new ActorCommandWritten<SeaweedFSCommandOutcome>(
-                new SeaweedFSSaved(placed.Instance.Id, placed.Placement),
+                new SeaweedFSSaved(placed.Instance.Id, placed.Placement, placed.LostConnections),
                 placed.AuditEntry is { } entry
                     ? new ActorMutation(instance.TenantId, [entry])
                     : new ActorMutation(instance.TenantId, [], ChangedWithoutEntry: placed.Changed)),

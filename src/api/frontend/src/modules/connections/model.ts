@@ -119,7 +119,8 @@ export function connectedResources(
     connection?.variables.push(variable)
     const network = connection?.networks.find(({ id }) => id === variable.referenceId)
     if (!connection && variable.source.from === 'network' && !seesAll) unknown.push(variable)
-    else if (!connection || network?.status === 'Deleting') broken.push(variable)
+    else if (!connection || ['Deleting', 'Suspended'].includes(network?.status ?? ''))
+      broken.push(variable)
   }
   return { connections: [...found.values()].sort(byName), broken, unknown }
 }
@@ -141,6 +142,12 @@ export function connectionState(
 ): ConnectionState {
   if (networks.some(({ status }) => status === 'Deleting'))
     return { label: 'Disconnecting', tone: 'neutral' }
+  if (networks.some(({ status }) => status === 'Suspended'))
+    return {
+      label: 'Suspended',
+      tone: 'neutral',
+      detail: 'The resource is deleted. The connection opens again when the resource is restored.',
+    }
   if (type !== secretType && !networks.length)
     return {
       label: 'Not complete',

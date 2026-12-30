@@ -347,7 +347,11 @@ test('an instance is changed, deleted and restored by its name, at the version t
   ] as const)
     api.on(method, named(item, suffix), () => ({
       status: 202,
-      body: { id: item.id, placement: item.placement },
+      body: {
+        id: item.id,
+        placement: item.placement,
+        ...(suffix === '/restore' && { lostConnections: { visible: [], hiddenCount: 0 } }),
+      },
     }))
 
   await page.goto(`${workspace(media)}/configuration`)
