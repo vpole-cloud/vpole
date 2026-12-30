@@ -71,6 +71,13 @@ public sealed class FunctionsReadScopeContractTests(
             $"{Route}/{_names[resourceId]}",
             FunctionsPermissions.Delete,
             TenantRole.Member),
+        // Without a revision there is nothing to repeat, so the authorized call changes nothing.
+        new GuardedAction(
+            "redeploy",
+            "POST",
+            $"{Route}/{_names[resourceId]}/redeploy",
+            FunctionsPermissions.Write,
+            TenantRole.Member),
         new GuardedAction(
             "retry invocation",
             "POST",

@@ -149,6 +149,7 @@ All endpoints require authentication and are tenant-scoped. Normal tenant client
 | `GET`    | `/api/v1/function-apps`                                       | List apps                                 |
 | `GET`    | `/api/v1/function-apps/{id}`                                  | Read an app and current revision details  |
 | `PUT`    | `/api/v1/function-apps/{name}`                                | Create a pending revision                 |
+| `POST`   | `/api/v1/function-apps/{name}/redeploy`                       | Run the newest configuration again        |
 | `GET`    | `/api/v1/function-apps/{name}/deletion`                       | Read what a deletion disconnects          |
 | `DELETE` | `/api/v1/function-apps/{name}`                                | Start app deletion                        |
 | `GET`    | `/api/v1/function-apps/{id}/revisions`                        | List immutable revisions                  |
@@ -164,7 +165,7 @@ of an answer at once and check no permission for them: every role that reads or 
 too, which `OperationAccessArchitectureTests` keeps true.
 
 Reads require `pole/functions.read` (Viewer) and invocation history requires
-`pole/functions.logs.read` (Viewer). Create, update, invocation retry and running a timer require
+`pole/functions.logs.read` (Viewer). Create, update, redeploy, invocation retry and running a timer require
 `pole/functions.write`; delete requires `pole/functions.delete` (both Member).
 
 Every permission applies in the app's resource group, following the
@@ -194,15 +195,35 @@ moves it. A revision that becomes active or fails, scaling, Git plans and a dele
 The reads of an app return `handlerCounts`: how many HTTP and timer handlers its active revision has, or its newest
 one when none is active. `revisionNumber` and `isActive` say which revision that is. It is null for an app without a revision.
 
-Create and update return `202 Accepted` because Kubernetes provisioning happens asynchronously
+Create, update and redeploy return `202 Accepted` because Kubernetes provisioning happens asynchronously
 through the outbox and a MassTransit consumer. Delete also returns `202 Accepted` after persisting
 the deletion intent and event. The app's `ResourceDeployment` then removes the Kubernetes objects, and
 the stored documents of the app are deleted after that.
 
-Accepted creation, updates, deletion requests, invocation retries and runs of a timer by hand, from the API or GitOps,
+Accepted creation, updates, redeploys, deletion requests, invocation retries and runs of a timer by hand, from the API or GitOps,
 append one `pole/function-app` audit record in the same transaction. Image tag, compute profile
 and instance bounds are stored with values; environment variables, Secret references and
 handlers (including their triggers) are recorded by name only. See the [Audit README](../Audit/README.md).
+
+### Redeploy
+
+A redeploy starts the newest accepted configuration again as a new revision, also when that revision failed. The request
+has no body: the settings, tags and compute profile stay as they are. With `If-Match` it repeats only
+the version that the caller saw. Like a change, it is refused while a revision is pending or the app is being deleted, and
+for an app that has no revision yet.
+
+Use it when something outside the configuration changed that instances read only when they start:
+
+- **A rotated Secret.** Running instances keep the old value. An app with zero instances needs no redeploy: it reads the new
+  value at its next start, once the value is delivered to the cluster.
+- **A changed telemetry receiver of the target.** Every app needs a redeploy, also with zero instances, because its address
+  is written into the revision when the revision starts.
+
+It does not promise a new image: a node that already has the image of a tag starts it again. Give a new build a new tag.
+
+A user may also redeploy an app that belongs to a Git repository. It is the only change of such an app by a user, because the
+two cases above need no commit and the repeated configuration leaves nothing for Git to repair. It is a new version of the
+app, so a Git plan that includes the app and waits for approval becomes outdated, as after any change. Create the plan again.
 
 ### Running a timer by hand
 
@@ -330,6 +351,9 @@ group, its compute profile and its Secrets, as YAML does.
 - The placement stores no ingress settings, because the public address of a function belongs to the gateway.
 - GitOps orders handlers by name. A command of a user keeps their order, which changes nothing at run time.
 
+A redeploy repeats a stored configuration instead of taking a new one, so it is no command. It writes the revision with the
+same step as `ConfigureFunctionApp`.
+
 `FunctionCommandParityTests` compares the stored state, events, audit records and quota of both routes.
 `ResourceCommandBoundaryTests` rejects an endpoint or a declaration that changes an app without a command.
 
@@ -342,8 +366,9 @@ and limits retain the Function API's precedence over the selected compute profil
 
 Prepare reserves the resource, route and deferred placement without creating a revision or starting
 routes, timers or Pods. Configure admits logical Secret/key references and creates one immutable
-revision through the existing quota and outbox workflow. Git-owned updates and deletion are rejected
-by both API handlers and transactional persistence; current DTOs include `gitOps` ownership.
+revision through the existing quota and outbox workflow. Updates and deletion of a Git-owned app by a user are rejected
+by both API handlers and transactional persistence; only a [redeploy](#redeploy) is accepted. Current DTOs include `gitOps`
+ownership.
 
 Each poll compares the latest accepted revision (`NextRevisionNumber - 1`), even after a runtime failure
 clears active and pending pointers. Managed changes produce a revision while preserving server image

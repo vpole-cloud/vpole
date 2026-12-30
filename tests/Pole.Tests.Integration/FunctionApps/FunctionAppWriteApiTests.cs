@@ -240,6 +240,35 @@ public sealed class FunctionAppWriteApiTests(
             (await Fixture.DbContext.FunctionApps.Find(item => item.Id == id).SingleAsync()).DesiredState);
     }
 
+    [Fact]
+    public async Task A_redeploy_repeats_the_version_of_the_read_once()
+    {
+        var id = await CreateAsync();
+        await AssertProblemAsync(
+            await RedeployAsync(),
+            HttpStatusCode.Conflict,
+            "function-apps.pending-revision.exists");
+        await FailPendingAsync(id);
+        var (_, version) = await ReadAsync(id);
+
+        var redeployed = await AssertAcceptedAsync(await RedeployAsync(version));
+
+        var (details, _) = await ReadAsync(id);
+        Assert.Equal(
+            (id, 2),
+            (redeployed["functionAppId"]!.GetValue<string>(), redeployed["revisionNumber"]!.GetValue<int>()));
+        Assert.Equal(
+            details["pendingRevision"]!["id"]!.GetValue<string>(),
+            redeployed["revisionId"]!.GetValue<string>());
+        await FailPendingAsync(id);
+        await AssertProblemAsync(
+            await RedeployAsync(version),
+            HttpStatusCode.PreconditionFailed,
+            "function-apps.version-changed");
+        using var absent = await RedeployAsync(name: "absent");
+        Assert.Equal(HttpStatusCode.NotFound, absent.StatusCode);
+    }
+
     private async Task<string> CreateAsync()
     {
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
@@ -316,6 +345,9 @@ public sealed class FunctionAppWriteApiTests(
         JsonNode body,
         string? ifMatch = null,
         string name = App) => SendAsync(HttpMethod.Put, $"{Route}/{name}", ifMatch, body);
+
+    private Task<HttpResponseMessage> RedeployAsync(string? ifMatch = null, string name = App) =>
+        SendAsync(HttpMethod.Post, $"{Route}/{name}/redeploy", ifMatch);
 
     private Task<HttpResponseMessage> DeleteAsync(
         string name = App,

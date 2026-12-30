@@ -43,6 +43,7 @@ internal sealed record FunctionPlacementVersion(
 
 /// <param name="Current">The app, read again in the transaction.</param>
 /// <param name="PreviousSecrets">Secrets that the running and the newest revision use.</param>
+/// <param name="RepeatsConfiguration">The specification and the tags are the stored ones, so Git finds no difference.</param>
 internal sealed record FunctionConfigurationChange(
     FunctionApp Current,
     FunctionRevisionSpec Spec,
@@ -50,7 +51,8 @@ internal sealed record FunctionConfigurationChange(
     FunctionQuotaAllocation AdmittedQuota,
     IReadOnlyList<ConsumerSecretKeyReference> PreviousSecrets,
     FunctionPlacementVersion Placement,
-    ResourceDeploymentComputeConfiguration Compute
+    ResourceDeploymentComputeConfiguration Compute,
+    bool RepeatsConfiguration = false
 );
 
 /// <summary>The two steps of a new app. A later change repeats the second one.</summary>
@@ -164,7 +166,8 @@ internal sealed class FunctionProvisioning(
                     now),
                 change.AdmittedQuota,
                 change.Tags,
-                now),
+                now,
+                change.RepeatsConfiguration),
             session,
             cancellationToken);
         if (persisted is FunctionAppRevisionChanged changed)

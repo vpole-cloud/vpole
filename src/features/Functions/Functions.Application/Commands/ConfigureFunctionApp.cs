@@ -11,10 +11,8 @@ using Pole.Features.Functions.Application.Declarations;
 using Pole.Features.Functions.Application.FunctionApps;
 using Pole.Features.Functions.Application.Revisions;
 using Pole.Features.Functions.Domain;
-using Pole.Features.GitOps.Contracts;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
-using Pole.Features.Secrets.Contracts;
 using Pole.Mediator;
 
 namespace Pole.Features.Functions.Application.Commands;
@@ -62,13 +60,10 @@ public sealed class ConfigureFunctionAppValidator : AbstractValidator<ConfigureF
 internal sealed class ConfigureFunctionAppHandler(
     AuthorizedNames authorizedNames,
     IActorContext actors,
-    LoadFunctionAppByName loadApp,
+    ChangeableFunctionApps apps,
     ReloadFunctionApp reloadApp,
-    LoadFunctionAppRevisionReferences loadRevisions,
-    LoadSinglePlacement loadPlacement,
     FunctionReferenceResolver references,
     FunctionProvisioning provisioning,
-    IGitOpsMutations git,
     FunctionCommandTransaction transaction
 ) : IMediatorOutcomeHandler<ConfigureFunctionApp, FunctionCommandOutcome>
 {
@@ -76,10 +71,7 @@ internal sealed class ConfigureFunctionAppHandler(
         HandleAsync(ConfigureFunctionApp command, CancellationToken cancellationToken) =>
         ResourceDeploymentRevisionRetry.RunAsync(
             ct => AttemptAsync(command, ct),
-            outcome => outcome.Value is FunctionCommandError
-            {
-                Value: ResourceDeploymentMutationError { Value: ResourceDeploymentChanged },
-            },
+            ChangeableFunctionApps.MustReadAgain,
             cancellationToken);
 
     private async Task<FunctionCommandOutcome> AttemptAsync(
@@ -87,27 +79,18 @@ internal sealed class ConfigureFunctionAppHandler(
         CancellationToken cancellationToken)
     {
         var accepted = Resolve(command, actors.Current);
-        var app = await loadApp(command.TenantId, command.Name, cancellationToken);
-        if (app is null || app.Id != accepted.FunctionAppId)
-            return new FunctionCommandError(new FunctionAppNameNotFound(command.Name));
-        if (command.ExpectedVersions?.Contains(new ResourceVersion(app.Id, app.Revision)) == false)
-            return new FunctionCommandError(new FunctionAppVersionChanged(app.Id));
-        if (app.DesiredState == FunctionAppDesiredState.Deleting)
-            return new FunctionCommandError(new FunctionAppIsDeleting(app.Id));
-        if (app.PendingRevisionId is not null)
-            // Waiting for the revision does not help a user when the app belongs to its repository.
-            return accepted.ByUser && await git.StatusAsync(
-                new LoadGitResourceStatusRequest(app.TenantId, FunctionDeclarations.Kind, app.Id),
-                cancellationToken) is not null
-                ? new FunctionCommandError(new FunctionAppGitOwnedConfiguration(app.Id))
-                : new FunctionCommandError(new FunctionAppHasPendingRevision(app.Id));
-
-        if (await loadPlacement(
-                new ResourceDeploymentPlanningRequest(app.TenantId, FunctionResourceDeployment.ResourceType, app.Id),
-                cancellationToken) is not { } placement ||
-            placement.DeploymentId != app.Placement.ResourceDeploymentId ||
-            placement.DeploymentTargetId != app.Placement.DeploymentTargetId)
-            return new FunctionCommandError(new FunctionAppResourceDeploymentMissing(app.Id));
+        var loaded = await apps.LoadAsync(
+            new FunctionAppToChange(
+                command.TenantId,
+                command.Name,
+                accepted.FunctionAppId,
+                command.ExpectedVersions,
+                accepted.ByUser),
+            cancellationToken);
+        if (loaded is FunctionCommandError refused)
+            return refused;
+        var target = (ChangeableFunctionApp)loaded.Value;
+        var (app, placement, revisions) = target;
 
         var selection = await references.SelectComputeAsync(
             new FunctionComputeSelection(
@@ -121,10 +104,6 @@ internal sealed class ConfigureFunctionAppHandler(
             return unavailable;
         var compute = (ResourceDeploymentComputeConfiguration)selection.Value;
 
-        var revisions = await loadRevisions(app, cancellationToken);
-        if ((app.ActiveRevisionId is not null && revisions.ActiveRevision is null) ||
-            (app.Revision > 0 && revisions.LatestConfiguration is null))
-            return new FunctionCommandError(new FunctionAppConfigurationUnavailable(app.Id));
         var spec = command.Spec.ToRevisionSpec(
             accepted.SecretIds,
             revisions.ActiveRevision ?? revisions.LatestConfiguration,
@@ -149,12 +128,8 @@ internal sealed class ConfigureFunctionAppHandler(
                         spec,
                         command.Tags,
                         quota,
-                        PreviousSecrets(revisions),
-                        new FunctionPlacementVersion(
-                            placement.DeploymentId,
-                            placement.Revision,
-                            placement.IsolationScopeId,
-                            placement.Compute.ComputeProfileId),
+                        target.PreviousSecrets,
+                        target.PlacementVersion,
                         compute),
                     session,
                     token);
@@ -192,12 +167,6 @@ internal sealed class ConfigureFunctionAppHandler(
             "An automation actor configures only an app that it accepted.");
         return new ResolvedIds(ByUser: false, accepted.FunctionAppId, accepted.ComputeProfileId, accepted.SecretIds);
     }
-
-    private static ConsumerSecretKeyReference[] PreviousSecrets(FunctionAppRevisionReferences revisions) =>
-        new[] { revisions.LatestConfiguration, revisions.ActiveRevision }.OfType<FunctionRevision>()
-            .SelectMany(revision => FunctionSecretReferences.From(revision.Spec.Configuration))
-            .Distinct()
-            .ToArray();
 
     private sealed record ResolvedIds(
         bool ByUser,

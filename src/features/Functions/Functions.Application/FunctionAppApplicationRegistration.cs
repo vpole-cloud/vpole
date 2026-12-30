@@ -45,6 +45,7 @@ public static class FunctionAppApplicationRegistration
         services.TryAddSingleton<FunctionPublicAddress>();
         services.AddScoped<FunctionCommandTransaction>();
         services.AddScoped<FunctionReferenceResolver>();
+        services.AddScoped<ChangeableFunctionApps>();
         services.AddScoped<FunctionProvisioning>();
         services.AddScoped<DescribeFunctionRevisions>();
         services.AddScoped<FunctionDeclarationPlanning>();

@@ -22,15 +22,17 @@ public sealed class ResourceCommandBoundaryTests
 
     /// <summary>
     ///     Endpoints of operations that only a user has: Git declares neither buckets nor credentials, and it neither makes
-    ///     nor restores a copy, nor forgets the archive of a stopped policy, nor runs a timer of a function by hand or repeats a failed run. A web
-    ///     service gets its image tag from a pipeline with a token, a redeploy or rollback repeats a stored configuration,
-    ///     and a hostname is a resource of Domains with a declaration of its own.
+    ///     nor restores a copy, nor forgets the archive of a stopped policy. For a function it neither runs a timer by hand,
+    ///     nor repeats a failed run or the newest configuration. A web service gets its image tag from a pipeline with a
+    ///     token, a redeploy or rollback repeats a stored configuration, and a hostname is a resource of Domains with a
+    ///     declaration of its own.
     /// </summary>
     private static readonly string[] UserOnlyEndpoints =
     [
         "src/features/Backups/Backups.Application/Endpoints/Archives/ForgetBackupArchive.cs",
         "src/features/Backups/Backups.Application/Endpoints/Operations/RestoreBackup.cs",
         "src/features/Backups/Backups.Application/Endpoints/Operations/RunBackup.cs",
+        "src/features/Functions/Functions.Application/Endpoints/RedeployFunctionApp.cs",
         "src/features/Functions/Functions.Application/Endpoints/RetryFunctionInvocation.cs",
         "src/features/Functions/Functions.Application/Endpoints/RunFunctionTimer.cs",
         "src/features/SeaweedFS/SeaweedFS.Application/Endpoints/Buckets/",
