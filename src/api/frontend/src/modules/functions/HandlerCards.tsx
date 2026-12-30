@@ -31,6 +31,8 @@ export function HandlerCards({
   address,
   limit,
   open,
+  problem,
+  creating = false,
   problemOf,
   conflicts = {},
   onToggle,
@@ -44,6 +46,10 @@ export function HandlerCards({
   limit: string
   /** The settings of the open cards. */
   open: ReadonlySet<string>
+  /** Why these handlers are not enough. */
+  problem?: string
+  /** The form of a new function, which marks what is required. */
+  creating?: boolean
   /** The problem that the page shows at a field now. */
   problemOf: (setting: string, value: string) => string | undefined
   /** The question about a handler that somebody else changed too. */
@@ -55,6 +61,7 @@ export function HandlerCards({
 }) {
   const [added, setAdded] = useState<string>()
   const add = useRef<HTMLButtonElement>(null)
+  const problemId = useId()
   return (
     <>
       {items.length > 0 && (
@@ -104,6 +111,7 @@ export function HandlerCards({
                       limit={limit}
                       focus={setting === added}
                       isNew={!saved}
+                      creating={creating}
                       wasTimer={Boolean(saved) && readHandler(saved).trigger === 'timer'}
                       problemOf={(field, value) => problemOf(`${setting}.${field}`, value)}
                       onChange={(change) => onChange(setting, changedHandler(saved, text, change))}
@@ -120,9 +128,19 @@ export function HandlerCards({
           })}
         </ul>
       )}
-      <Button ref={add} onClick={() => setAdded(onAdd())}>
+      <Button
+        ref={add}
+        aria-invalid={problem ? true : undefined}
+        aria-describedby={problem ? problemId : undefined}
+        onClick={() => setAdded(onAdd())}
+      >
         Add handler
       </Button>
+      {problem && (
+        <p className="field-error" id={problemId}>
+          {problem}
+        </p>
+      )}
     </>
   )
 }
@@ -169,6 +187,7 @@ function HandlerForm({
   focus,
   isNew,
   wasTimer,
+  creating,
   problemOf,
   onChange,
   onRemove,
@@ -182,6 +201,7 @@ function HandlerForm({
   isNew: boolean
   /** The server has it as a timer, with a schedule and runs of its own. */
   wasTimer: boolean
+  creating: boolean
   problemOf: (field: keyof HandlerFields, value: string) => string | undefined
   onChange: (change: Partial<HandlerFields>) => void
   onRemove: () => void
@@ -210,6 +230,7 @@ function HandlerForm({
     <div className="function-card__fields" role="group" aria-label={title}>
       <Field
         label="Handler name"
+        required={creating}
         hint={
           wasTimer
             ? 'The same name as in the code. With another name it is a new timer, and the runs until then stay under the old name.'
@@ -257,6 +278,7 @@ function HandlerForm({
           </fieldset>
           <Field
             label="Route"
+            required={creating}
             note={
               <span className="function-text">
                 {fields.exposure === 'Public' ? address : address.replace(/^https?:\/\/[^/]+/, '')}/
@@ -284,11 +306,12 @@ function HandlerForm({
           />
         </>
       ) : (
-        <TimerFields fields={fields} input={input} onChange={onChange} />
+        <TimerFields fields={fields} input={input} creating={creating} onChange={onChange} />
       )}
       <Field
         label={isHttp ? 'Calls at the same time' : 'Runs at the same time'}
-        hint={`In one instance. At most ${limit.trim() || 'the limit'} for the whole function, see Advanced.`}
+        required={creating}
+        hint={`In one instance. At most ${limit.trim() || 'the limit'} for the whole function, see ${creating ? 'More settings' : 'Advanced'}.`}
       >
         <input {...concurrency.control} inputMode="numeric" />
         {concurrency.problem}
@@ -301,6 +324,7 @@ function HandlerForm({
 function TimerFields({
   fields,
   input,
+  creating,
   onChange,
 }: {
   fields: HandlerFields
@@ -308,6 +332,7 @@ function TimerFields({
     problem: ReactNode
     control: Record<string, unknown>
   }
+  creating: boolean
   onChange: (change: Partial<HandlerFields>) => void
 }) {
   const next = nextPlannedTime(fields.cron, useNow())
@@ -321,6 +346,7 @@ function TimerFields({
     <>
       <Field
         label="Cron, UTC"
+        required={creating}
         note={
           next !== undefined &&
           `${scheduleText(fields.cron, 'UTC')} Next: ${plannedAt.format(next)}, your time.`

@@ -716,9 +716,7 @@ test('a problem inside a closed part opens it and gets the focus', async ({ page
   await save(page).click()
   const first = page.getByRole('group', { name: 'create-order', exact: true })
   await expect(first.getByLabel('Calls at the same time')).toBeFocused()
-  await expect(first).toContainText(
-    'Use at most 7, the limit of the whole function under Advanced.',
-  )
+  await expect(first).toContainText('Use at most 7, the limit of the whole function.')
   await page.getByRole('button', { name: 'Add handler' }).click()
   const added = page.getByRole('group', { name: 'New handler' })
   await added.getByLabel('Route').fill('orders')
@@ -751,6 +749,35 @@ test('a draft survives another section, and Reload and Back ask first', async ({
   await page.reload()
   expect(asked).toEqual(['beforeunload'])
   await expect(page.getByLabel('Max instances')).toHaveValue('5')
+})
+
+test('the number of instances that are always ready can be typed over a zero', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  shopJobs(api)
+  api.on('PUT', put, () => accepted(5))
+  await page.goto(settingsPage)
+  await page.getByLabel('Max instances').fill('30')
+  await page.getByLabel('Without calls').selectOption('Always ready')
+  const ready = page.getByLabel('Instances always ready')
+  await ready.fill('10')
+  await ready.press('Home')
+  await page.keyboard.press('Delete')
+  await expect(ready).toHaveValue('0')
+  await save(page).click()
+  await expect(ready).toBeFocused()
+  await expect(page.getByText('Use a whole number from 1.')).toBeVisible()
+  expect(api.requestsTo('PUT', put)).toEqual([])
+  await page.keyboard.press('Home')
+  await page.keyboard.type('2')
+  await expect(ready).toHaveValue('20')
+  await save(page).click()
+  await expect.poll(() => api.requestsTo('PUT', put).length).toBe(1)
+  expect(api.requestsTo('PUT', put)[0].body).toMatchObject({
+    spec: { scaling: { minInstances: 20, maxInstances: 30 } },
+  })
 })
 
 test('discarding asks first and names what is lost', async ({ page, api }) => {

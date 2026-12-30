@@ -26,6 +26,8 @@ import { resourceDeploymentPermissions } from '../operations/permissions'
 import { updateFunction } from './api'
 import {
   advancedSettings,
+  alwaysReady,
+  cardsOf,
   changeTexts,
   chosenProfile,
   handlerItems,
@@ -39,6 +41,7 @@ import {
   rulesText,
   savedSettings,
   saveRefusal,
+  scalarHints,
   scalarLabels,
   secretItems,
   secretVariable,
@@ -175,6 +178,8 @@ function Settings({
   const [openHandlers, setOpenHandlers] = useState<ReadonlySet<string>>(new Set())
   /** After the first try to save, a field that is still empty shows its problem too. */
   const [tried, setTried] = useState(false)
+  /** The last text that the reader typed as the number of instances that are always ready. */
+  const [typedMinimum, setTypedMinimum] = useState<string | null>(null)
   /** Whether the last save was a new attempt with the same settings. */
   const [repeated, setRepeated] = useState(false)
 
@@ -210,7 +215,8 @@ function Settings({
       : `${cpuMillis} mCPU, ${memoryMi} MiB`
   }
 
-  const problems = problemsOf(saved, changed)
+  const minimum = alwaysReady(draft.valueOf('minInstances'), typedMinimum)
+  const problems: Record<string, string> = { ...problemsOf(saved, changed), ...minimum.problems }
   const refusalOf: Partial<Record<string, string>> = {
     compute: gone
       ? 'This profile is not available any more. Select another one.'
@@ -262,15 +268,7 @@ function Settings({
     // The fields must be on the page before one of them can get the focus.
     flushSync(() => {
       setTried(true)
-      setOpenHandlers(
-        (open) =>
-          new Set([
-            ...open,
-            ...wrong
-              .filter((setting) => setting.includes('.') && setting.startsWith('handler:'))
-              .map((setting) => setting.slice(0, setting.lastIndexOf('.'))),
-          ]),
-      )
+      setOpenHandlers((open) => new Set([...open, ...cardsOf(wrong)]))
       if (advancedSettings.some((name) => wrong.includes(name))) setAdvancedOpen(true)
     })
     form.current
@@ -293,7 +291,7 @@ function Settings({
             api.baseUrl,
             { id: app.id, name: app.name, revision: revisionNumber },
             {
-              spec: specOf(release.spec, saved, changed),
+              spec: specOf(saved, changed, release.spec.image),
               tags: app.tags,
               ...(chosen && { placement: { computeProfile: chosen } }),
             },
@@ -325,6 +323,7 @@ function Settings({
   }
   const restore = (older: FunctionSettings) => {
     mutation.clearError()
+    setTypedMinimum(null)
     for (const [setting, value] of restoredSettings(saved, changed, older, profiles))
       draft.change(setting, value)
   }
@@ -340,11 +339,7 @@ function Settings({
 
   const field = (
     name: ScalarName,
-    {
-      hint,
-      numeric = true,
-      wide = false,
-    }: { hint?: string; numeric?: boolean; wide?: boolean } = {},
+    { numeric = true, wide = false }: { numeric?: boolean; wide?: boolean } = {},
   ) => {
     if (!canConfigure)
       return <ReadOnlySetting label={scalarLabels[name]}>{saved[name]}</ReadOnlySetting>
@@ -352,7 +347,11 @@ function Settings({
     const problem = problemOf(name, value)
     return (
       <EditedSetting changed={Boolean(changed[name])} wide={wide}>
-        <Field label={scalarLabels[name]} note={changed[name] && `was ${saved[name]}`} hint={hint}>
+        <Field
+          label={scalarLabels[name]}
+          note={changed[name] && `was ${saved[name]}`}
+          hint={scalarHints[name]}
+        >
           <input
             className="field__control"
             autoComplete="off"
@@ -415,12 +414,7 @@ function Settings({
         >
           <fieldset className="settings__fields" disabled={mutation.busy || accepted}>
             <SettingsSection title="Code" description="The image contains all handlers.">
-              <div className="settings-section__wide">
-                {field('image', {
-                  numeric: false,
-                  hint: 'It uses the vPole Functions SDK and is in a registry without a password.',
-                })}
-              </div>
+              <div className="settings-section__wide">{field('image', { numeric: false })}</div>
             </SettingsSection>
             <SettingsSection
               title="Handlers"
@@ -433,6 +427,7 @@ function Settings({
                     address={address}
                     limit={draft.valueOf('maxConcurrency')}
                     open={openHandlers}
+                    problem={problems.handlers}
                     problemOf={problemOf}
                     conflicts={conflictsAt(handlers)}
                     onToggle={(setting) =>
@@ -466,7 +461,6 @@ function Settings({
                     })}
                   </ul>
                 )}
-                {problems.handlers && <p className="field-error">{problems.handlers}</p>}
                 {handlers.some(({ text }) => text && readHandler(text).trigger === 'http') && (
                   <p className="field__hint">
                     All routes start with <span className="function-text">{address}/</span>. This
@@ -485,10 +479,14 @@ function Settings({
               {canConfigure ? (
                 <Minimum
                   value={draft.valueOf('minInstances')}
+                  always={minimum.always}
                   saved={saved.minInstances}
                   problem={problemOf('minInstances', draft.valueOf('minInstances'))}
                   conflict={conflictOf('minInstances')}
-                  onChange={(value) => change('minInstances', value)}
+                  onChange={(value, typed) => {
+                    setTypedMinimum(typed ? value : null)
+                    change('minInstances', value)
+                  }}
                 />
               ) : (
                 <ReadOnlySetting label="Without calls">
@@ -658,16 +656,12 @@ function Settings({
                 title="Concurrency"
                 description="How many calls and runs one instance takes, over all handlers."
               >
-                {field('targetConcurrency', {
-                  hint: 'In each instance, on average. vPole adds instances above it.',
-                })}
-                {field('maxConcurrency', { hint: 'In one instance. It takes no more than this.' })}
+                {field('targetConcurrency')}
+                {field('maxConcurrency')}
               </SettingsSection>
               <SettingsSection title="Timeouts">
-                {field('scaleDownDelay', { hint: 'From 0 to 3600, after the last call or run.' })}
-                {field('activationTimeout', {
-                  hint: 'From 1 to 120. A call that waits longer for an instance fails.',
-                })}
+                {field('scaleDownDelay')}
+                {field('activationTimeout')}
               </SettingsSection>
             </details>
           </fieldset>
@@ -697,6 +691,7 @@ function Settings({
           onCancel={() => setDiscarding(false)}
           onConfirm={() => {
             draft.discard()
+            setTypedMinimum(null)
             mutation.clearError()
             setTried(false)
             setDiscarding(false)
@@ -719,39 +714,39 @@ const minimumText = (value: string) =>
 /** How many instances run without calls: none, or a number of them. */
 function Minimum({
   value,
+  always,
   saved,
   problem,
   conflict,
   onChange,
 }: {
   value: string
+  always: boolean
   saved: string
   problem?: string
   conflict: ReactNode
-  onChange: (value: string) => void
+  /** `typed` is true for a text of the field, and false for the choice above it. */
+  onChange: (value: string, typed: boolean) => void
 }) {
-  const scalesToZero = value.trim() === '0'
   return (
     <EditedSetting changed={value !== saved}>
       <Field
         label="Without calls"
         note={value !== saved && `was ${minimumText(saved).toLowerCase()}`}
-        hint={
-          scalesToZero ? 'No instance runs. The next call or run waits for a start.' : undefined
-        }
+        hint={always ? undefined : 'No instance runs. The next call or run waits for a start.'}
       >
         <select
           className="field__control"
-          value={scalesToZero ? 'zero' : 'ready'}
+          value={always ? 'ready' : 'zero'}
           onChange={({ target }) =>
-            onChange(target.value === 'zero' ? '0' : saved === '0' ? '1' : saved)
+            onChange(target.value === 'zero' ? '0' : saved === '0' ? '1' : saved, false)
           }
         >
           <option value="zero">Scale to zero</option>
           <option value="ready">Always ready</option>
         </select>
       </Field>
-      {!scalesToZero && (
+      {always && (
         <Field label={scalarLabels.minInstances}>
           <input
             className="field__control"
@@ -759,7 +754,7 @@ function Minimum({
             inputMode="numeric"
             aria-invalid={Boolean(problem)}
             value={value}
-            onChange={({ target }) => onChange(target.value)}
+            onChange={({ target }) => onChange(target.value, true)}
           />
           {problem && <span className="field-error">{problem}</span>}
         </Field>

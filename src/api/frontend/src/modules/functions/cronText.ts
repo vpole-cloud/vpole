@@ -12,8 +12,9 @@ const weekdayNames = [
   'Sunday',
 ]
 
-/** The number of a field that names exactly one value. */
-const single = (field: string) => (/^\d+$/.test(field) ? Number(field) : undefined)
+/** The number of a field that names exactly one value, and that a clock or a calendar has. */
+const single = (field: string, most: number) =>
+  /^\d+$/.test(field) && Number(field) <= most ? Number(field) : undefined
 // The step of a field such as "*/15", when the whole divides evenly, so the pauses are equal.
 const evenStep = (field: string, whole: number) => {
   const step = Number(/^\*\/(\d+)$/.exec(field)?.[1])
@@ -27,7 +28,7 @@ export function cronText(schedule: string): string | undefined {
   if (fields.length !== 5) return
   const [minutes, hours, dates, months, weekdays] = fields
   if (months !== '*') return
-  const at = single(minutes)
+  const at = single(minutes, 59)
   const daily = dates === '*' && weekdays === '*'
   if (daily && hours === '*') {
     if (minutes === '*') return 'Every minute'
@@ -40,18 +41,16 @@ export function cronText(schedule: string): string | undefined {
   const hourStep = evenStep(hours, 24)
   if (daily && hourStep)
     return `Every ${hourStep} hours${at === 0 ? '' : `, ${at} min after the hour`}`
-  const hour = single(hours)
+  const hour = single(hours, 23)
   if (hour === undefined) return
   const time = `${twoDigits(hour)}:${twoDigits(at)}`
   if (daily) return `Every day at ${time}`
   if (dates === '*') {
     if (weekdays === '1-5') return `Monday to Friday at ${time}`
-    const weekday = single(weekdays)
-    return weekday !== undefined && weekday <= 7
-      ? `Every ${weekdayNames[weekday]} at ${time}`
-      : undefined
+    const weekday = single(weekdays, 7)
+    return weekday !== undefined ? `Every ${weekdayNames[weekday]} at ${time}` : undefined
   }
-  const date = single(dates)
+  const date = single(dates, 31)
   return weekdays === '*' && date !== undefined
     ? `Every month on day ${date} at ${time}`
     : undefined

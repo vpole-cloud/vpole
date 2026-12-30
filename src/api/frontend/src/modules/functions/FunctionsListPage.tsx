@@ -8,7 +8,7 @@ import { useScopedQuery } from '../../data/useScopedQuery'
 import { useResourceGroupChoices } from '../../hooks/useResourceGroupChoices'
 import { useAppServices } from '../../shell/AppContext'
 import { InventorySearch, Pagination } from '../../ui/InventoryControls'
-import { listState, showsListTools } from '../../ui/listState'
+import { listState, mayCreate, showsListTools } from '../../ui/listState'
 import { ResourceList } from '../../ui/ResourceList'
 import { PageHeader } from '../../ui/ResourcePage'
 import { fetchFunctions } from './api'
@@ -18,12 +18,6 @@ import { handlersText } from './model'
 import { functionsTitle, functionType } from './pages'
 import type { FunctionApp } from './types'
 import './functions.css'
-
-// The console cannot create a function yet, so an empty list says how one is made.
-const emptyList = {
-  ...functionList,
-  purpose: `${functionList.purpose} Functions are created through the API or from a Git repository.`,
-}
 
 /** One page of functions. The search and the page live in the address. */
 export function FunctionsListPage() {
@@ -88,9 +82,20 @@ export function FunctionsListPage() {
     total: page?.totalCount,
   })
   const tools = showsListTools(state, query, Boolean(search))
+  const createHref = navigation.href('functions', 'create')
   return (
     <div className="page">
-      <PageHeader title={functionsTitle}>
+      <PageHeader
+        title={functionsTitle}
+        actions={
+          tools &&
+          mayCreate(tenant, functionList) && (
+            <a className="button button--primary" href={createHref}>
+              {functionList.create.label}
+            </a>
+          )
+        }
+      >
         {/* An empty list says it in its own message. */}
         {tools && functionList.purpose}
       </PageHeader>
@@ -102,13 +107,14 @@ export function FunctionsListPage() {
         />
       )}
       <ResourceList
-        kind={emptyList}
+        kind={functionList}
         state={state}
         read={query}
         items={items}
         filter={search}
         onClearFilters={() => open({ page: 1, search: '' })}
         onFirstPage={() => open({ page: 1 })}
+        create={{ href: createHref }}
         table={{
           label: functionsTitle,
           itemKey: (item) => item.id,

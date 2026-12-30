@@ -29,6 +29,13 @@ export const scalarLabels = {
   activationTimeout: 'Wait for a start at most, s',
 }
 export type ScalarName = keyof typeof scalarLabels
+export const scalarHints: Partial<Record<ScalarName, string>> = {
+  image: 'It uses the vPole Functions SDK and is in a registry without a password.',
+  targetConcurrency: 'In each instance, on average. vPole adds instances above it.',
+  maxConcurrency: 'In one instance. It takes no more than this.',
+  scaleDownDelay: 'From 0 to 3600, after the last call or run.',
+  activationTimeout: 'From 1 to 120. A call that waits longer for an instance fails.',
+}
 export const advancedSettings = [
   'targetConcurrency',
   'maxConcurrency',
@@ -133,7 +140,8 @@ function writtenHandler(fields: HandlerFields): FunctionSpec['handlers'][number]
 
 /**
  * Another trigger for a new handler, with the number of calls or runs at the same time that fits it: a timer
- * normally has one run at a time. A number that the reader typed stays.
+ * normally has one run at a time. Another number that the reader typed stays. The first number counts as not
+ * typed also after another limit, because a timer with ten runs at a time is worse than a number to type again.
  */
 export function newTrigger(
   { trigger: before, concurrency }: HandlerFields,
@@ -141,7 +149,9 @@ export function newTrigger(
   limit: string,
 ): Partial<HandlerFields> {
   const usual = { http: limit, timer: '1' }
-  return { trigger, ...(concurrency === usual[before] && { concurrency: usual[trigger] }) }
+  const untouched =
+    concurrency === usual[before] || (before === 'http' && concurrency === newHandler.concurrency)
+  return { trigger, ...(untouched && { concurrency: usual[trigger] }) }
 }
 
 /** The fields that the page shows for this trigger. */
@@ -338,6 +348,9 @@ export const showsSettingsOf = (
 const scalar = (saved: FunctionSettings, changed: FunctionDraft, name: ScalarName) =>
   (changed[name]?.to ?? saved[name]).trim()
 
+/** The registry that the function uses already; it can have any name. */
+const registryOf = ({ image }: FunctionSettings) => image.split('/')[0]
+
 /** The parts of an image reference. A registry is needed: the server does not guess one. */
 function readImage(text: string, knownServer: string) {
   const match = /^([^/\s]+)\/([^\s:@]+):(\w[\w.-]{0,127})$/.exec(text)
@@ -346,6 +359,23 @@ function readImage(text: string, knownServer: string) {
   return /[.:]|^localhost$/.test(server) || server === knownServer
     ? { server, name, tag }
     : undefined
+}
+
+const alwaysReadyProblem = 'Use a whole number from 1.'
+/**
+ * Whether instances are always ready. A zero that the reader types is only on the way to another number, so
+ * the field stays and has a problem. `typed` is the last text that came from the field.
+ */
+export function alwaysReady(
+  value: string,
+  typed: string | null,
+): { always: boolean; problems: Record<string, string> } {
+  const isZero = /^0+$/.test(value.trim())
+  const typedZero = isZero && typed === value
+  return {
+    always: !isZero || typedZero,
+    problems: typedZero ? { minInstances: alwaysReadyProblem } : {},
+  }
 }
 
 const greatest = 2 ** 31 - 1
@@ -389,7 +419,7 @@ function handlerProblems(
     problems.name = 'Another handler has this name.'
   if (!isWhole(fields.concurrency, 1)) problems.concurrency = 'Use a whole number from 1.'
   else if (isWhole(limit, 1) && Number(fields.concurrency) > Number(limit))
-    problems.concurrency = `Use at most ${Number(limit)}, the limit of the whole function under Advanced.`
+    problems.concurrency = `Use at most ${Number(limit)}, the limit of the whole function.`
   if (fields.trigger === 'http') {
     const route = fields.route.trim()
     if (!fields.methods.length) problems.methods = 'Choose at least one method.'
@@ -436,7 +466,7 @@ const isReserved = (name: string) =>
 export function problemsOf(saved: FunctionSettings, changed: FunctionDraft) {
   const problems: Record<string, string> = {}
   const value = (name: ScalarName) => scalar(saved, changed, name)
-  if (changed.image && !readImage(value('image'), saved.image.split('/')[0]))
+  if (changed.image && !readImage(value('image'), registryOf(saved)))
     problems.image = value('image')
       ? 'Use the registry, the name and a tag, such as ghcr.io/example/jobs:1.5.0.'
       : 'Give the function an image.'
@@ -449,6 +479,8 @@ export function problemsOf(saved: FunctionSettings, changed: FunctionDraft) {
     return false
   }
   const minimum = number('minInstances', 0)
+  // "Scale to zero" is a choice of its own, so the field takes only what is always ready.
+  if (!minimum) problems.minInstances = alwaysReadyProblem
   if (
     number('maxInstances', 1) &&
     minimum &&
@@ -501,18 +533,26 @@ export function problemsOf(saved: FunctionSettings, changed: FunctionDraft) {
   return problems
 }
 
+/** The handlers with a problem in one of their fields, so that their cards can open. */
+export const cardsOf = (problems: readonly string[]) =>
+  problems
+    .filter((setting) => setting.startsWith(handlerPrefix) && setting.includes('.'))
+    .map((setting) => setting.slice(0, setting.lastIndexOf('.')))
+
 /** What to send. Call it only when `problemsOf` finds nothing. */
 export function specOf(
-  { image }: Spec,
   saved: FunctionSettings,
   changed: FunctionDraft,
+  /** The image of the release that changes. It goes back as it came, also when this form would not take it. */
+  current?: Spec['image'],
 ): FunctionSpec {
   const number = (name: ScalarName) => Number(scalar(saved, changed, name))
   const present = (items: Item[]) => items.filter(({ text }) => text)
   return {
-    image: changed.image
-      ? readImage(scalar(saved, changed, 'image'), image.server)!
-      : { server: image.server, name: image.name, tag: image.tag },
+    image:
+      current && !changed.image
+        ? { server: current.server, name: current.name, tag: current.tag }
+        : readImage(scalar(saved, changed, 'image'), registryOf(saved))!,
     configuration: {
       environmentVariables: Object.fromEntries(
         present(variableItems(saved, changed)).map(({ text }) => {

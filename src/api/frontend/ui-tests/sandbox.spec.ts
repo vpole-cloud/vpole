@@ -260,6 +260,17 @@ test('a created resource opens although nothing is stored', async ({ page }) => 
   ).toBeVisible()
 })
 
+test('a function can be created from the form', async ({ page }) => {
+  await page.goto('/functions/new')
+  await page.getByLabel('Container image').fill('ghcr.io/example/jobs:1.0.0')
+  await page.getByLabel('Name', { exact: true }).fill('jobs')
+  await page.getByLabel('Handler name').fill('report')
+  await page.getByRole('radio', { name: 'Timer' }).check()
+  await page.getByRole('button', { name: 'Create function' }).click()
+  await expect(page).toHaveURL('/functions/fn-shop-jobs')
+  await expect(page.getByText('jobs is created. Its first release starts now.')).toBeVisible()
+})
+
 test('the panel changes content, user and deployments', async ({ page }) => {
   await page.goto('/web-services')
   const names = page.getByTestId(/^resource-row-/)

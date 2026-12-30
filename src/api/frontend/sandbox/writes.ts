@@ -266,6 +266,20 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
         }
       },
     ],
+    [
+      'POST',
+      '/function-apps',
+      202,
+      () => {
+        const { app } = known.functions[0]
+        return {
+          functionAppId: app.id,
+          revisionId: `${app.id}-release-1`,
+          revisionNumber: 1,
+          placement: pending(app.id),
+        }
+      },
+    ],
     ['DELETE', '/function-apps/*', 202, (r) => ({ functionAppId: at(known.functions, r).id })],
 
     [

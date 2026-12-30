@@ -33,7 +33,7 @@ const sessions = redisService('rd-sessions', apps, { name: 'sessions' })
 /** A tenant in which nothing was created yet. */
 const newTenant = (api: FakePoleApi) => {
   emptyOverview(api)
-  for (const list of ['postgres', 'redis-services', 'seaweedfs'])
+  for (const list of ['function-apps', 'postgres', 'redis-services', 'seaweedfs'])
     api.on('GET', `/api/v1/${list}`, (request) => ({ body: pageOf(request) }))
   for (const list of [
     // The create forms read the profiles before a group is chosen.
@@ -79,6 +79,14 @@ const lists: {
     create: 'New service',
     opens: '/web-services/new',
     refused: 'web services, but not create them.',
+  },
+  {
+    path: '/functions',
+    title: 'No functions yet',
+    purpose: 'Create a function from a container image with your code.',
+    create: 'New function',
+    opens: '/functions/new',
+    refused: 'functions, but not create them.',
   },
   {
     path: '/postgres',
