@@ -436,7 +436,8 @@ public sealed class FunctionScaler(
                 Math.Min(replicas.Desired, target.Revision.Spec.Scaling.MaxInstances),
                 IsDrainLimitReached(target)
                     ? TimeSpan.Zero
-                    : TimeSpan.FromSeconds(target.Revision.Spec.Scaling.ScaleDownDelaySeconds)),
+                    : TimeSpan.FromSeconds(target.Revision.Spec.Scaling.ScaleDownDelaySeconds),
+                target.IsServing),
             cancellationToken);
         if (decision.Kind != FunctionQuiescingDecisionKind.Granted || decision.Lease is null)
         {

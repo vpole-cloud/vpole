@@ -111,7 +111,7 @@ public sealed partial class FunctionScalerTests
 
         Task<FunctionQuiescingDecision> BeginAsync(TimeSpan minimumIdle) => used.Coordinator.BeginQuiescingAsync(
             used.Key,
-            new FunctionQuiescingBeginRequest("stop", token, 0, 1, minimumIdle));
+            new FunctionQuiescingBeginRequest("stop", token, 0, 1, minimumIdle, IsServing: true));
     }
 
     [Fact]

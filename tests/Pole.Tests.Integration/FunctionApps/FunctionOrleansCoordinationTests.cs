@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Orleans.Configuration;
+using Orleans.Core.Internal;
 using Pole.Features.Functions.Runtime.Coordination;
 using Pole.Features.Functions.Runtime.Gateway;
 using Pole.Server.Extensions;
@@ -60,7 +61,13 @@ public sealed class FunctionOrleansCoordinationTests(
                 new FunctionScalerOwnershipRequest("owner-operation", "owner"));
             var ownerToken = Assert.IsType<FunctionScalerOwnershipToken>(ownership.Token);
             var quiescing = await grain.BeginQuiescingAsync(
-                new FunctionQuiescingBeginRequest("quiescing-operation", ownerToken, 0, 1, TimeSpan.Zero));
+                new FunctionQuiescingBeginRequest(
+                    "quiescing-operation",
+                    ownerToken,
+                    0,
+                    1,
+                    TimeSpan.Zero,
+                    IsServing: false));
             Assert.Equal(FunctionQuiescingDecisionKind.Granted, quiescing.Kind);
 
             await Task.Delay(TimeSpan.FromMilliseconds(1_200));
@@ -176,6 +183,122 @@ public sealed class FunctionOrleansCoordinationTests(
                         scaleLease.Generation,
                         FunctionCoordinationCompletionOutcome.Applied,
                         recoveredToken)));
+        });
+    }
+
+    [Fact]
+    public async Task Calls_on_two_silos_wait_for_a_scale_to_zero_and_then_share_one_start()
+    {
+        var suffix = Guid.NewGuid().ToString("N");
+        var databaseName = $"pole_orleans_stop_{suffix}";
+        var collectionPrefix = $"FunctionsStop_{suffix}_";
+        var resources = new TestResourceScope("Orleans coordination");
+        resources.Defer("drop owned Orleans database", token => Fixture.Client.DropDatabaseAsync(databaseName, token));
+        await resources.RunAsync(async () =>
+        {
+            var options = new FunctionCoordinationOptions { RecoveryGraceSeconds = 0 };
+            var clusterId = $"functions-stop-{suffix}";
+            var first = CreateSilo(
+                databaseName,
+                collectionPrefix,
+                clusterId,
+                "stop-silo-1",
+                new FunctionGatewayOptions(),
+                coordinationOptions: options);
+            RegisterSiloCleanup(resources, first);
+            await first.StartAsync();
+            var second = CreateSilo(
+                databaseName,
+                collectionPrefix,
+                clusterId,
+                "stop-silo-2",
+                new FunctionGatewayOptions(),
+                coordinationOptions: options);
+            RegisterSiloCleanup(resources, second);
+            await second.StartAsync();
+            var key = new FunctionRevisionCoordinationKey("tenant", "app", "revision").ToGrainKey();
+            IFunctionRevisionCoordinatorGrain[] grains =
+            [
+                first.Services.GetRequiredService<IGrainFactory>().GetGrain<IFunctionRevisionCoordinatorGrain>(key),
+                second.Services.GetRequiredService<IGrainFactory>().GetGrain<IFunctionRevisionCoordinatorGrain>(key),
+            ];
+            var scaler = grains[0];
+            var owner = await OwnAsync("owner-1");
+            await AnnounceAsync("stop-1", owner);
+
+            // The coordinator is loaded again from MongoDB and still knows that the revision serves.
+            var before = (await scaler.GetSnapshotAsync()).CoordinatorIncarnation;
+            await scaler.Cast<IGrainManagementExtension>().DeactivateOnIdle();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while ((await scaler.GetSnapshotAsync()).CoordinatorIncarnation == before)
+                await Task.Delay(20, timeout.Token);
+            var cancelling
+                = await grains[1].AcquireAdmissionAsync(Call("cancelling", FunctionAdmissionTriggerKind.Timer));
+            Assert.False(cancelling.RequiresActivationFence);
+            var running = Assert.IsType<FunctionAdmissionToken>(cancelling.Token);
+            Assert.Null((await scaler.GetSnapshotAsync()).QuiescingIntent);
+            await grains[1]
+                .ReleaseAdmissionAsync(
+                    new FunctionAdmissionReleaseRequest(
+                        running.AdmissionId,
+                        running.LeaseId,
+                        running.CoordinatorIncarnation));
+
+            owner = await OwnAsync("owner-2");
+            var stop = await AnnounceAsync("stop-2", owner);
+            var write = Assert.IsType<FunctionScaleLease>(
+                (await scaler.BeginScaleAsync(new FunctionScaleBeginRequest("zero", owner, 0, stop.Epoch, 1, 0)))
+                .Lease);
+            await AssertAllWaitAsync("write-is-open");
+            Assert.Equal(
+                FunctionScaleCompleteDecision.Completed,
+                await scaler.CompleteScaleAsync(
+                    new FunctionScaleCompleteRequest(
+                        write.IntentId,
+                        write.Generation,
+                        FunctionCoordinationCompletionOutcome.Applied,
+                        owner)));
+            await AssertAllWaitAsync("pods-are-stopping");
+            Assert.Equal(
+                FunctionQuiescingCompleteDecision.Completed,
+                await scaler.CompleteQuiescingAsync(
+                    new FunctionQuiescingCompleteRequest(
+                        owner,
+                        stop.LeaseId,
+                        stop.Epoch,
+                        FunctionQuiescingCompletionOutcome.Converged)));
+
+            Assert.All(await CallAllAsync("stopped"), decision => Assert.NotNull(decision.Token));
+            var starts = await Task.WhenAll(
+                grains.Select((grain, index) => grain.BeginActivationAsync(
+                    new FunctionActivationBeginRequest($"start-{index}", 1, write.Generation, 0))));
+            Assert.NotNull(starts[0].Lease);
+            Assert.Equal(starts[0].Lease, starts[1].Lease);
+
+            async Task<FunctionScalerOwnershipToken> OwnAsync(string operation) =>
+                Assert.IsType<FunctionScalerOwnershipToken>(
+                    (await scaler.TryAcquireScalerOwnershipAsync(
+                        new FunctionScalerOwnershipRequest(operation, "scaler"))).Token);
+
+            async Task<FunctionQuiescingLease> AnnounceAsync(string operation, FunctionScalerOwnershipToken token) =>
+                Assert.IsType<FunctionQuiescingLease>(
+                    (await scaler.BeginQuiescingAsync(
+                        new FunctionQuiescingBeginRequest(operation, token, 0, 1, TimeSpan.Zero, IsServing: true)))
+                    .Lease);
+
+            async Task AssertAllWaitAsync(string name) => Assert.All(
+                await CallAllAsync(name),
+                decision => Assert.Equal(FunctionAdmissionRejection.ScaleDownUnfinished, decision.Rejection));
+
+            Task<FunctionAdmissionDecision[]> CallAllAsync(string name) => Task.WhenAll(
+                grains.SelectMany((grain, index) => new[]
+                {
+                    grain.AcquireAdmissionAsync(Call($"{name}-http-{index}", FunctionAdmissionTriggerKind.Http)),
+                    grain.AcquireAdmissionAsync(Call($"{name}-timer-{index}", FunctionAdmissionTriggerKind.Timer)),
+                }));
+
+            static FunctionAdmissionRequest Call(string id, FunctionAdmissionTriggerKind kind) =>
+                new(id, id, "handler", kind, 0);
         });
     }
 
@@ -297,10 +420,16 @@ public sealed class FunctionOrleansCoordinationTests(
                 new FunctionScalerOwnershipRequest("scale-owner-1", "silo-1"));
             var ownershipToken = Assert.IsType<FunctionScalerOwnershipToken>(ownership.Token);
             var recentlyUsed = await firstRevision.BeginQuiescingAsync(
-                new FunctionQuiescingBeginRequest("quiesce-0", ownershipToken, 0, 1, TimeSpan.FromHours(1)));
+                new FunctionQuiescingBeginRequest(
+                    "quiesce-0",
+                    ownershipToken,
+                    0,
+                    1,
+                    TimeSpan.FromHours(1),
+                    IsServing: false));
             Assert.Equal(FunctionQuiescingDecisionKind.RecentlyUsed, recentlyUsed.Kind);
             var quiescing = await firstRevision.BeginQuiescingAsync(
-                new FunctionQuiescingBeginRequest("quiesce-1", ownershipToken, 0, 1, TimeSpan.Zero));
+                new FunctionQuiescingBeginRequest("quiesce-1", ownershipToken, 0, 1, TimeSpan.Zero, IsServing: false));
             var quiescingLease = Assert.IsType<FunctionQuiescingLease>(quiescing.Lease);
             var blocked = await secondRevision.AcquireAdmissionAsync(
                 new FunctionAdmissionRequest(

@@ -55,10 +55,14 @@ public sealed class FunctionRevisionCoordinatorGrain(
                     persistentState.State.AdmissionFenceRequired)
                 : AdmissionRejected(FunctionAdmissionRejection.IdempotencyConflict);
 
-        if (GetActiveScaleDownBarrierExpiry(persistentState.State, now) is { } barrierExpiresAtUtc)
+        var barrierExpiresAtUtc = GetActiveScaleDownBarrierExpiry(persistentState.State, now);
+        var cancelsScaleDown = barrierExpiresAtUtc is not null && CanCancelScaleDown(persistentState.State);
+        if (barrierExpiresAtUtc is not null && !cancelsScaleDown)
             return AdmissionRejected(
-                FunctionAdmissionRejection.RevisionQuiescing,
-                RetryAfterMilliseconds(barrierExpiresAtUtc, now));
+                persistentState.State.QuiescingIntent is { IsServing: true }
+                    ? FunctionAdmissionRejection.ScaleDownUnfinished
+                    : FunctionAdmissionRejection.RevisionQuiescing,
+                RetryAfterMilliseconds(barrierExpiresAtUtc.Value, now));
 
         if (admissionRequests >= gatewayOptions.MaxPendingRequestsPerRevision)
             return AdmissionRejected(
@@ -69,6 +73,13 @@ public sealed class FunctionRevisionCoordinatorGrain(
             return AdmissionRejected(
                 FunctionAdmissionRejection.ByteLimitExceeded,
                 GetAdmissionRetryAfterMilliseconds(now));
+
+        if (cancelsScaleDown)
+            await PersistAsync(state =>
+            {
+                state.QuiescingIntent = null;
+                state.Generation = checked(state.Generation + 1);
+            });
 
         var clearedExpiredBarrier = HasExpiredScaleDownBarrier(persistentState.State, now);
         if (clearedExpiredBarrier)
@@ -383,7 +394,8 @@ public sealed class FunctionRevisionCoordinatorGrain(
                 Guid.NewGuid().ToString("N"),
                 state.Generation,
                 now,
-                now.AddSeconds(coordinationOptions.ScaleTransitionLeaseSeconds));
+                now.AddSeconds(coordinationOptions.ScaleTransitionLeaseSeconds),
+                request.IsServing);
             state.QuiescingIntent = quiescing;
         });
         DelayDeactivation(TimeSpan.FromSeconds(coordinationOptions.ScaleTransitionLeaseSeconds));
@@ -777,6 +789,15 @@ public sealed class FunctionRevisionCoordinatorGrain(
 
         return expiresAtUtc;
     }
+
+    /// <summary>
+    ///     Only while Kubernetes was told nothing: every write is stored here as an intent first. After that a pod that
+    ///     still looks ready may already be stopping.
+    /// </summary>
+    private static bool CanCancelScaleDown(FunctionRevisionCoordinatorState state) =>
+        state is { QuiescingIntent: { IsServing: true } quiescing, PendingScaleIntent: null } &&
+        !(state.LastScaleCompletion is { Outcome: FunctionCoordinationCompletionOutcome.Applied } written &&
+            written.Generation > quiescing.Epoch);
 
     private static bool HasExpiredScaleDownBarrier(FunctionRevisionCoordinatorState state, DateTimeOffset now) =>
         state.QuiescingIntent?.ExpiresAtUtc <= now || (state.PendingScaleIntent is { QuiescingEpoch: not null } scale &&

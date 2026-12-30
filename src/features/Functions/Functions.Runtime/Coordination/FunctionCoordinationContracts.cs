@@ -141,6 +141,9 @@ public enum FunctionAdmissionRejection
     ByteLimitExceeded,
     IdempotencyConflict,
     RevisionQuiescing,
+
+    /// <summary>The serving revision is being scaled down. That ends soon, so ask again.</summary>
+    ScaleDownUnfinished,
 }
 
 [GenerateSerializer]
@@ -332,13 +335,15 @@ public enum FunctionScalerOwnershipReleaseDecision
 }
 
 /// <param name="MinimumIdle">How long no call may have used the revision. Zero when recent calls do not matter.</param>
+/// <param name="IsServing">New calls go to this revision, so they may cancel the scale down or wait for its end.</param>
 [GenerateSerializer]
 public sealed record FunctionQuiescingBeginRequest(
     [property: Id(0)] string OperationId,
     [property: Id(1)] FunctionScalerOwnershipToken ScalerToken,
     [property: Id(2)] long ObservedGeneration,
     [property: Id(3)] int ObservedReplicas,
-    [property: Id(4)] TimeSpan MinimumIdle
+    [property: Id(4)] TimeSpan MinimumIdle,
+    [property: Id(5)] bool IsServing
 );
 
 [GenerateSerializer]
@@ -499,7 +504,8 @@ public sealed record FunctionQuiescingIntent(
     [property: Id(1)] string LeaseId,
     [property: Id(2)] long Epoch,
     [property: Id(3)] DateTimeOffset StartedAtUtc,
-    [property: Id(4)] DateTimeOffset ExpiresAtUtc
+    [property: Id(4)] DateTimeOffset ExpiresAtUtc,
+    [property: Id(5)] bool IsServing
 );
 
 [GenerateSerializer]

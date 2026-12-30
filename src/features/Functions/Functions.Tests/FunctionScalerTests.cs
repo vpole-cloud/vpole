@@ -1053,7 +1053,8 @@ public sealed partial class FunctionScalerTests
                 $"quiescing-{++intentSequence}",
                 ++Generation,
                 time.GetUtcNow(),
-                time.GetUtcNow().AddMinutes(5));
+                time.GetUtcNow().AddMinutes(5),
+                request.IsServing);
             return Task.FromResult(
                 new FunctionQuiescingDecision(
                     FunctionQuiescingDecisionKind.Granted,
@@ -1185,7 +1186,8 @@ public sealed partial class FunctionScalerTests
                     "recovered-quiescing-lease",
                     quiescingEpoch.Value,
                     time.GetUtcNow(),
-                    time.GetUtcNow().AddMinutes(5));
+                    time.GetUtcNow().AddMinutes(5),
+                    IsServing: true);
             DesiredReplicas = desiredReplicas;
             PendingScaleIntent = new FunctionScaleIntent(
                 "recovered-scale",

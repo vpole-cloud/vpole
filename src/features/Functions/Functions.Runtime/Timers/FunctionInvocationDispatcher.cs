@@ -229,16 +229,17 @@ public sealed class FunctionInvocationDispatcher(
 
             if (admission.Kind != FunctionAdmissionDecisionKind.Granted || admission.Token is not { } admissionToken)
             {
-                var retryDelay = admission.RetryAfterMilliseconds > 0
-                    ? TimeSpan.FromMilliseconds(admission.RetryAfterMilliseconds)
-                    : RetryDelay(invocation, revision);
+                var scaleDownUnfinished = admission.Rejection == FunctionAdmissionRejection.ScaleDownUnfinished;
+                var scaling = scaleDownUnfinished ||
+                    admission.Rejection == FunctionAdmissionRejection.RevisionQuiescing;
+                var retryDelay = scaleDownUnfinished ? MinimumRetryDelay :
+                    admission.RetryAfterMilliseconds > 0 ? TimeSpan.FromMilliseconds(admission.RetryAfterMilliseconds) :
+                    RetryDelay(invocation, revision);
                 await DeferDispatchAsync(
                     invocation,
                     FunctionInvocationError.Create(
-                        admission.Rejection == FunctionAdmissionRejection.RevisionQuiescing
-                            ? "function_revision_scaling"
-                            : "function_admission_rejected",
-                        admission.Rejection == FunctionAdmissionRejection.RevisionQuiescing
+                        scaling ? "function_revision_scaling" : "function_admission_rejected",
+                        scaling
                             ? "The Function revision is completing a scaling transition."
                             : "Function invocation admission was temporarily rejected.",
                         retryable: true),

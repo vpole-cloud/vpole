@@ -449,7 +449,8 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests(
                     await TokenAsync(),
                     observed,
                     observedReplicas,
-                    MinimumIdle: TimeSpan.Zero));
+                    MinimumIdle: TimeSpan.Zero,
+                    IsServing: true));
 
         /// <summary>Lets the real scaler own the revision.</summary>
         public async Task ReleaseAsync()

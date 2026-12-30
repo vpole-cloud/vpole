@@ -352,7 +352,13 @@ public sealed class ReplacedFunctionRevisionQuotaTests(
             CancellationToken cancellationToken = default)
         {
             var now = time.GetUtcNow();
-            var intent = new FunctionQuiescingIntent(request.OperationId, "q", ++_generation, now, now.AddMinutes(5));
+            var intent = new FunctionQuiescingIntent(
+                request.OperationId,
+                "q",
+                ++_generation,
+                now,
+                now.AddMinutes(5),
+                request.IsServing);
             _quiescing[key] = intent;
             return Task.FromResult(
                 new FunctionQuiescingDecision(
