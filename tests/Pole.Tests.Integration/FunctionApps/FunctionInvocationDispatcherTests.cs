@@ -26,6 +26,7 @@ using Pole.Features.Functions.Runtime.Timers;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Functions.Protocol;
 using Pole.Tests.Integration.Infrastructure;
+using Pole.Tests.Integration.ResourceDeployments;
 using Xunit;
 
 namespace Pole.Tests.Integration.FunctionApps;
@@ -1602,7 +1603,8 @@ public sealed class FunctionInvocationDispatcherTests(
                 app.Placement.RuntimeCellId,
                 app.Placement.DeploymentTargetId,
                 "pole-tenant-rg",
-                "507f1f77bcf86cd799439044"));
+                "507f1f77bcf86cd799439044",
+                ResourceDeploymentTestData.ContractCompute(app.Placement.DeploymentTargetId)));
     }
 
     private sealed class SnapshotOrderEndpointSelector : IFunctionEndpointSelector

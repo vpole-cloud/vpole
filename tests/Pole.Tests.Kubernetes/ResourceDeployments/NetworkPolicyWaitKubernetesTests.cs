@@ -286,7 +286,13 @@ public sealed class NetworkPolicyWaitKubernetesTests(
         return new FunctionRevisionInKubernetes(
                 created.FunctionApp,
                 created.Revision,
-                new FunctionResourcePlacement(FunctionDeploymentId, CellId, TargetId, NamespaceName, GroupId))
+                new FunctionResourcePlacement(
+                    FunctionDeploymentId,
+                    CellId,
+                    TargetId,
+                    NamespaceName,
+                    GroupId,
+                    KubernetesComputeTestData.ContractCompute(TargetId)))
             .ToDeployment(networkPolicyWaitImage: waitImage)
             .Spec.Template;
     }

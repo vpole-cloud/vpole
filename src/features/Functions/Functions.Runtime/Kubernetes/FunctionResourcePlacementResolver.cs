@@ -17,12 +17,14 @@ public sealed record FunctionResourcePlacementMismatch(
     string FunctionAppId
 );
 
+/// <param name="Compute">The values of the compute profile that a revision gets when it starts.</param>
 public sealed record FunctionResourcePlacement(
     string ResourceDeploymentId,
     string RuntimeCellId,
     string DeploymentTargetId,
     string KubernetesNamespace,
-    string IsolationScopeId
+    string IsolationScopeId,
+    ResourceDeploymentComputeConfiguration Compute
 );
 
 public union FunctionResourcePlacementOutcome(
@@ -102,6 +104,7 @@ public sealed class FunctionResourcePlacementResolver(
             placement.RuntimeCellId,
             placement.DeploymentTargetId,
             placement.KubernetesNamespace,
-            placement.IsolationScopeId);
+            placement.IsolationScopeId,
+            placement.Compute);
     }
 }

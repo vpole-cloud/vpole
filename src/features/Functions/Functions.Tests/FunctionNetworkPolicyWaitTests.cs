@@ -287,7 +287,8 @@ public sealed class FunctionNetworkPolicyWaitTests
             App.Placement.RuntimeCellId,
             App.Placement.DeploymentTargetId,
             Namespace,
-            "507f1f77bcf86cd799439044"));
+            "507f1f77bcf86cd799439044",
+            DeploymentPlacements.Compute));
 
     private static FunctionRevision Revision(int number, FunctionRevisionStatus status) =>
         FunctionRevision.CreateProvisioning(

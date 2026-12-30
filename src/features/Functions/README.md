@@ -128,6 +128,16 @@ A creation names its `resourceGroup` and optionally `placement: { isolationScope
 gets the default scope of the group and the default profile. A prepared Function identity has no active or
 pending revision and cannot start a deployment, route or timer before configuration is accepted.
 
+### Compute profile
+
+The spec of an app sets CPU and memory, and the profile's own CPU and memory are not used. Everything else comes from the
+profile: architecture, node selector, node affinity, tolerations, runtime class and extended resources such as GPUs. Every
+instance requests the extended resources. Quotas do not count them, as for the other kinds.
+
+A revision gets the profile that its app has when the revision starts. Another profile therefore needs a new revision, which
+every change of the profile creates. A new revision starts beside the running one, so it needs its own free GPU or other extended
+resource. If no node has room before the activation timeout ends, the new revision fails and the running one keeps serving.
+
 ## Control-plane API
 
 All endpoints require authentication and are tenant-scoped. Normal tenant clients include

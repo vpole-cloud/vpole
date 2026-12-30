@@ -32,6 +32,7 @@ using Pole.Features.WebServices.Application.Kubernetes;
 using Pole.Observation;
 using Pole.Platform.Hosting;
 using Pole.Tests.Integration.Infrastructure;
+using Pole.Tests.Integration.ResourceDeployments;
 using Xunit;
 using k8s;
 
@@ -216,7 +217,8 @@ public sealed class DeploymentTargetProductionDiTests(
                         "507f1f77bcf86cd799439092",
                         DeploymentTargetId,
                         "functions",
-                        "507f1f77bcf86cd799439044"))));
+                        "507f1f77bcf86cd799439044",
+                        ResourceDeploymentTestData.ContractCompute(DeploymentTargetId)))));
 
         Assert.Same(expected, storageFailure);
         Assert.Equal([DeploymentTargetId, DeploymentTargetId], provider.RequestedTargetIds);

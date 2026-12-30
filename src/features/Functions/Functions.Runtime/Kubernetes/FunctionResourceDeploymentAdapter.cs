@@ -163,7 +163,8 @@ public sealed class FunctionResourceDeploymentAdapter(
         deployment.RuntimeCellId,
         deployment.Placement.DeploymentTargetId,
         deployment.Placement.KubernetesNamespace,
-        deployment.IsolationScopeId);
+        deployment.IsolationScopeId,
+        deployment.Placement.Compute);
 
     private static ResourceIngressPolicyRequest PolicyRequest(
         ResourceDeploymentReconciliationSnapshot deployment,
