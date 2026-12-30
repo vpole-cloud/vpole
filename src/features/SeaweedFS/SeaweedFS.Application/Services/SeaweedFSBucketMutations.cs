@@ -11,6 +11,7 @@ using Pole.Features.SeaweedFS.Application.Mongo;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.SeaweedFS.Events;
 using Pole.Features.Secrets.Contracts;
+using Pole.Retention;
 
 namespace Pole.Features.SeaweedFS.Application.Services;
 
@@ -38,7 +39,7 @@ public sealed class SeaweedFSBucketMutations(
     CreateBoundManagedSecret createSecret,
     ReadManagedSecret readSecret,
     RotateManagedSecret rotateSecret,
-    IOptions<SeaweedFSSettings> settings,
+    IOptions<DeletedResourceSettings> settings,
     TimeProvider clock,
     AppendTenantAuditRecord appendAuditRecord
 )
@@ -136,7 +137,7 @@ public sealed class SeaweedFSBucketMutations(
         SeaweedFSAudit.BucketDeletionRequested,
         actor,
         (bucket, now) => bucket.IsActive
-            ? bucket.BeginDeletion(now, settings.Value.DeletionRetention)
+            ? bucket.BeginDeletion(now, settings.Value.Retention)
             : SeaweedFSConflict.Lifecycle,
         ct);
 

@@ -14,6 +14,7 @@ using Pole.Features.SeaweedFS.Application.Lifecycle;
 using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Mediator;
+using Pole.Retention;
 
 namespace Pole.Features.SeaweedFS.Application.Commands;
 
@@ -58,7 +59,7 @@ internal sealed class DeleteSeaweedFSHandler(
     BeginSeaweedFSDeletion beginDeletion,
     SeaweedFSProvisioning provisioning,
     SeaweedFSCommandTransaction transaction,
-    IOptions<SeaweedFSSettings> settings,
+    IOptions<DeletedResourceSettings> settings,
     TimeProvider clock
 ) : IMediatorOutcomeHandler<DeleteSeaweedFS, SeaweedFSCommandOutcome>
 {
@@ -120,7 +121,7 @@ internal sealed class DeleteSeaweedFSHandler(
 
                 var deletion = new SeaweedFSDeletion(
                     current,
-                    current.BeginDeletion(clock.GetUtcNow().UtcDateTime, settings.Value.DeletionRetention),
+                    current.BeginDeletion(clock.GetUtcNow().UtcDateTime, settings.Value.Retention),
                     command.Accepted?.Connections);
                 return await beginDeletion(deletion, session, token) switch
                 {

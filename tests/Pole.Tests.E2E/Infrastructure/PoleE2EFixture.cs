@@ -1533,7 +1533,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
 
     private void ConfigureLabDeploymentTarget(IResourceBuilder<ProjectResource> api)
     {
-        api.WithEnvironment("SeaweedFS__DeletionRetention", "00:01:00")
+        api.WithEnvironment("DeletedResources__Retention", "00:01:00")
             .WithEnvironment("DeploymentTargets__Bootstrap__Mode", "Kubeconfig")
             .WithEnvironment("DeploymentTargets__Bootstrap__KubeconfigPath", KubernetesTarget.KubeconfigPath)
             .WithEnvironment("DeploymentTargets__Bootstrap__KubeconfigContext", KubernetesTarget.Context)

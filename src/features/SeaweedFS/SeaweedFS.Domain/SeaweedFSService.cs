@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 using Pole.Multitenancy.Primitives;
+using Pole.Workloads;
 
 namespace Pole.Features.SeaweedFS.Domain;
 
@@ -71,22 +72,23 @@ public static class SeaweedFSLifecycleTransitions
 {
     public static DeletingSeaweedFSLifecycle BeginDeletion(DateTime nowUtc, TimeSpan retention)
     {
-        if (retention < TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(retention));
-        if (nowUtc.Kind != DateTimeKind.Utc)
-            throw new ArgumentException("UTC required.", nameof(nowUtc));
-        return new(nowUtc, nowUtc.Add(retention));
+        var window = RetentionWindow.Start(nowUtc, retention);
+        return new(window.StartedAtUtc, window.EndsAtUtc);
     }
 
     /// <summary>Restoring is possible only while the stored deletion deadline has not passed.</summary>
     public static bool IsRestorable(this SeaweedFSLifecycle lifecycle, DateTime nowUtc) =>
-        lifecycle is DeletingSeaweedFSLifecycle deleting && nowUtc < deleting.DeletionDeadlineUtc;
+        lifecycle is DeletingSeaweedFSLifecycle deleting && !deleting.Window().IsOver(nowUtc);
 
     public static bool IsPurgeDue(this SeaweedFSLifecycle lifecycle, DateTime nowUtc) =>
-        lifecycle is DeletingSeaweedFSLifecycle deleting && nowUtc >= deleting.DeletionDeadlineUtc;
+        lifecycle is DeletingSeaweedFSLifecycle deleting && deleting.Window().IsOver(nowUtc);
 
     public static PurgingSeaweedFSLifecycle BeginPurge(this DeletingSeaweedFSLifecycle deleting) =>
         new(deleting.RequestedAtUtc, deleting.DeletionDeadlineUtc);
+
+    private static RetentionWindow Window(this DeletingSeaweedFSLifecycle deleting) => new(
+        deleting.RequestedAtUtc,
+        deleting.DeletionDeadlineUtc);
 }
 
 public sealed record SeaweedFSService(

@@ -78,7 +78,7 @@ public sealed class SeaweedFSTestHost : IAsyncDisposable
         var clock = new SeaweedFSTestClock();
         var fakes = new SeaweedFSTestFakes();
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(
-                new Dictionary<string, string?> { ["SeaweedFS:DeletionRetention"] = "00:00:01" })
+                new Dictionary<string, string?> { ["DeletedResources:Retention"] = "00:00:01" })
             .Build();
         var host = await FeatureTestHost.StartAsync(
             configuration,
