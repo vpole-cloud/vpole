@@ -26,6 +26,10 @@ public sealed class FunctionRevisionCoordinatorGrain(
     private int admissionRequests;
     private string coordinatorIncarnation = "";
     private FunctionRevisionCoordinationKey key = null!;
+
+    /// <summary>In memory only, so that a call costs no write.</summary>
+    private DateTimeOffset lastUsedAtUtc;
+
     private DateTimeOffset scaleDownBlockedUntilUtc;
     private FunctionScalerOwnershipToken? scalerOwnership;
 
@@ -82,6 +86,7 @@ public sealed class FunctionRevisionCoordinatorGrain(
             coordinatorIncarnation,
             now.AddSeconds(coordinationOptions.InitialAdmissionLeaseSeconds));
         admissions.Add(request.AdmissionId, new AdmissionLease(fingerprint, token));
+        lastUsedAtUtc = now;
         admissionRequests = checked(admissionRequests + 1);
         admissionBytes = checked(admissionBytes + request.ReservedBytes);
         handlerAdmissions[request.HandlerName] = checked(handlerAdmissions.GetValueOrDefault(request.HandlerName) + 1);
@@ -144,6 +149,7 @@ public sealed class FunctionRevisionCoordinatorGrain(
             return Task.FromResult(FunctionAdmissionReleaseDecision.Stale);
 
         RemoveAdmission(request.AdmissionId, admission);
+        lastUsedAtUtc = now;
         return Task.FromResult(FunctionAdmissionReleaseDecision.Released);
     }
 
@@ -344,6 +350,12 @@ public sealed class FunctionRevisionCoordinatorGrain(
             return QuiescingDecision(
                 FunctionQuiescingDecisionKind.ActiveAdmissions,
                 GetAdmissionRetryAfterMilliseconds(now));
+
+        // A call can come and go between the snapshot that the scaler has read and this request.
+        if (IdleFor(now) < request.MinimumIdle)
+            return QuiescingDecision(
+                FunctionQuiescingDecisionKind.RecentlyUsed,
+                RetryAfterMilliseconds(lastUsedAtUtc + request.MinimumIdle, now));
 
         var activation = persistentState.State.ActivationIntent;
         if (activation is not null && IsActive(activation, now))
@@ -570,7 +582,8 @@ public sealed class FunctionRevisionCoordinatorGrain(
                 persistentState.State.ActivationIntent,
                 persistentState.State.QuiescingIntent,
                 persistentState.State.PendingScaleIntent,
-                scalerOwnership));
+                scalerOwnership,
+                IdleFor(now)));
     }
 
     public override Task OnActivateAsync(CancellationToken cancellationToken)
@@ -581,7 +594,8 @@ public sealed class FunctionRevisionCoordinatorGrain(
 
         key = parsedKey!;
         coordinatorIncarnation = Guid.NewGuid().ToString("N");
-        scaleDownBlockedUntilUtc = timeProvider.GetUtcNow().AddSeconds(coordinationOptions.RecoveryGraceSeconds);
+        lastUsedAtUtc = timeProvider.GetUtcNow();
+        scaleDownBlockedUntilUtc = lastUsedAtUtc.AddSeconds(coordinationOptions.RecoveryGraceSeconds);
         if (persistentState.State.SchemaVersion > FunctionRevisionCoordinatorState.CurrentSchemaVersion)
             throw new InvalidOperationException(
                 $"Function revision coordination schema {persistentState.State.SchemaVersion} is newer than " +
@@ -619,8 +633,15 @@ public sealed class FunctionRevisionCoordinatorGrain(
     {
         foreach (var (admissionId, admission) in admissions.Where(pair => pair.Value.Token.ExpiresAtUtc <= now)
                      .ToArray())
+        {
             RemoveAdmission(admissionId, admission);
+            // The server that held it stopped answering at some time before that.
+            if (admission.Token.ExpiresAtUtc > lastUsedAtUtc)
+                lastUsedAtUtc = admission.Token.ExpiresAtUtc;
+        }
     }
+
+    private TimeSpan IdleFor(DateTimeOffset now) => admissionRequests != 0 ? TimeSpan.Zero : now - lastUsedAtUtc;
 
     private void RemoveAdmission(string admissionId, AdmissionLease admission)
     {

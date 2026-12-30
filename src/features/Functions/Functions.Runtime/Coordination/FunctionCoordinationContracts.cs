@@ -331,12 +331,14 @@ public enum FunctionScalerOwnershipReleaseDecision
     InvalidRequest,
 }
 
+/// <param name="MinimumIdle">How long no call may have used the revision. Zero when recent calls do not matter.</param>
 [GenerateSerializer]
 public sealed record FunctionQuiescingBeginRequest(
     [property: Id(0)] string OperationId,
     [property: Id(1)] FunctionScalerOwnershipToken ScalerToken,
     [property: Id(2)] long ObservedGeneration,
-    [property: Id(3)] int ObservedReplicas
+    [property: Id(3)] int ObservedReplicas,
+    [property: Id(4)] TimeSpan MinimumIdle
 );
 
 [GenerateSerializer]
@@ -356,6 +358,7 @@ public enum FunctionQuiescingDecisionKind
     ActiveAdmissions,
     Stale,
     Rejected,
+    RecentlyUsed,
 }
 
 [GenerateSerializer]
@@ -453,6 +456,10 @@ public sealed record FunctionAdmissionSnapshot(
     [property: Id(2)] Dictionary<string, int> HandlerRequests
 );
 
+/// <param name="IdleFor">
+///     How long no call has used the revision, by the clock of the coordinator. Zero while a call is admitted. A
+///     coordinator that was just loaded does not know the last call and counts from its own start.
+/// </param>
 [GenerateSerializer]
 public sealed record FunctionRevisionCoordinatorSnapshot(
     [property: Id(0)] FunctionRevisionCoordinationKey Key,
@@ -464,7 +471,8 @@ public sealed record FunctionRevisionCoordinatorSnapshot(
     [property: Id(6)] FunctionActivationIntent? ActivationIntent,
     [property: Id(7)] FunctionQuiescingIntent? QuiescingIntent,
     [property: Id(8)] FunctionScaleIntent? PendingScaleIntent,
-    [property: Id(9)] FunctionScalerOwnershipToken? ScalerOwnership
+    [property: Id(9)] FunctionScalerOwnershipToken? ScalerOwnership,
+    [property: Id(10)] TimeSpan IdleFor
 );
 
 [GenerateSerializer]

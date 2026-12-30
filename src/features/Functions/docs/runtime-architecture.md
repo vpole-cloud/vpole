@@ -219,6 +219,17 @@ The desired instance count is the larger of app-wide and per-handler concurrency
 the revision's limits. Serving revisions never go below `minInstances`. With no demand, the scaler
 waits for `scaleDownDelaySeconds`.
 
+The delay counts from the last call and not from the last look of the scaler, because most calls are over before the
+next look. Every HTTP request and timer attempt passes the coordinator of its revision, on every server. The coordinator
+keeps the time when it last admitted or released one, in memory only, so a call costs no write. It tells the scaler
+how long ago that was, and checks it again when the scaler wants to close admissions.
+
+A coordinator that was loaded again, for example after its server stopped, does not know the last call. It counts from
+its own start, as if a call had just ended. So a restart can delay a stop but never cause one. It also stops nothing for
+`Functions:Coordination:RecoveryGraceSeconds` (300 seconds).
+
+A revision that is called more often than its delay keeps all its instances, also the additional ones of an earlier peak.
+
 Before decreasing replicas, the coordinator enters **quiescing**: new admissions are rejected,
 demand and endpoint state are observed again, and only then is the scale write issued. Every write
 has a monotonically increasing generation stored both in Orleans and on the Kubernetes Deployment.

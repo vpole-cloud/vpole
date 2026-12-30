@@ -224,7 +224,8 @@ public sealed class FunctionScaler(
             var now = timeProvider.GetUtcNow();
             state.IdleSinceUtc ??= now;
             var scaleDownDelay = TimeSpan.FromSeconds(target.Revision.Spec.Scaling.ScaleDownDelaySeconds);
-            if (now - state.IdleSinceUtc < scaleDownDelay)
+            // Most calls are over before the next look at the pods, so only the coordinator knows about them.
+            if (now - state.IdleSinceUtc < scaleDownDelay || coordination.IdleFor < scaleDownDelay)
                 return;
         }
 
@@ -432,7 +433,10 @@ public sealed class FunctionScaler(
                 state.GetOrCreateQuiescingOperationId(),
                 ownership,
                 replicas.CoordinationGeneration,
-                Math.Min(replicas.Desired, target.Revision.Spec.Scaling.MaxInstances)),
+                Math.Min(replicas.Desired, target.Revision.Spec.Scaling.MaxInstances),
+                IsDrainLimitReached(target)
+                    ? TimeSpan.Zero
+                    : TimeSpan.FromSeconds(target.Revision.Spec.Scaling.ScaleDownDelaySeconds)),
             cancellationToken);
         if (decision.Kind != FunctionQuiescingDecisionKind.Granted || decision.Lease is null)
         {

@@ -21,7 +21,7 @@ using Xunit;
 
 namespace Pole.Features.Functions.Tests;
 
-public sealed class FunctionScalerTests
+public sealed partial class FunctionScalerTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-07-17T12:00:00Z");
 
@@ -763,7 +763,9 @@ public sealed class FunctionScalerTests
         bool isServing = true,
         IReadOnlyList<FunctionEndpoint>? endpoints = null,
         IReadOnlyDictionary<string, int>? durableDemand = null,
-        IFunctionResourcePlacementResolver? placementResolver = null)
+        IFunctionResourcePlacementResolver? placementResolver = null,
+        MutableTimeProvider? time = null,
+        IFunctionScalingCoordinator? realCoordinator = null)
     {
         var target = CreateTarget(scaling, handlerConcurrency, status, isServing, durableDemand);
         var targetSource = new FakeTargetSource(target);
@@ -771,7 +773,7 @@ public sealed class FunctionScalerTests
         {
             Endpoints = endpoints?.ToImmutableArray() ?? [],
         };
-        var time = new MutableTimeProvider(Now);
+        time ??= new MutableTimeProvider(Now);
         var agent = new FakeAgentClient();
         var coordinator = new FakeScalingCoordinator(time)
         {
@@ -782,7 +784,7 @@ public sealed class FunctionScalerTests
             targetSource,
             endpointRegistry,
             agent,
-            coordinator,
+            realCoordinator ?? coordinator,
             placementResolver ?? new FixedPlacementResolver(),
             kubernetes,
             new FunctionScalerOptions { AgentStatusTimeoutSeconds = 1 },
@@ -1164,7 +1166,8 @@ public sealed class FunctionScalerTests
                     null,
                     QuiescingIntent,
                     PendingScaleIntent,
-                    ownerships.GetValueOrDefault(key)));
+                    ownerships.GetValueOrDefault(key),
+                    TimeSpan.MaxValue));
         }
 
         public void RestartIncarnation(string incarnation)

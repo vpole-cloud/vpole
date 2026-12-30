@@ -406,7 +406,8 @@ public sealed class ReplacedFunctionRevisionQuotaTests(
                 null,
                 _quiescing.GetValueOrDefault(key),
                 null,
-                null));
+                null,
+                TimeSpan.MaxValue));
 
         private Task<FunctionScalerOwnershipDecision> Grant(string operationId, string ownerId) => Task.FromResult(
             new FunctionScalerOwnershipDecision(
