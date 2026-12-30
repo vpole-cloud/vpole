@@ -76,8 +76,8 @@ public sealed class WebServiceSourceBuildDeploymentTests(
         Assert.Equal(WebServiceReleaseAction.SourceBuild, release.Action);
         var provenance = Assert.IsType<SourceBuildReleaseProvenance>(release.Provenance);
         Assert.Equal(request.BuildJobId, provenance.BuildJobId);
-        Assert.Equal(provenance.BuildJobId, release.ToDto().Provenance!.BuildJobId);
-        Assert.Equal(provenance.SourceRepositoryId, release.ToDto().Provenance!.SourceRepositoryId);
+        Assert.Equal(provenance.BuildJobId, release.Provenance!.ToDto().BuildJobId);
+        Assert.Equal(provenance.SourceRepositoryId, release.Provenance!.ToDto().SourceRepositoryId);
         Assert.Equal(request.Image.Digest, provenance.ImageDigest);
         Assert.Equal(placement.DeploymentId, release.Deployment.ResourceDeploymentId);
 

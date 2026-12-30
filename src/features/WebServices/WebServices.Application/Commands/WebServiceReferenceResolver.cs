@@ -4,7 +4,9 @@
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.WebServices.Application.Common;
+using Pole.Workloads;
 
 namespace Pole.Features.WebServices.Application.Commands;
 
@@ -33,22 +35,69 @@ internal union SelectWebServiceComputeOutcome(ResourceDeploymentComputeConfigura
 ///     for a name; this class sets the order and turns their answers into those of a web service command.
 /// </summary>
 internal sealed class WebServiceReferenceResolver(
+    GetResourceGroupOwnership loadGroup,
+    ResolveNamedIsolationScope resolveScope,
     AdmitDeploymentTargetForNewWorkload admitTarget,
     ChooseComputeProfile chooseCompute,
     ChangeComputeProfile changeCompute
 )
 {
-    public async Task<ResolveWebServiceReferencesOutcome> ResolveAcceptedAsync(
+    public async Task<ResolveWebServiceReferencesOutcome> ResolveAsync(
+        string tenantId,
+        string resourceGroupId,
+        WebServicePlacementSpec placement,
+        CancellationToken cancellationToken)
+    {
+        var loaded = await loadGroup(tenantId, resourceGroupId, cancellationToken);
+        if (loaded is ResourceGroupOwnershipError groupError)
+            return new WebServiceCommandError(groupError);
+
+        var scopeId = ((ResourceGroupOwnership)loaded.Value).DefaultIsolationScopeId;
+        if (placement.IsolationScope is { } scopeName)
+        {
+            if (!ResourceTechnicalName.IsValid(scopeName) || await resolveScope(
+                    new NamedIsolationScopeRequest(tenantId, resourceGroupId, scopeName),
+                    cancellationToken) is not IsolationScopePlanningSnapshot scope)
+                return Unavailable(WebServiceReference.IsolationScope, scopeName);
+            scopeId = scope.IsolationScopeId;
+        }
+
+        return await SelectAsync(
+            new WebServiceReferenceIds(
+                tenantId,
+                resourceGroupId,
+                scopeId,
+                null,
+                ChooseCompute(null, placement.ComputeProfile)),
+            cancellationToken);
+    }
+
+    public Task<ResolveWebServiceReferencesOutcome> ResolveAcceptedAsync(
         string tenantId,
         AcceptedWebServiceReferences accepted,
+        CancellationToken cancellationToken) => SelectAsync(
+        new WebServiceReferenceIds(
+            tenantId,
+            accepted.ResourceGroupId,
+            accepted.IsolationScopeId,
+            accepted.DeploymentTargetId,
+            new AcceptedComputeProfile(accepted.ComputeProfileId)),
+        cancellationToken);
+
+    /// <summary>
+    ///     Finishes the target before it looks at the profile. Otherwise a refused target would tell whether the named
+    ///     profile exists.
+    /// </summary>
+    private async Task<ResolveWebServiceReferencesOutcome> SelectAsync(
+        WebServiceReferenceIds ids,
         CancellationToken cancellationToken)
     {
         var admitted = await admitTarget(
             new DeploymentTargetAdmissionRequest(
-                tenantId,
+                ids.TenantId,
                 WebServiceResourceDeployment.ResourceType,
-                accepted.IsolationScopeId,
-                accepted.DeploymentTargetId,
+                ids.IsolationScopeId,
+                ids.DeploymentTargetId,
                 DeploymentTargetRequiredCapabilities.None),
             cancellationToken);
         if (admitted is DeploymentTargetNewWorkloadAdmissionError targetError)
@@ -57,18 +106,20 @@ internal sealed class WebServiceReferenceResolver(
 
         return await chooseCompute(
                 new ChooseComputeProfileRequest(
-                    new AcceptedComputeProfile(accepted.ComputeProfileId),
+                    ids.Compute,
                     target.Id,
-                    tenantId,
+                    ids.TenantId,
                     WebServiceResourceDeployment.ResourceType),
                 cancellationToken) switch
             {
                 ResolvedComputeProfile compute => new SelectedWebServiceReferences(
-                    accepted.ResourceGroupId,
-                    accepted.IsolationScopeId,
+                    ids.ResourceGroupId,
+                    ids.IsolationScopeId,
                     target,
                     compute),
-                NamedComputeProfileUnavailable unavailable => Unavailable(unavailable.TechnicalName),
+                NamedComputeProfileUnavailable unavailable => Unavailable(
+                    WebServiceReference.ComputeProfile,
+                    unavailable.TechnicalName),
                 ComputeProfileResolutionError error => new WebServiceCommandError(error),
             };
     }
@@ -90,12 +141,14 @@ internal sealed class WebServiceReferenceResolver(
             {
                 ComputeProfileKept => current.Compute,
                 ResolvedComputeProfile compute => compute.ToResourceDeploymentConfiguration(),
-                NamedComputeProfileUnavailable unavailable => Unavailable(unavailable.TechnicalName),
+                NamedComputeProfileUnavailable unavailable => Unavailable(
+                    WebServiceReference.ComputeProfile,
+                    unavailable.TechnicalName),
                 ComputeProfileResolutionError error => new WebServiceCommandError(error),
             };
     }
 
-    /// <summary>An accepted ID wins over a name. Without both, a service keeps its profile.</summary>
+    /// <summary>An accepted ID wins over a name.</summary>
     private static ComputeProfileChoice ChooseCompute(string? acceptedId, string? name) => (acceptedId, name) switch
     {
         ({ } id, _) => new AcceptedComputeProfile(id),
@@ -103,6 +156,14 @@ internal sealed class WebServiceReferenceResolver(
         (null, null) => new DefaultComputeProfile(),
     };
 
-    private static WebServiceCommandError Unavailable(string name) => new(
-        new WebServiceReferenceUnavailable(WebServiceReference.ComputeProfile, name));
+    private static WebServiceCommandError Unavailable(WebServiceReference reference, string name) =>
+        new(new WebServiceReferenceUnavailable(reference, name));
+
+    private sealed record WebServiceReferenceIds(
+        string TenantId,
+        string ResourceGroupId,
+        string IsolationScopeId,
+        string? DeploymentTargetId,
+        ComputeProfileChoice Compute
+    );
 }

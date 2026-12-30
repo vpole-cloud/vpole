@@ -3,6 +3,7 @@
 
 import type { Page } from '@playwright/test'
 import { expect, test } from './support/fixtures'
+import type { WrittenService } from './support/connections'
 import type { FakePoleApi } from './support/fakePoleApi'
 import { expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
 import {
@@ -30,7 +31,11 @@ const checkout = {
       ...base.spec.config,
       environmentVariables: { LOG_LEVEL: 'Information', FEATURE_OLD: 'false' },
       connectionEnvironmentReferences: {
-        ORDERS_DB_HOST: { connectionId: 'd'.repeat(24), valueKind: 'Host' as const },
+        ORDERS_DB_HOST: {
+          connectionId: 'd'.repeat(24),
+          connection: 'checkout-orders-db',
+          valueKind: 'Host' as const,
+        },
       },
     },
   },
@@ -38,6 +43,7 @@ const checkout = {
 }
 type Service = typeof checkout
 const address = `/api/v1/web-services/${checkout.id}`
+const written = `/api/v1/web-services/${checkout.name}`
 const settingsPage = `/web-services/${checkout.id}/configuration`
 
 const world = (api: FakePoleApi, service: object = checkout, tenant = alpha) => {
@@ -48,6 +54,7 @@ const world = (api: FakePoleApi, service: object = checkout, tenant = alpha) => 
     {
       ...availableComputeProfile,
       id: 'large',
+      technicalName: 'large-profile',
       displayName: 'Large',
       isDefault: false,
       resources: {
@@ -59,12 +66,17 @@ const world = (api: FakePoleApi, service: object = checkout, tenant = alpha) => 
 }
 /** Accepts an update as the server does: the next read has it. */
 const accepts = (api: FakePoleApi) =>
-  api.on('PUT', address, ({ body }) => {
-    const { spec, replicas } = body as { spec: object; replicas: number }
+  api.on('PUT', written, ({ body }) => {
+    const { spec, replicas } = body as WrittenService & { replicas: number }
     api.json('GET', address, {
       ...checkout,
       activeRevision: 2,
-      spec,
+      configurationRevision: 3,
+      spec: {
+        ...checkout.spec,
+        ...spec,
+        config: { ...checkout.spec.config, environmentVariables: spec.config.environmentVariables },
+      },
       placement: { ...checkout.placement, fixedReplicas: replicas },
     })
     return {
@@ -118,16 +130,25 @@ test('one save sends all changes, with the keyboard alone, and names them before
   await expect(page.getByText('The changes of checkout are saved and roll out now.')).toBeVisible()
   await expect(saveButton(page)).toHaveCount(0)
   await expect(page.getByLabel('Instances')).toHaveValue('3')
-  const [{ body }] = api.requestsTo('PUT', address)
-  expect(body).toMatchObject({ expectedRevision: 1, replicas: 3, exposure: 'Private' })
-  expect((body as Service).spec).toEqual({
+  const [{ body, headers }] = api.requestsTo('PUT', written)
+  expect(headers['if-match']).toBe(`"${checkout.id}.${checkout.configurationRevision}"`)
+  expect(body).toMatchObject({ replicas: 3, exposure: 'Private' })
+  expect((body as WrittenService).spec).toEqual({
     ...checkout.spec,
     config: {
       ...checkout.spec.config,
+      connectionEnvironmentReferences: {
+        ORDERS_DB_HOST: {
+          connection: 'checkout-orders-db',
+          valueKind: 'Host',
+          configurationKey: null,
+        },
+      },
+      secretEnvironmentReferences: {},
       environmentVariables: { LOG_LEVEL: 'Information', NOTE: ' two\nlines ' },
     },
   })
-  expect(body).not.toHaveProperty('computeProfileId')
+  expect(body).not.toHaveProperty('placement')
 })
 
 test('a new variable gets the focus also when the page is just drawing something else', async ({
@@ -172,12 +193,12 @@ test('pasted lines become variables, and a name that is taken cannot be saved', 
   await expect(page.getByText('A connection or a secret already sets this variable.')).toBeVisible()
   await saveButton(page).click()
   await expect(page.getByLabel('Name of LOG_LEVEL').last()).toBeFocused()
-  expect(api.requestsTo('PUT', address)).toEqual([])
+  expect(api.requestsTo('PUT', written)).toEqual([])
 
   await page.getByRole('button', { name: 'Remove LOG_LEVEL' }).last().click()
   await page.getByRole('button', { name: 'Remove ORDERS_DB_HOST' }).click()
   await saveButton(page).click()
-  await expect.poll(() => api.requestsTo('PUT', address).length).toBe(1)
+  await expect.poll(() => api.requestsTo('PUT', written).length).toBe(1)
 })
 
 test('a field under Advanced opens when it stops the save', async ({ page, api }) => {
@@ -190,7 +211,7 @@ test('a field under Advanced opens when it stops the save', async ({ page, api }
   await saveButton(page).click()
   await expect(page.getByLabel('Service port')).toBeFocused()
   await expect(page.getByText('Use a port from 1 to 65535.')).toBeVisible()
-  expect(api.requestsTo('PUT', address)).toEqual([])
+  expect(api.requestsTo('PUT', written)).toEqual([])
 })
 
 test('the health check moves with the application port, and the bar says so', async ({
@@ -214,7 +235,7 @@ test('a quota refusal is shown at the number of instances and keeps the draft', 
   api,
 }) => {
   world(api)
-  api.on('PUT', address, () => ({
+  api.on('PUT', written, () => ({
     status: 409,
     body: {
       title: 'Quota exceeded',
@@ -245,12 +266,12 @@ test('a refusal without a field is said at the save bar, and the page stays usab
   api,
 }) => {
   world(api)
-  api.on('PUT', address, () => ({
-    status: 409,
+  api.on('PUT', written, () => ({
+    status: 412,
     body: {
       title: 'The service changed.',
-      status: 409,
-      code: 'web-services.update.concurrent-change',
+      status: 412,
+      code: 'web-services.revision-changed',
     },
   }))
   await page.goto(settingsPage)
@@ -259,6 +280,7 @@ test('a refusal without a field is said at the save bar, and the page stays usab
   api.json('GET', address, {
     ...checkout,
     activeRevision: 2,
+    configurationRevision: 2,
     spec: { ...checkout.spec, internetAccess: true },
   })
   await saveButton(page).click()
@@ -270,8 +292,9 @@ test('a refusal without a field is said at the save bar, and the page stays usab
   accepts(api)
   await saveButton(page).click()
   await expect(saveButton(page)).toHaveCount(0)
-  expect(api.requestsTo('PUT', address).at(-1)!.body).toMatchObject({
-    expectedRevision: 2,
+  const last = api.requestsTo('PUT', written).at(-1)!
+  expect(last.headers['if-match']).toBe(`"${checkout.id}.2"`)
+  expect(last.body).toMatchObject({
     replicas: 3,
     spec: { internetAccess: true },
   })
@@ -285,7 +308,7 @@ test('the page is ready for the next change when it reads the new version before
   world(api)
   let answer = () => {}
   const answered = new Promise<void>((resolve) => (answer = resolve))
-  api.on('PUT', address, async () => {
+  api.on('PUT', written, async () => {
     api.json('GET', address, {
       ...checkout,
       activeRevision: 2,
@@ -301,7 +324,7 @@ test('the page is ready for the next change when it reads the new version before
   await page.goto(settingsPage)
   await page.getByLabel('Instances').fill('3')
   await saveButton(page).click()
-  await expect.poll(() => api.requestsTo('PUT', address).length).toBe(1)
+  await expect.poll(() => api.requestsTo('PUT', written).length).toBe(1)
   await realtime.change({ topic: 'web-services', tenantId: alpha.id, resourceId: checkout.id })
   // The new version has nothing left to save, so the bar is gone although the answer is not here yet.
   await expect(page.locator('.save-bar')).toHaveCount(0)
@@ -359,8 +382,8 @@ test('autoscaling decides the number of instances', async ({ page, api }) => {
   await expect(page.getByText('2 to 5. Autoscaling sets the number')).toBeVisible()
   await page.getByLabel('Tag').fill('next')
   await saveButton(page).click()
-  await expect.poll(() => api.requestsTo('PUT', address).length).toBe(1)
-  expect(api.requestsTo('PUT', address)[0].body).toMatchObject({ spec: { autoscaling } })
+  await expect.poll(() => api.requestsTo('PUT', written).length).toBe(1)
+  expect(api.requestsTo('PUT', written)[0].body).toMatchObject({ spec: { autoscaling } })
 })
 
 test('autoscaling with one possible number names it once', async ({ page, api }) => {
@@ -417,7 +440,7 @@ test('the Dockerfile saves on its own and starts no rollout', async ({ page, api
   await expect(saveButton(page)).toHaveCount(0)
   await page.getByRole('button', { name: 'Save Dockerfile' }).click()
   await expect(page.locator('.settings')).toContainText('revision 2')
-  expect(api.requestsTo('PUT', address)).toEqual([])
+  expect(api.requestsTo('PUT', written)).toEqual([])
 })
 
 test('a Dockerfile draft survives a look at another section', async ({ page, api }) => {
@@ -491,7 +514,7 @@ test('an address that is not added yet survives the save of the settings', async
 }) => {
   const open = { ...checkout, exposure: { ...checkout.exposure, mode: 'Public' } }
   world(api, open)
-  api.on('PUT', address, () => {
+  api.on('PUT', written, () => {
     api.json('GET', address, { ...open, activeRevision: 2 })
     return { status: 202, body: { id: open.id, resourceRevision: 2, placement: open.placement } }
   })

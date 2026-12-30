@@ -415,15 +415,15 @@ test('a metrics port that everyone can open comes with a warning', async ({ page
   // The fake API refuses a field that the contract does not have, as the server does.
   api.json(
     'PUT',
-    `/api/v1/web-services/${checkout.id}`,
+    `/api/v1/web-services/${checkout.name}`,
     { id: checkout.id, resourceRevision: 2, placement: checkout.placement },
     202,
   )
   await page.getByRole('button', { name: /^Save/ }).click()
   await expect
-    .poll(() => api.requestsTo('PUT', `/api/v1/web-services/${checkout.id}`).length)
+    .poll(() => api.requestsTo('PUT', `/api/v1/web-services/${checkout.name}`).length)
     .toBe(1)
-  expect(api.requestsTo('PUT', `/api/v1/web-services/${checkout.id}`)[0].body).toMatchObject({
+  expect(api.requestsTo('PUT', `/api/v1/web-services/${checkout.name}`)[0].body).toMatchObject({
     spec: { metrics: { port: 9100, path: '/metrics' } },
   })
 })

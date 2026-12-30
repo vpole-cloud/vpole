@@ -80,6 +80,8 @@ let records: Map<string, WebService>
 const selectTenant = vi.fn()
 const requests = strictFetch()
 const fetchMock = requests.fetch
+/** The version of the service that a write names. */
+const seenBy = (init?: RequestInit) => new Headers(init?.headers).get('If-Match')
 const page = (items: unknown[]) => ({ items, totalCount: items.length, pageNumber: 1, pageSize: 8 })
 
 beforeEach(() => {
@@ -123,12 +125,16 @@ beforeEach(() => {
       if (failCreate)
         return Promise.resolve(new Response('This name already exists.', { status: 409 }))
       created = true
-      return json({ webServiceId: service.id, placement: service.placement })
+      return json({ id: service.id, placement: service.placement })
     }
     if (path.endsWith('/web-services')) return json(page(created ? [...records.values()] : []))
+    if (path.endsWith('/deletion')) return json({ confirmation: null, visible: [], hiddenCount: 0 })
     const match = path.match(/\/web-services\/([^/]+)$/)
     if (match) {
-      const resource = records.get(match[1])
+      // Reads take the ID and writes the name.
+      const resource = init?.method
+        ? [...records.values()].find(({ name }) => name === match[1])
+        : records.get(match[1])
       if (!resource)
         return Promise.resolve(
           new Response('This service was removed or is unavailable.', { status: 404 }),
@@ -138,19 +144,14 @@ beforeEach(() => {
           return Promise.resolve(
             new Response('Configuration changed. Refresh and retry.', { status: 409 }),
           )
+        if (seenBy(init) !== `"${resource.id}.${resource.configurationRevision}"`)
+          return json({ title: 'Changed', code: 'web-services.revision-changed' }, 412)
         const request = JSON.parse(init.body as string)
-        if (
-          request.expectedRevision !== undefined &&
-          request.expectedRevision !== resource.activeRevision
-        ) {
-          return Promise.resolve(
-            new Response('Configuration changed. Refresh and retry.', { status: 409 }),
-          )
-        }
         const updated = {
           ...resource,
           activeRevision: resource.activeRevision + 1,
-          spec: request.spec,
+          configurationRevision: resource.configurationRevision + 1,
+          spec: { ...resource.spec, ...request.spec },
         }
         records.set(resource.id, updated)
         return json({
@@ -191,6 +192,7 @@ beforeEach(() => {
       return json([
         {
           id: 'profile',
+          technicalName: 'small',
           displayName: 'Default',
           isDefault: true,
           resources: { requests: { cpuMillis: 100, memoryMi: 128 } },
@@ -436,7 +438,7 @@ it('lists active isolation scopes by name and sends the chosen identity with ten
   })
   await submit()
   const [, request] = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
-  expect(JSON.parse(request!.body as string).placement.isolationScopeId).toBe('production-id')
+  expect(JSON.parse(request!.body as string).placement.isolationScope).toBe('Production')
 })
 
 it('resets scope selection on a group change and ignores late choices from the previous group', async () => {
@@ -774,7 +776,7 @@ it('stays where the user went while a creation request is completing', async () 
   await click('Configuration')
   await fill(setting('Tag'), 'opened-during-create')
   await act(async () => {
-    finish(new Response(JSON.stringify({ webServiceId: service.id, placement: service.placement })))
+    finish(new Response(JSON.stringify({ id: service.id, placement: service.placement })))
   })
   await settle()
   expect(window.location.pathname).toBe('/web-services/second/configuration')
@@ -796,10 +798,47 @@ it('deletes a service only after confirmation and says that it is being deleted'
   expect(deletions()).toHaveLength(0)
   await click('Delete service')
   expect(deletions().map(([url]) => new URL(String(url)).pathname)).toEqual([
-    '/api/v1/web-services/service',
+    '/api/v1/web-services/sample',
   ])
+  expect(seenBy(deletions()[0][1])).toBe('"service.1"')
   expect(visibleText()).toContain('This service is being deleted.')
   expect(button('More actions')).toBeUndefined()
+})
+
+it('asks again when the service or its connections changed before the deletion', async () => {
+  const base = fetchMock.getMockImplementation()!
+  const deletions = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE')
+  let confirmation = 'first'
+  let refusal: [string, number] = ['web-services.connections-not-confirmed', 409]
+  fetchMock.mockImplementation((url, init) => {
+    if (String(url).endsWith('/deletion'))
+      return json({ confirmation, visible: [], hiddenCount: confirmation === 'first' ? 1 : 2 })
+    return init?.method === 'DELETE'
+      ? json({ title: 'Refused', code: refusal[0] }, refusal[1])
+      : base(url, init)
+  })
+  await openService('overview')
+  await click('More actions')
+  await click('Delete service')
+  expect(container.querySelector('dialog')?.textContent).toContain('removes 1 connection in')
+  confirmation = 'second'
+  await click('Delete service')
+  expect(container.querySelector('dialog')?.textContent).toContain('removes 2 connections in')
+
+  refusal = ['web-services.revision-changed', 412]
+  records.set(service.id, { ...service, activeRevision: 2, configurationRevision: 2 })
+  await click('Delete service')
+  await click('Delete service')
+  expect(
+    deletions().map(([url, init]) => [
+      new URL(String(url)).searchParams.get('confirmedConnections'),
+      seenBy(init),
+    ]),
+  ).toEqual([
+    ['first', '"service.1"'],
+    ['second', '"service.1"'],
+    ['second', '"service.2"'],
+  ])
 })
 
 it('keeps the catalog separate, then creates an image with auth/tenant headers and opens Overview', async () => {
@@ -816,9 +855,9 @@ it('keeps the catalog separate, then creates an image with auth/tenant headers a
   })
   expect(JSON.parse(request!.body as string)).toMatchObject({
     name: 'sample',
-    resourceGroupId: group.id,
+    resourceGroup: group.name,
     exposure: 'Private',
-    placement: { isolationScopeId: 'default-id', computeProfileId: 'profile' },
+    placement: { isolationScope: 'default', computeProfile: 'small' },
     replicas: 1,
   })
   expect(window.location.pathname).toBe('/web-services/service')
@@ -965,6 +1004,7 @@ it('follows the server until the reader changes a setting, and then asks which v
     records.set(service.id, {
       ...service,
       activeRevision,
+      configurationRevision: activeRevision,
       spec: { ...service.spec, image: { ...service.spec.image!, tag } },
     })
     await reread()
@@ -988,40 +1028,27 @@ it('follows the server until the reader changes a setting, and then asks which v
   await serverHas(4, 'server-four')
   await click('Keep mine')
   await submit()
-  expect(JSON.parse(puts()[0][1]!.body as string).expectedRevision).toBe(4)
+  expect(seenBy(puts()[0][1])).toBe('"service.4"')
   expect(records.get(service.id)?.spec.image?.tag).toBe('mine')
   expect(configurationIsDirty()).toBe(false)
 })
 
-it('keeps a newer build and saves only the setting that the reader changed', async () => {
+it('keeps a newer image and saves only the setting that the reader changed', async () => {
   created = true
   await openService()
   await fill(setting('Instances'), '2')
-  // A build delivers another image after the page was read, so the first save is refused.
-  const build = { ...service.spec, image: { ...service.spec.image!, tag: 'new-build' } }
-  records.set(service.id, { ...service, activeRevision: 2, spec: build })
-  const base = fetchMock.getMockImplementation()!
-  fetchMock.mockImplementation((url, init) => {
-    const outdated =
-      init?.method === 'PUT' && JSON.parse(init.body as string).expectedRevision === 1
-    return outdated
-      ? json(
-          {
-            title: 'Web service changed concurrently',
-            code: 'web-services.update.concurrent-change',
-          },
-          409,
-        )
-      : base(url, init)
-  })
+  // Somebody chooses another image after the page was read, so the first save is refused.
+  const newer = { ...service.spec, image: { ...service.spec.image!, tag: 'newer' } }
+  records.set(service.id, { ...service, activeRevision: 2, configurationRevision: 2, spec: newer })
   await submit()
-  // The page has read the build, and nothing that the reader edited changed there.
-  expect(setting('Tag').value).toBe('new-build')
+  // The page has read the new image, and nothing that the reader edited changed there.
+  expect(setting('Tag').value).toBe('newer')
   expect(setting('Instances').value).toBe('2')
   expect(visibleText()).not.toContain('Somebody changed')
   await submit()
-  const body = JSON.parse(puts()[1][1]!.body as string)
-  expect(body).toMatchObject({ expectedRevision: 2, replicas: 2, spec: build })
+  const [refused, saved] = puts().map(([, init]) => init!)
+  expect([refused, saved].map(seenBy)).toEqual(['"service.1"', '"service.2"'])
+  expect(JSON.parse(saved.body as string)).toMatchObject({ replicas: 2, spec: written(newer) })
 })
 
 it('says that a service does not exist without opening a form', async () => {
@@ -1117,7 +1144,7 @@ it('does not announce a creation that completes after the tenant changed', async
   await submit()
   await chooseTenant('beta')
   await act(async () => {
-    resolveCreate(new Response(JSON.stringify({ webServiceId: service.id })))
+    resolveCreate(new Response(JSON.stringify({ id: service.id })))
   })
   expect(container.textContent).not.toContain('is created')
   expect(window.location.pathname).toBe('/web-services')
@@ -1358,7 +1385,7 @@ it('retains the accepted draft and blocks another write until a post-save read r
   await fill(setting('Tag'), 'next-tag')
   await submit()
   const writes = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
-  expect(JSON.parse(writes.at(-1)![1]!.body as string).expectedRevision).toBe(2)
+  expect(seenBy(writes.at(-1)![1])).toBe('"service.2"')
 })
 
 it('reads the accepted revision instead of adopting a pre-save response that finishes late', async () => {
@@ -1389,7 +1416,7 @@ it('reads the accepted revision instead of adopting a pre-save response that fin
   await fill(setting('Tag'), 'next-tag')
   await submit()
   const writes = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
-  expect(JSON.parse(writes.at(-1)![1]!.body as string).expectedRevision).toBe(2)
+  expect(seenBy(writes.at(-1)![1])).toBe('"service.2"')
 })
 
 it('clears the discarded editor guard and disables mutations when membership becomes Viewer', async () => {
@@ -1428,7 +1455,7 @@ it('freezes the selected Git source and delivery mode while the initial create r
   expect(container.querySelector('.choice-card input')!.matches(':disabled')).toBe(true)
   expect(setting('Repository').matches(':disabled')).toBe(true)
   expect(setting('Repository').value).toBe('repository')
-  await act(async () => resolveCreate(new Response(JSON.stringify({ webServiceId: service.id }))))
+  await act(async () => resolveCreate(new Response(JSON.stringify({ id: service.id }))))
   const write = fetchMock.mock.calls.find(
     ([url, init]) =>
       String(url).endsWith('/source-build-configurations') && init?.method === 'POST',
@@ -1520,12 +1547,14 @@ const scaleForm = async () => {
       ? json([
           {
             id: 'small',
+            technicalName: 'small',
             displayName: 'Small',
             isDefault: true,
             resources: { requests: { cpuMillis: 100, memoryMi: 128 } },
           },
           {
             id: 'large',
+            technicalName: 'large-profile',
             displayName: 'Large',
             isDefault: false,
             resources: { requests: { cpuMillis: 500, memoryMi: 512 } },
@@ -1534,6 +1563,19 @@ const scaleForm = async () => {
       : baseline(input, init),
   )
   await openService()
+}
+/** The specification as a write sends it: without what only a read has. */
+const written = (spec: WebService['spec']) => {
+  const { imageAuthority, ...sent } = spec
+  void imageAuthority
+  return {
+    ...sent,
+    config: {
+      connectionEnvironmentReferences: {},
+      secretEnvironmentReferences: {},
+      ...spec.config,
+    },
+  }
 }
 const puts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
 
@@ -1548,13 +1590,13 @@ it('saves replicas and the compute profile together, only with the button', asyn
 
   expect(puts()).toHaveLength(1)
   expect(JSON.parse(puts()[0][1]!.body as string)).toEqual({
-    spec: service.spec,
+    spec: written(service.spec),
     exposure: 'Private',
     tags: [],
-    expectedRevision: 1,
     replicas: 3,
-    computeProfileId: 'large',
+    placement: { computeProfile: 'large-profile' },
   })
+  expect(seenBy(puts()[0][1])).toBe('"service.1"')
   expect(container.textContent).toContain('The changes of sample are saved and roll out now.')
 })
 
@@ -1564,7 +1606,20 @@ it('keeps the current compute profile when only the replicas change', async () =
   await click('Save and roll out')
   const body = JSON.parse(puts()[0][1]!.body as string)
   expect(body.replicas).toBe(2)
-  expect(body).not.toHaveProperty('computeProfileId')
+  expect(body).not.toHaveProperty('placement')
+})
+
+it('does not save a compute profile that is no longer offered', async () => {
+  await scaleForm()
+  await fill(setting('Compute profile'), 'large')
+  const base = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation((input, init) =>
+    String(input).includes('/compute-profiles/available') ? json([]) : base(input, init),
+  )
+  await reread()
+  await click('Save and roll out')
+  expect(visibleText()).toContain('This profile is not available any more. Select another one.')
+  expect(puts()).toHaveLength(0)
 })
 
 it.each(['', '0', '1001', '1.5'])('does not send %j replicas', async (replicas) => {
@@ -1599,7 +1654,7 @@ it('sends the current replicas with a configuration change', async () => {
   const body = JSON.parse(puts()[0][1]!.body as string)
   expect(body.replicas).toBe(5)
   expect(body.spec.config.environmentVariables).toEqual({ FEATURE: 'enabled' })
-  expect(body).not.toHaveProperty('computeProfileId')
+  expect(body).not.toHaveProperty('placement')
 })
 
 describe('a service that was made through the API', () => {
@@ -1643,7 +1698,46 @@ describe('a service that was made through the API', () => {
     await fill(setting('Tag'), 'new-tag')
     const after = await saved()
     expect(after.image!.tag).toBe('new-tag')
-    expect({ ...after, image: null }).toEqual({ ...spec, image: null })
+    expect({ ...after, image: null }).toEqual({ ...written(spec), image: null })
+  })
+
+  it('names what the variables use and keeps a hidden connection without its name', async () => {
+    const connectionEnvironmentReferences = {
+      SEEN: { connectionId: 'a', connection: 'sample-orders', valueKind: 'Host' as const },
+      HIDDEN: { connectionId: 'b', connection: null, valueKind: 'Port' as const },
+    }
+    const config = {
+      ...spec.config,
+      connectionEnvironmentReferences,
+      secretEnvironmentReferences: { TOKEN: { secretId: 'c', secret: 'shop-key', key: 'token' } },
+    }
+    records.set(service.id, { ...service, spec: { ...spec, config } })
+    await reread()
+    await fill(setting('Tag'), 'new-tag')
+    const after = (await saved()).config
+    expect(after.connectionEnvironmentReferences).toEqual({
+      SEEN: { connection: 'sample-orders', valueKind: 'Host', configurationKey: null },
+      HIDDEN: { connection: null, valueKind: 'Port', configurationKey: null },
+    })
+    expect(after.secretEnvironmentReferences).toEqual({
+      TOKEN: { secret: 'shop-key', key: 'token' },
+    })
+  })
+
+  it('sends no image for a service that a build delivers', async () => {
+    const imageAuthority = {
+      mode: 'DeliveredSourceBuild' as const,
+      configurationId: 'configuration',
+      jobId: 'build',
+      generation: 1,
+      digest: null,
+    }
+    records.set(service.id, { ...service, spec: { ...spec, imageAuthority } })
+    await reread()
+    await fill(setting('Instances'), '2')
+    const after = await saved()
+    expect(after.image).toBeNull()
+    expect(after).not.toHaveProperty('imageAuthority')
   })
 
   it('changes only the edited check and keeps its times', async () => {

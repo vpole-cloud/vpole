@@ -313,12 +313,17 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
         connectionEnvironmentReferences: {
           ORDERS_HOST: {
             connectionId: 'connection-orders',
+            connection: 'orders-database',
             valueKind: 'Host' as const,
             configurationKey: null,
           },
         },
         secretEnvironmentReferences: {
-          ORDERS_PASSWORD: { secretId: 'secret-db', key: 'DATABASE_PASSWORD' },
+          ORDERS_PASSWORD: {
+            secretId: 'secret-db',
+            secret: 'payments-database',
+            key: 'DATABASE_PASSWORD',
+          },
         },
       },
       imageAuthority: {

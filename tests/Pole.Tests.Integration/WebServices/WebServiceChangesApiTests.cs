@@ -165,10 +165,12 @@ public sealed class WebServiceChangesApiTests(
     {
         using var create = await Client.PostAsJsonAsync(
             "/api/v1/web-services",
-            Data.CreateWebServiceRequest(group.Id, "rolled-back").Body);
+            Data.CreateWebServiceRequest(group.Name, "rolled-back").Body);
         Assert.Equal(HttpStatusCode.Accepted, create.StatusCode);
-        var id = (await create.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.WebServiceId;
-        using var redeploy = await Client.PostAsync($"/api/v1/web-services/{id}/redeploy?expectedRevision=1", null);
+        var id = (await create.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.Id;
+        using var redeploy = await Client.PostAsync(
+            "/api/v1/web-services/rolled-back/redeploy?expectedRevision=1",
+            null);
         Assert.Equal(HttpStatusCode.Accepted, redeploy.StatusCode);
         await Fixture.Database
             .WebServiceReleases()
@@ -216,7 +218,7 @@ public sealed class WebServiceChangesApiTests(
         }
 
         Task<HttpResponseMessage> RollbackAsync() => Client.PostAsJsonAsync(
-            $"/api/v1/web-services/{id}/rollback",
+            "/api/v1/web-services/rolled-back/rollback",
             new { targetRevision = 1, expectedRevision = 2 });
     }
 

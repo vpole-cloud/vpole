@@ -8,6 +8,7 @@ import {
   network,
   postgresEndpoint,
   type Secret,
+  type WrittenService,
 } from './support/connections'
 import { expect, test } from './support/fixtures'
 import type { FakePoleApi } from './support/fakePoleApi'
@@ -52,9 +53,17 @@ const fromNetwork = (
   configurationKey?: string,
 ) => ({
   connectionId,
+  /** The fake fills the name in, as the server does. */
+  connection: null,
   valueKind,
   configurationKey: configurationKey ?? null,
 })
+/** The same as a write sends it. */
+const byName = (
+  connection: string,
+  valueKind: 'Host' | 'Port' | 'Configuration',
+  configurationKey?: string,
+) => ({ connection, valueKind, configurationKey: configurationKey ?? null })
 const checkout = {
   ...base,
   name: 'checkout',
@@ -68,8 +77,8 @@ const checkout = {
         DB_NAME: fromNetwork('network-orders', 'Configuration', 'database'),
       },
       secretEnvironmentReferences: {
-        DB_PASSWORD: { secretId: ordersPassword.id, key: 'password' },
-        PAYMENTS_KEY: { secretId: payments.id, key: 'API_KEY' },
+        DB_PASSWORD: { secretId: ordersPassword.id, secret: null, key: 'password' },
+        PAYMENTS_KEY: { secretId: payments.id, secret: null, key: 'API_KEY' },
       },
     },
   },
@@ -113,13 +122,10 @@ const form = (page: Page, name = 'reports-db') =>
   page.getByRole('form', { name: `Connection to ${name}` })
 const choose = (page: Page, name: string) => page.getByRole('radio', { name }).check()
 const connections = '/api/v1/resource-connections'
-const service = `/api/v1/web-services/${checkout.id}`
+const service = `/api/v1/web-services/${checkout.name}`
 const bindings = (secret: Secret) => `/api/v1/secrets/${secret.name}/bindings`
-type Config = typeof checkout.spec.config
 const savedConfig = (api: FakePoleApi) =>
-  api
-    .requestsTo('PUT', service)
-    .map(({ body }) => (body as { spec: { config: Config } }).spec.config)
+  api.requestsTo('PUT', service).map(({ body }) => (body as WrittenService).spec.config)
 
 test('the list shows what the service uses, and each entry leads to its page', async ({
   page,
@@ -216,14 +222,16 @@ test('a second database is connected with the keyboard: network, password and va
   ])
   const [config] = savedConfig(api)
   expect(config.connectionEnvironmentReferences).toEqual({
-    ...checkout.spec.config.connectionEnvironmentReferences,
-    REPORTS_HOST: fromNetwork('network-new', 'Host'),
-    REPORTS_DB_NAME: fromNetwork('network-new', 'Configuration', 'database'),
+    DB_HOST: byName('checkout-orders-db', 'Host'),
+    DB_NAME: byName('checkout-orders-db', 'Configuration', 'database'),
+    REPORTS_HOST: byName('checkout-reports-db', 'Host'),
+    REPORTS_DB_NAME: byName('checkout-reports-db', 'Configuration', 'database'),
   })
   expect(config.secretEnvironmentReferences).toEqual({
-    ...checkout.spec.config.secretEnvironmentReferences,
-    REPORTS_DB_USER: { secretId: reportsPassword.id, key: 'username' },
-    REPORTS_DB_PASSWORD: { secretId: reportsPassword.id, key: 'password' },
+    DB_PASSWORD: { secret: ordersPassword.name, key: 'password' },
+    PAYMENTS_KEY: { secret: payments.name, key: 'API_KEY' },
+    REPORTS_DB_USER: { secret: reportsPassword.name, key: 'username' },
+    REPORTS_DB_PASSWORD: { secret: reportsPassword.name, key: 'password' },
   })
   expect(config.environmentVariables).toEqual({ LOG_LEVEL: 'info' })
 })
@@ -234,8 +242,8 @@ test('after a refusal the next press does only the rest', async ({ page, api }) 
     'PUT',
     service,
     () => ({
-      status: 409,
-      body: { title: 'Changed', status: 409, code: 'web-services.update.concurrent-change' },
+      status: 412,
+      body: { title: 'Changed', status: 412, code: 'web-services.revision-changed' },
     }),
     1,
   )
@@ -322,7 +330,7 @@ test('the variables of a connection can be renamed, removed and given a second n
   await expect(row(page, 'orders-db')).toContainText('DATABASE_HOST')
   const [config] = savedConfig(api)
   expect(config.connectionEnvironmentReferences).toEqual({
-    DATABASE_HOST: fromNetwork('network-orders', 'Host'),
+    DATABASE_HOST: byName('checkout-orders-db', 'Host'),
   })
   expect(Object.keys(config.secretEnvironmentReferences).sort()).toEqual([
     'DB_PASSWORD',
@@ -363,7 +371,7 @@ test('"Disconnect" removes the variables first, and a refusal says what is left'
   expect(savedConfig(api)).toHaveLength(1)
   expect(savedConfig(api)[0]).toMatchObject({
     connectionEnvironmentReferences: {},
-    secretEnvironmentReferences: { PAYMENTS_KEY: { secretId: payments.id, key: 'API_KEY' } },
+    secretEnvironmentReferences: { PAYMENTS_KEY: { secret: payments.name, key: 'API_KEY' } },
   })
   const removals = api.requestsTo('DELETE', /\/bindings\//)
   expect(removals.map(({ headers }) => headers['if-match'])).toEqual([
@@ -587,8 +595,8 @@ test('a refused connection keeps its form and its reason for a reader who looks 
     'PUT',
     service,
     () => ({
-      status: 409,
-      body: { title: 'Changed', status: 409, code: 'web-services.update.concurrent-change' },
+      status: 412,
+      body: { title: 'Changed', status: 412, code: 'web-services.revision-changed' },
       delayMs: 1500,
     }),
     1,
@@ -734,8 +742,8 @@ test('a further endpoint of a connected resource is connected too', async ({ pag
     endpoint: 'metrics',
   })
   expect(savedConfig(api)[0].connectionEnvironmentReferences).toMatchObject({
-    DB_HOST: { connectionId: 'network-orders' },
-    METRICS_HOST: { connectionId: 'network-new' },
+    DB_HOST: { connection: 'checkout-orders-db' },
+    METRICS_HOST: { connection: 'checkout-orders-db-metrics' },
   })
   // Both belong to one entry, so the question names everything that closes.
   await page.getByRole('button', { name: 'Disconnect orders-db' }).click()
@@ -873,7 +881,7 @@ test('variables of a connection that is gone are removed before anything else', 
   await expect(page.getByRole('button', { name: 'Remove the variables' })).toHaveCount(0)
   expect(savedConfig(api)[0]).toMatchObject({
     connectionEnvironmentReferences: {},
-    secretEnvironmentReferences: { PAYMENTS_KEY: { secretId: payments.id, key: 'API_KEY' } },
+    secretEnvironmentReferences: { PAYMENTS_KEY: { secret: payments.name, key: 'API_KEY' } },
   })
 })
 

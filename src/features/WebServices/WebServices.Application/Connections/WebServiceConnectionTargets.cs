@@ -32,28 +32,12 @@ internal static class WebServiceConnectionTargets
             ResourceAccess.Read));
 }
 
-internal sealed class UpdateWebServiceTargets(
-    LoadWebServiceById loadWebServiceById
-) : IStoredResourceTargets<UpdateWebServiceRequest>
-{
-    public async Task<IReadOnlyList<ResourceTarget>> ResolveAsync(
-        UpdateWebServiceRequest operation,
-        CancellationToken cancellationToken)
-    {
-        var desired = operation.Body.Spec.Config.ToDomain();
-        if (desired.ConnectionEnvironmentReferences.IsEmpty ||
-            await loadWebServiceById(operation.TenantId, operation.Id, cancellationToken) is not { } current)
-            return [];
-        return [.. WebServiceConnectionTargets.NewlyUsed(current.Spec.Config, desired)];
-    }
-}
-
 /// <summary>
 ///     A rollback restores the connections of an old release, so one the service does not use now needs the same read
 ///     access as in an update. The release history lists them, so the 404 can name the connection to the caller.
 /// </summary>
 internal sealed class RollbackWebServiceTargets(
-    LoadWebServiceById loadWebServiceById,
+    LoadWebServiceByName loadWebServiceByName,
     LoadSucceededWebServiceRelease loadSucceededWebServiceRelease
 ) : IStoredResourceTargets<RollbackWebServiceRequest>
 {
@@ -61,13 +45,12 @@ internal sealed class RollbackWebServiceTargets(
         RollbackWebServiceRequest operation,
         CancellationToken cancellationToken)
     {
-        var release = await loadSucceededWebServiceRelease(
-            operation.TenantId,
-            operation.Id,
-            operation.Body.TargetRevision,
-            cancellationToken);
-        if (release is null || release.Spec.Config.ConnectionEnvironmentReferences.IsEmpty ||
-            await loadWebServiceById(operation.TenantId, operation.Id, cancellationToken) is not { } current)
+        if (await loadWebServiceByName(operation.TenantId, operation.Name, cancellationToken) is not { } current ||
+            await loadSucceededWebServiceRelease(
+                operation.TenantId,
+                current.Id,
+                operation.Body.TargetRevision,
+                cancellationToken) is not { } release)
             return [];
         return [.. WebServiceConnectionTargets.NewlyUsed(current.Spec.Config, release.Spec.Config)];
     }

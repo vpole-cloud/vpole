@@ -4,6 +4,7 @@
 using Pole.Features.GitProviders.Domain;
 using Pole.Features.SourceBuilds.Application.Configurations;
 using Pole.Features.SourceBuilds.Domain;
+using Pole.Features.WebServices.Application.Commands;
 using Pole.Features.WebServices.Application.Endpoints;
 using Pole.Tests.Integration.Infrastructure;
 
@@ -42,9 +43,9 @@ internal static class SourceBuildTestData
         await store.SourceRepositories.InsertOneAsync(Repository(configuration, connection.Id));
     }
 
-    public static CreateWebServiceRequest CreateTargetRequest(IntegrationTestData data, string groupId)
+    public static CreateWebServiceRequest CreateTargetRequest(IntegrationTestData data, string group)
     {
-        var request = data.CreateWebServiceRequest(groupId);
+        var request = data.CreateWebServiceRequest(group);
         return request with
         {
             Body = request.Body with

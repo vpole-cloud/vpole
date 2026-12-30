@@ -85,7 +85,6 @@ export type {
   WebServiceDeploymentIngress,
   WebServiceDeployment,
   WebServiceRecoveryResponse,
-  WebServiceScale,
 } from './modules/web-services/types'
 export type {
   SourceBuildLogEntry,

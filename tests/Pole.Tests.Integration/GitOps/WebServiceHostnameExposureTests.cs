@@ -23,32 +23,22 @@ public sealed class WebServiceHostnameExposureGlobalTests(
         Services.ActAs(Data.User);
         await EnablePublicWebTargetAsync();
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var creation = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "demo-api"))).AssertHandlerOutcome();
-        if (creation is CreateWebServiceError creationError)
-            Assert.Fail(
-                $"{creationError.Value.GetType().Name}: " + JsonSerializer.Serialize(
-                    creationError.Value,
-                    creationError.Value.GetType()));
-        var created = Assert.IsType<CreateWebServiceResponse>(creation.Value);
+        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Name, "demo-api").ToCommand()))
+            .AssertSuccess();
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(HostnameSnapshot())).Status);
         var before = await WebServices.Find(item => item.Id == created.WebServiceId).SingleAsync();
         var placement = await DbContext.ResourceDeployments.Find(item => item.ResourceId == before.Id).SingleAsync();
         var events = await BusinessEvents();
         var releases = await Releases();
 
-        var outcome = (await Mediator.Send(
-            new UpdateWebServiceRequest(
-                before.Id,
-                new UpdateWebServiceRequestBody(
-                    before.Spec.ToDto(),
-                    before.Tags,
-                    WebServiceExposureMode.Private,
-                    Replicas: 2,
-                    ExpectedRevision: before.ActiveRevision),
-                before.TenantId,
-                Data.User))).AssertHandlerOutcome();
-        var error = Assert.IsType<UpdateWebServiceError>(outcome.Value);
-        var unavailable = Assert.IsType<WebServiceDependencyUnavailable>(error.Value);
+        var refusal = (await Mediator.Send(
+            Data.UpdateWebService(
+                before.Name,
+                before.Spec.ToDto(),
+                exposure: WebServiceExposureMode.Private,
+                tags: before.Tags,
+                seen: before))).AssertFailure();
+        var unavailable = Assert.IsType<WebServiceDependencyUnavailable>(refusal);
         Assert.IsType<WebServicePublicExposureRequired>(unavailable.Cause.Value);
         Assert.Equal("CustomHostnamesRequirePublicExposure", WebServiceDependencyDiagnostics.Code(unavailable));
         var unchanged = await WebServices.Find(item => item.Id == before.Id).SingleAsync();

@@ -381,7 +381,7 @@ public sealed class WebServiceKubernetesApplyTests
             WebServiceTestData.TenantId,
             "507f1f77bcf86cd799439032",
             "507f1f77bcf86cd799439033",
-            WebServiceTestData.CreateSpec().ToDomain(),
+            WebServiceTestData.CreateSpec(),
             WebServiceExposure.Create(WebServiceExposureMode.Public),
             WebServiceFactory.DefaultOptions);
         return service.ToKubernetes(

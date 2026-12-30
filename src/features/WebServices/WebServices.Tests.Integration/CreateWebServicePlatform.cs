@@ -35,20 +35,6 @@ internal sealed class CreateWebServicePlatform(
     internal void RegisterContracts(IServiceCollection services, IMongoClient client)
     {
         services.AddSingleton<AdmitDeploymentTargetForNewWorkload>(Targets.AdmitForWorkloadPlacementAsync);
-        services.AddSingleton<ResolveComputeProfile>((request, _) => Task.FromResult<ResolveComputeProfileOutcome>(
-            new ResolvedComputeProfile(
-                "507f1f77bcf86cd799439097",
-                request.DeploymentTargetId,
-                "General purpose",
-                new ComputeResourceValues(250, 256),
-                new ComputeResourceValues(1000, 1024),
-                ComputeArchitecture.Any,
-                [],
-                [],
-                [],
-                [],
-                [],
-                null)));
         services.AddSingleton<IQuotaAdmissionExecutor>(new AdmittedQuota(new MongoRunTransaction(client)));
         services.AddSingleton<GetOrCreateGeneratedDomainZones>((
             requests, _,
@@ -150,6 +136,20 @@ internal sealed class CreateWebServicePlatform(
             return Task.FromResult<CreateResourceDeploymentOutcome>(placement);
         });
     }
+
+    internal static ResolvedComputeProfile Compute(string deploymentTargetId) => new(
+        "507f1f77bcf86cd799439097",
+        deploymentTargetId,
+        "General purpose",
+        new ComputeResourceValues(250, 256),
+        new ComputeResourceValues(1000, 1024),
+        ComputeArchitecture.Any,
+        [],
+        [],
+        [],
+        [],
+        [],
+        null);
 
     private static PlacementSummaryDto Placement(CreateResourceDeploymentRequest request)
     {

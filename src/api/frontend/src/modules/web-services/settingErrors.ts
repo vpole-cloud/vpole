@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { ApiError, validationMessage } from '../../api'
+import { ApiError } from '../../api'
+import { fieldRefusal } from '../../data/fieldRefusal'
 import { quotaRefusal } from '../../data/quotaRefusal'
 import type { SettingName, Settings } from './configurationDraft'
 
@@ -11,7 +12,7 @@ const serverFields: Partial<Record<SettingName, string[]>> = {
   imageName: ['spec.image.name'],
   imageTag: ['spec.image.tag'],
   instances: ['replicas'],
-  computeProfileId: ['computeProfileId', 'placement.computeProfileId'],
+  computeProfileId: ['computeProfile', 'placement.computeProfile'],
   exposure: ['exposure'],
   targetPort: ['spec.config.portMappings.targetPort'],
   servicePort: ['spec.config.portMappings.servicePort'],
@@ -50,7 +51,7 @@ export const settingRefusal = (
     ? ''
     : names
         .flatMap((name) => serverFields[name] ?? [])
-        .map((field) => validationMessage(error, field))
+        .map((field) => fieldRefusal(error, field))
         .find(Boolean) ||
       (names.includes('exposure') && addressesStay(error)) ||
       quotaRefusal(

@@ -572,15 +572,15 @@ public sealed class RepositorySourceApiCoreTests(
                 $"?expectedRevision={placement.Revision}&expectedOperation=Apply",
                 content: null)
             : await Client.PutAsJsonAsync(
-                $"/api/v1/web-services/{service.Id}",
+                $"/api/v1/web-services/{service.Name}",
                 new UpdateWebServiceRequestBody(
-                    TestData.ValidWebServiceSpec(),
+                    TestData.ValidWebServiceSpec().ToCommand(),
                     service.Tags,
                     service.Exposure.Mode,
                     Replicas: 2));
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Contains(
-            operation == "retry" ? "resource-deployments.retry.not-retryable" : "web-services.update-unavailable",
+            operation == "retry" ? "resource-deployments.retry.not-retryable" : "web-services.git-owned",
             await response.Content.ReadAsStringAsync());
         var retained = await services.Find(item => item.Id == service.Id).SingleAsync();
         Assert.Equal(service.Revision, retained.Revision);
@@ -617,9 +617,8 @@ public sealed class RepositorySourceApiCoreTests(
             Builders<ResourceDeployment>.Filter.Eq(item => item.TenantId, Data.TenantId));
         var duplicate = new CreateWebServiceRequestBody(
             "demo-api",
-            group.Id,
-            TestData.ValidWebServiceSpec(),
-            new WebServicePlacementRequest(ComputeProfileId: TestData.DefaultComputeProfileId),
+            group.Name,
+            TestData.ValidWebServiceSpec().ToCommand(),
             []);
         using var conflict = await Client.PostAsJsonAsync("/api/v1/web-services/", duplicate);
         Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);

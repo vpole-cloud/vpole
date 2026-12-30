@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Net;
-using Pole.Actors;
 using Pole.ASP.Helpers;
+using Pole.Actors;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.DeploymentTargets.Contracts.HttpMapping;
@@ -28,6 +28,7 @@ using Pole.Features.Tenants.Application.Members;
 using Pole.Features.Users.Application;
 using Pole.Features.Users.Application.Identity;
 using Pole.Features.Users.Application.Registration;
+using Pole.Features.WebServices.Application.Commands;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Configuration;
 using Pole.Features.WebServices.Application.Endpoints;
@@ -219,9 +220,9 @@ public sealed class HttpProblemMapperTests
     [Fact]
     public void WebServiceOutcomeMapsProviderOwnedComputeError()
     {
-        CreateWebServiceError error = new(new ComputeProfileResolutionError(new ComputeProfileNotFound("compute-1")));
+        WebServiceCommandError error = new(new ComputeProfileResolutionError(new ComputeProfileNotFound("compute-1")));
 
-        var problem = WebServiceHttpMappings.MapError(error);
+        var problem = WebServiceHttpMappings.MapCommandError(error);
 
         Assert.Equal((int)HttpStatusCode.NotFound, problem.StatusCode);
         Assert.Equal("compute-profiles.not-found", problem.Code);
@@ -249,10 +250,10 @@ public sealed class HttpProblemMapperTests
     [Fact]
     public void WebServiceOutcomeMapsProviderOwnedResourceGroupError()
     {
-        CreateWebServiceError error = new(
+        WebServiceCommandError error = new(
             new ResourceGroupOwnershipError(new ResourceGroupOwnershipDeleting("resource-group-1", "alpha")));
 
-        var problem = WebServiceHttpMappings.MapError(error);
+        var problem = WebServiceHttpMappings.MapCommandError(error);
 
         Assert.Equal((int)HttpStatusCode.Conflict, problem.StatusCode);
         Assert.Equal("resource-groups.deleting", problem.Code);

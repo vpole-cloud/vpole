@@ -78,12 +78,16 @@ export interface WebServiceSpec {
 
 export interface ConnectionEnvironmentReference {
   connectionId: string
+  /** Null when the connection is gone or the reader may not see it. A write without a name keeps it. */
+  connection: string | null
   valueKind: 'Host' | 'Port' | 'Configuration'
   configurationKey?: string | null
 }
 
 export interface SecretEnvironmentReference {
   secretId: string
+  /** Null when the Secret is gone. */
+  secret: string | null
   key: string
 }
 
@@ -94,12 +98,6 @@ export interface WebServiceRecoveryResponse {
   placement: ResourcePlacement
 }
 
-/** What a service may change without its specification. */
-export interface WebServiceScale {
-  expectedRevision: number
-  replicas: number
-  computeProfileId?: string
-}
 export type WebServiceDeployment = ResourcePlacement
 export type {
   DeploymentEndpoint as WebServiceDeploymentEndpoint,

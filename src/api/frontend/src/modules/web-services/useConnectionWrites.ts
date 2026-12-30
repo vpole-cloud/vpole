@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useState } from 'react'
-import { fetchWebService, updateWebServiceDependencies } from '../../api'
+import { fetchWebService, updateWebService } from '../../api'
 import { ApiError } from '../../api/transport'
 import { useApiScope } from '../../data/useApiScope'
 import { useAppServices } from '../../shell/AppContext'
@@ -61,6 +61,7 @@ const refusals: Record<string, string> = {
   'secrets.binding-name-taken':
     'Another access has this name. Give this one another name under More settings.',
   'secrets.version-changed': 'The secret was changed at the same moment. Try again.',
+  'web-services.revision-changed': 'The service was changed at the same moment. Try again.',
   'web-services.update.concurrent-change': 'The service was changed at the same moment. Try again.',
 }
 const missingParts: Record<string, string> = {
@@ -113,7 +114,14 @@ export function useConnectionWrites(
       ),
   }
   const save = (current: WebService, config: WebService['spec']['config'], signal: AbortSignal) =>
-    updateWebServiceDependencies(api.baseUrl, current, config, credential(), api.tenantId, signal)
+    updateWebService(
+      api.baseUrl,
+      current,
+      { spec: { ...current.spec, config } },
+      credential(),
+      api.tenantId,
+      signal,
+    )
   const refresh = async () => {
     await onChanged()
     await invalidateWebServiceState(scope, [['connections'], ['secrets']])
@@ -135,7 +143,7 @@ export function useConnectionWrites(
     const { resource, endpointId, connectionName, before, rows } = command
     return run(async (signal) => {
       const networks = await read.networks(signal)
-      let created: string | undefined
+      let created: { id: string; name: string } | undefined
       const toResource = networks.filter(
         ({ destinationResourceId }) => destinationResourceId === resource.id,
       )
@@ -159,7 +167,7 @@ export function useConnectionWrites(
           api.tenantId,
           signal,
         )
-        created = connectionId
+        created = { id: connectionId, name: connectionName }
         setDone((steps) => [...steps, 'network'])
       }
       const secrets = await read.secrets(signal)
@@ -198,18 +206,30 @@ export function useConnectionWrites(
       const [problem] = Object.entries(rowProblems(current, rows, new Set(own)))
       if (problem)
         throw new Error(`${rows.find((row) => row.id === problem[0])?.name}: ${problem[1]}`)
-      const connectionId = (endpoint: string) => {
+      const connectionTo = (endpoint: string) => {
         const network = networks.find(
           (item) =>
             item.destinationResourceId === resource.id &&
             item.endpointId === endpoint &&
             item.status !== 'Deleting',
         )
-        const known = network?.id ?? created
+        const known = network ?? created
         if (!known) throw new Error('The connection was removed in the meantime. Try again.')
         return known
       }
-      await save(current, withVariables(current.spec.config, own, rows, connectionId), signal)
+      const secretNames = new Map(
+        [...command.secrets, ...secrets.map(({ secret }) => secret)].map((item) => [
+          item.id,
+          item.name,
+        ]),
+      )
+      const secretName = (secretId: string) => {
+        const known = secretNames.get(secretId)
+        if (!known) throw new Error('The secret was removed in the meantime. Try again.')
+        return known
+      }
+      const names = { connection: connectionTo, secret: secretName }
+      await save(current, withVariables(current.spec.config, own, rows, names), signal)
     }, accepted)
   }
 
@@ -299,10 +319,13 @@ export function useConnectionWrites(
   }
 }
 
-const without = ({ spec: { config } }: WebService, variables: readonly BoundVariable[]) =>
-  withVariables(
-    config,
-    variables.map(({ name }) => name),
-    [],
-    () => '',
-  )
+const without = ({ spec: { config } }: WebService, variables: readonly BoundVariable[]) => {
+  const removed = new Set(variables.map(({ name }) => name))
+  const rest = <T>(references: Record<string, T> = {}): Record<string, T> =>
+    Object.fromEntries(Object.entries(references).filter(([name]) => !removed.has(name)))
+  return {
+    ...config,
+    connectionEnvironmentReferences: rest(config.connectionEnvironmentReferences),
+    secretEnvironmentReferences: rest(config.secretEnvironmentReferences),
+  }
+}

@@ -314,7 +314,7 @@ public sealed class WebServiceChangesTests
         WebServiceTestData.TenantId,
         ObjectId.GenerateNewId().ToString(),
         ObjectId.GenerateNewId().ToString(),
-        WebServiceTestData.CreateSpec().ToDomain(),
+        WebServiceTestData.CreateSpec(),
         WebServiceExposure.Create(),
         WebServiceFactory.DefaultOptions);
 }

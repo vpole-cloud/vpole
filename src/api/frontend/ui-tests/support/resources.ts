@@ -350,6 +350,11 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
   api.on('GET', '/api/v1/web-services', (request) => ({ body: page(request, services) }))
   for (const service of services) {
     api.json('GET', `/api/v1/web-services/${service.id}`, service)
+    api.json('GET', `/api/v1/web-services/${service.name}/deletion`, {
+      confirmation: null,
+      visible: [],
+      hiddenCount: 0,
+    })
     running(api, 'pole/web-service', service, service.resourceGroupId, [service.placement])
   }
   const items = services.map((service) =>

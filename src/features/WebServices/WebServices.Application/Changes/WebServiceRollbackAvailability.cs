@@ -55,7 +55,7 @@ internal static class WebServiceRollback
         if (service.Spec.Image is not ImageInfo || release.Spec.Image is not ImageInfo)
             return WebServiceRollbackAvailability.BuiltFromSource;
         return service.Exposure.Mode is WebServiceExposureMode.Public &&
-            !CreateWebServiceRequestBodyValidator.HasPublicIngressTarget(release.Spec.ToDto().Config.PortMappings)
+            !WebServicePublicIngressPort.Exists(release.Spec.Config)
                 ? WebServiceRollbackAvailability.NoPublicPort
                 : WebServiceRollbackAvailability.Available;
     }

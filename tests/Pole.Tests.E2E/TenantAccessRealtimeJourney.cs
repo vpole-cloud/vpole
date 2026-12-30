@@ -112,7 +112,7 @@ public sealed class TenantAccessRealtimeJourney(
                 TimeSpan.FromSeconds(30),
                 "Activating Alpha did not restore its own acknowledged coverage.",
                 ct);
-            Assert.Equal(2, await UpdateMetadataAsync(alpha.Id, 1, "alpha-tab", ct));
+            Assert.Equal(2, await UpdateMetadataAsync(alpha.Name, "alpha-tab", ct));
             await WaitUntilAsync(
                 () => alphaJournal.LastRevision(alpha.Id) >= 2,
                 TimeSpan.FromSeconds(20),
@@ -127,8 +127,8 @@ public sealed class TenantAccessRealtimeJourney(
                 "Activating Beta did not restore its own acknowledged coverage.",
                 ct);
             await betaPage.ExpectNewestReleaseAsync(1);
-            Assert.Equal(2, await UpdateMetadataAsync(beta.Id, 1, "beta-tab-2", ct, owner: fixture.Beta));
-            Assert.Equal(3, await UpdateMetadataAsync(beta.Id, 2, "beta-tab-3", ct, owner: fixture.Beta));
+            Assert.Equal(2, await UpdateMetadataAsync(beta.Name, "beta-tab-2", ct, owner: fixture.Beta));
+            Assert.Equal(3, await UpdateMetadataAsync(beta.Name, "beta-tab-3", ct, owner: fixture.Beta));
             await WaitUntilAsync(
                 () => betaJournal.LastRevision(beta.Id) >= 3,
                 TimeSpan.FromSeconds(20),
@@ -326,7 +326,7 @@ public sealed class TenantAccessRealtimeJourney(
                     .ToHaveCountAsync(0);
                 using (var forbidden = fixture.CreateAuthenticatedRequest(
                            HttpMethod.Delete,
-                           $"/api/v1/web-services/{owned.Id}",
+                           $"/api/v1/web-services/{owned.Name}",
                            fixture.Beta,
                            tenantId))
                 using (var result = await fixture.Api.SendAsync(forbidden, ct))
@@ -427,15 +427,14 @@ public sealed class TenantAccessRealtimeJourney(
     }
 
     private async Task<long> UpdateMetadataAsync(
-        string id,
-        long expectedRevision,
+        string name,
         string marker,
         CancellationToken ct,
         Uri? apiAddress = null,
         TestUser? owner = null)
     {
-        var path = $"/api/v1/web-services/{id}";
-        output.WriteLine($"Metadata update: expectedRevision={expectedRevision}, step={marker}.");
+        var path = $"/api/v1/web-services/{name}";
+        output.WriteLine($"Metadata update: step={marker}.");
         var accepted = await SendAsync(
             HttpMethod.Put,
             apiAddress is null ? path : new Uri(apiAddress, path).ToString(),
@@ -445,7 +444,6 @@ public sealed class TenantAccessRealtimeJourney(
                 tags = new[] { "e2e", marker },
                 exposure = "Private",
                 replicas = 1,
-                expectedRevision,
             },
             ct,
             owner);
@@ -480,7 +478,7 @@ public sealed class TenantAccessRealtimeJourney(
             new
             {
                 name,
-                resourceGroupId = groupId,
+                resourceGroup = name,
                 exposure = "Private",
                 tags = new[] { "e2e" },
                 spec = Spec("initial"),
@@ -489,7 +487,7 @@ public sealed class TenantAccessRealtimeJourney(
             },
             ct,
             owner);
-        var id = Text(created, "webServiceId");
+        var id = Text(created, "id");
         resources.Defer("delete realtime service", cleanup => DeleteServiceAsync(id, cleanup, owner));
         return new OwnedService(id, groupId, name);
     }
@@ -526,6 +524,7 @@ public sealed class TenantAccessRealtimeJourney(
             config = new
             {
                 environmentVariables = new Dictionary<string, string> { ["REALTIME_MARKER"] = marker },
+                secretEnvironmentReferences = new { },
                 portMappings = new[] { new { servicePort = 80, targetPort = "8080", protocol = "TCP", name = "http" } },
             },
             autoscaling = (object?)null,
@@ -566,7 +565,7 @@ public sealed class TenantAccessRealtimeJourney(
     {
         using var timing = _timings.Measure("e2e.cleanup.DeleteServiceAsync");
         owner ??= fixture.Alpha;
-        await DeleteAsync($"/api/v1/web-services/{id}", ct, owner);
+        await fixture.RequestWebServiceDeletionAsync(id, owner, owner.DefaultTenantId, ct);
         await WaitUntilAsync(
             async probeCancellation =>
             {

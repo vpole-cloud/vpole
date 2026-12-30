@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using FluentValidation;
 using Pole.Features.Secrets.Contracts;
@@ -11,6 +12,7 @@ using Pole.Features.WebServices.Domain;
 
 namespace Pole.Features.WebServices.Application.Commands;
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WebServiceImageReference(
     string Server,
     string Name,
@@ -18,6 +20,7 @@ public sealed record WebServiceImageReference(
 );
 
 /// <summary>One key of a Secret, given by the Secret's name.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WebServiceSecretKey(
     string Secret,
     string Key
@@ -29,6 +32,7 @@ public sealed record WebServiceSecretKey(
 /// </param>
 /// <param name="ValueKind">Which value of the connection the variable gets.</param>
 /// <param name="ConfigurationKey">The key, when the value is a configuration of the destination.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WebServiceConnectionValue(
     string? Connection,
     string ValueKind,
@@ -36,6 +40,7 @@ public sealed record WebServiceConnectionValue(
 );
 
 /// <param name="ConnectionEnvironmentReferences">Null keeps the connections that the service uses.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WebServiceConfiguration(
     ImmutableDictionary<string, string> EnvironmentVariables,
     ImmutableList<PortMappingDto> PortMappings,
@@ -45,6 +50,7 @@ public sealed record WebServiceConfiguration(
 
 /// <summary>What a web service runs. It holds names only; the command turns them into IDs.</summary>
 /// <param name="Image">Null when the image comes from a build.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WebServiceCommandSpec(
     WebServiceImageReference? Image,
     WebServiceConfiguration Config,
@@ -90,9 +96,9 @@ public sealed partial class WebServiceCommandSpecValidator : AbstractValidator<W
                 RuleFor(spec => spec.Image!.Name).NotEmpty().MaximumLength(255);
                 RuleFor(spec => spec.Image!.Tag).NotEmpty().MaximumLength(100);
             });
-        RuleFor(spec => spec.Probes).NotNull().SetValidator(new WebServiceProbeSpecDtoValidator());
+        RuleFor(spec => spec.Probes).NotNull().SetValidator(new WebServiceProbeSpecValidator());
         RuleFor(spec => spec.Metrics!)
-            .SetValidator(new WebServiceMetricsDtoValidator())
+            .SetValidator(new WebServiceMetricsValidator())
             .When(spec => spec.Metrics is not null);
         RuleFor(spec => spec.Autoscaling)
             .Must(WebServiceAutoscalingRules.IsValid)
@@ -103,10 +109,12 @@ public sealed partial class WebServiceCommandSpecValidator : AbstractValidator<W
             spec => spec.Config is not null,
             () =>
             {
+                RuleFor(spec => spec.Config.EnvironmentVariables).NotNull();
+                RuleFor(spec => spec.Config.SecretEnvironmentReferences).NotNull();
                 RuleFor(spec => spec.Config.PortMappings).NotNull();
                 RuleForEach(spec => spec.Config.PortMappings)
                     .NotNull()
-                    .SetValidator(new WebServicePortMappingDtoValidator());
+                    .SetValidator(new WebServicePortMappingValidator());
                 RuleFor(spec => spec.Config)
                     .Must(ValidEnvironment)
                     .WithMessage("Use distinct environment names and valid connection or Secret references.");

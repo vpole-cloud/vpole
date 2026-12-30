@@ -99,11 +99,11 @@ public sealed class AuditRequestContextTests(
     {
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("context"));
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/web-services");
-        request.Content = JsonContent.Create(Data.CreateWebServiceRequest(group.Id, "context").Body, options: Json);
+        request.Content = JsonContent.Create(Data.CreateWebServiceRequest(group.Name, "context").Body, options: Json);
         request.Headers.Add("X-Forwarded-For", forwardedFor);
         using var response = await Client.SendAsync(request);
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.WebServiceId;
+        return (await response.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.Id;
     }
 }
 
@@ -124,10 +124,10 @@ public sealed class AuditRequestContextDisabledTests(
 
         using var response = await Client.PostAsJsonAsync(
             "/api/v1/web-services",
-            Data.CreateWebServiceRequest(group.Id, "off").Body);
+            Data.CreateWebServiceRequest(group.Name, "off").Body);
 
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
-        var serviceId = (await response.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.WebServiceId;
+        var serviceId = (await response.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.Id;
         var record = Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, serviceId));
         Assert.Null(record.RequestContext);
     }

@@ -32,12 +32,45 @@ public sealed class WebServicesRoleMatrixTests(
             new GuardedAction(
                 "delete web service",
                 "DELETE",
-                $"/api/v1/web-services/{ServicePlaceholder}",
+                $"/api/v1/web-services/{ServiceName}",
                 WebServicesPermissions.Delete,
                 TenantRole.Member),
+            new GuardedAction(
+                "read what a deletion removes",
+                "GET",
+                $"/api/v1/web-services/{ServiceName}/deletion",
+                WebServicesPermissions.Delete,
+                TenantRole.Member),
+            new GuardedAction(
+                "change web service",
+                "PUT",
+                $"/api/v1/web-services/{ServiceName}",
+                WebServicesPermissions.Write,
+                TenantRole.Member,
+                new
+                {
+                    spec = TestData.ValidWebServiceSpec().ToCommand(),
+                    tags = Array.Empty<string>(),
+                    exposure = "Private",
+                    replicas = 2,
+                }),
+            new GuardedAction(
+                "redeploy web service",
+                "POST",
+                $"/api/v1/web-services/{ServiceName}/redeploy?expectedRevision=1",
+                WebServicesPermissions.Write,
+                TenantRole.Member),
+            new GuardedAction(
+                "roll back web service",
+                "POST",
+                $"/api/v1/web-services/{ServiceName}/rollback",
+                WebServicesPermissions.Write,
+                TenantRole.Member,
+                new { targetRevision = 1, expectedRevision = 1 }),
         };
 
     private const string ServicePlaceholder = "{service}";
+    private const string ServiceName = "role-matrix";
 
     [Theory]
     [MemberData(nameof(Actions))]
@@ -47,7 +80,7 @@ public sealed class WebServicesRoleMatrixTests(
     {
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("role-matrix"));
         var service = await Fixture.DbContext.InsertWebServiceAsync(
-            Data.SeedWebService(group.Id, Data.TenantId, "role-matrix", GuardedAction.NewId()));
+            Data.SeedWebService(group.Id, Data.TenantId, ServiceName, GuardedAction.NewId()));
         return action with { Route = action.Route.Replace(ServicePlaceholder, service.Id, StringComparison.Ordinal) };
     }
 }

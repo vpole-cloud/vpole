@@ -125,7 +125,7 @@ public sealed class DependencyBrowserE2ETests(
                 new
                 {
                     name = appName,
-                    resourceGroupId = groupId,
+                    resourceGroup = groupName,
                     exposure = "Private",
                     creationMode = "SourceBuild",
                     tags = new[] { "e2e" },
@@ -135,6 +135,7 @@ public sealed class DependencyBrowserE2ETests(
                         config = new
                         {
                             environmentVariables = literal,
+                            secretEnvironmentReferences = new { },
                             portMappings = new[]
                                 { new { servicePort = 80, targetPort = "8080", protocol = "TCP", name = "http" } },
                         },
@@ -145,13 +146,21 @@ public sealed class DependencyBrowserE2ETests(
                     replicas = 1,
                 },
                 ct);
-            var appId = Text(app, "webServiceId");
+            var appId = Text(app, "id");
             var deliveryCleanup = resources.CreateCleanupSequence("dependency source delivery");
             string? cleanupSourceId = null;
             string? cleanupConfigurationId = null;
             deliveryCleanup.Defer(
                 "delete dependency application",
-                cleanup => DeleteResourceAsync("web-services", appId, cleanup));
+                async cleanup =>
+                {
+                    await fixture.RequestWebServiceDeletionAsync(
+                        appId,
+                        fixture.Alpha,
+                        fixture.Alpha.DefaultTenantId,
+                        cleanup);
+                    await WaitForResourceDeletionAsync("web-services", appId, cleanup);
+                });
             deliveryCleanup.Defer(
                 "delete dependency probe build configuration",
                 cleanup => cleanupConfigurationId is null
@@ -250,8 +259,8 @@ public sealed class DependencyBrowserE2ETests(
                 appId,
                 config => config["secretEnvironmentReferences"] = new JsonObject
                 {
-                    ["PGUSER"] = new JsonObject { ["secretId"] = secretId, ["key"] = "username" },
-                    ["PGPASSWORD"] = new JsonObject { ["secretId"] = secretId, ["key"] = "password" },
+                    ["PGUSER"] = new JsonObject { ["secret"] = Text(credential, "name"), ["key"] = "username" },
+                    ["PGPASSWORD"] = new JsonObject { ["secret"] = Text(credential, "name"), ["key"] = "password" },
                 },
                 ct);
             await WaitProbeAsync(groupId, appName, "ConnectionRejected", "ConnectionRejected", ct);
@@ -398,6 +407,14 @@ public sealed class DependencyBrowserE2ETests(
     {
         using var timing = _timings.Measure("e2e.cleanup.DeleteResourceAsync");
         await DeleteIfPresentAsync($"/api/v1/{route}/{name ?? id}", ct);
+        await WaitForResourceDeletionAsync(route, id, ct);
+    }
+
+    private async Task WaitForResourceDeletionAsync(
+        string route,
+        string id,
+        CancellationToken ct)
+    {
         await TestWait.UntilAsync(
             async probeToken =>
             {
@@ -593,18 +610,17 @@ public sealed class DependencyBrowserE2ETests(
         CancellationToken ct)
     {
         var current = await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{app}", null, ct);
-        var spec = JsonSerializer.Deserialize<JsonObject>(current.GetProperty("spec").GetRawText())!;
+        var spec = PoleE2EFixture.WebServiceSpecToWrite(current);
         change(spec["config"]!);
         await SendAsync(
             HttpMethod.Put,
-            $"/api/v1/web-services/{app}",
+            $"/api/v1/web-services/{Text(current, "name")}",
             new
             {
                 spec,
                 tags = new[] { "e2e" },
                 exposure = "Private",
                 replicas = 1,
-                expectedRevision = current.GetProperty("activeRevision").GetInt64(),
             },
             ct);
     }

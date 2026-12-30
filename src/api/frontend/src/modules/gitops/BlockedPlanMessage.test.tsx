@@ -188,6 +188,7 @@ describe('the reason', () => {
     ['destination-not-created', 'cannot be adopted in the same plan'],
     ['SecretKeysInUse', 'is still in use'],
     ['QuotaUnavailable', 'quota'],
+    ['KeptConnectionConflict', 'write connectionEnvironment: {}'],
     ['SecretUnavailable', 'cannot use its secret'],
     ['credential-grant-denied', 'cannot use its secret'],
     ['WebServiceLifecycleBuildInProgress', 'still running'],

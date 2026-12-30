@@ -240,6 +240,12 @@ The confirmation is a hash of the resource and its active connections, hidden on
 policy is applied. GitOps keeps its own approval: the plan lists the connections, and the removal checks that list.
 [`DeleteRedis`](../RedisServices/RedisServices.Application/Commands/DeleteRedis.cs) is the reference.
 
+### Names in the reads of a source
+
+A source stores connections by ID, while its commands take their names. `LoadReadableConnectionNames` gives a read the
+names of those connections whose two groups the caller may read. A connection that is gone and a hidden one are both left
+out. The caller then sends no name, and the command keeps the connection that the source already uses.
+
 ## Ownership and verification
 
 `ResourceConnections.Domain` owns lifecycle and generation transitions. `ResourceConnections.Contracts`

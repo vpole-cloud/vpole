@@ -59,8 +59,8 @@ time; local scheduling uses `TimeProvider`.
 The worker opens one dependency-injection scope for each applied operation and for each removal, and establishes its
 actor there: `GitOperationActor` or `GitRemovalActor`. It resolves the provider from that scope, so a provider can
 change its resource with the same code as the API. The Telemetry providers do so: they call the feature's write
-services, which use `CommandTransactions` and `IActorTransaction`. The Redis, PostgreSQL, SeaweedFS, Functions, Secrets,
-Backups and ResourceConnections providers send the Mediator commands of their features. The other providers still write
+services, which use `CommandTransactions` and `IActorTransaction`. The Redis, PostgreSQL, SeaweedFS, Functions, WebServices,
+Secrets, Backups and ResourceConnections providers send the Mediator commands of their features. The other providers still write
 through `IGitOpsMutations.ExecuteAsync` or the session they receive. A provider that sends a command follows these rules:
 
 - The command implements `ITenantResourceCommand`. Authorization compares its tenant, kind, name and effect with the

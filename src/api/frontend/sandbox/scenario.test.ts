@@ -77,6 +77,7 @@ const details = [
   '/function-apps/webhooks/deletion',
   '/resource-deployments/?resourceType=pole/function-app&resourceId=fn-shop-jobs',
   '/web-services/svc-checkout',
+  '/web-services/checkout/deletion',
   '/web-services/svc-checkout/changes',
   '/web-services/svc-checkout/changes/current',
   '/web-services/svc-checkout/changes/build-failed',

@@ -37,7 +37,7 @@ public sealed class AuditJourneyTests(
     {
         var foreignTenantId = await SeedMembersAsync();
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("journey"));
-        var serviceId = await ChangeWebServiceAsync(group.Id);
+        var serviceId = await ChangeWebServiceAsync(group.Name);
         var clusterId = await CreateAppliedClusterAsync(group.Name);
         using (var read = await Client.GetAsync($"/api/v1/postgres/{clusterId}/connection-string"))
             Assert.Equal(HttpStatusCode.OK, read.StatusCode);
@@ -107,13 +107,13 @@ public sealed class AuditJourneyTests(
         return foreign.Id;
     }
 
-    private async Task<string> ChangeWebServiceAsync(string groupId)
+    private async Task<string> ChangeWebServiceAsync(string group)
     {
         using var create = await Client.PostAsJsonAsync(
             "/api/v1/web-services",
-            Data.CreateWebServiceRequest(groupId, "journey").Body);
+            Data.CreateWebServiceRequest(group, "journey").Body);
         Assert.Equal(HttpStatusCode.Accepted, create.StatusCode);
-        var serviceId = (await create.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.WebServiceId;
+        var serviceId = (await create.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.Id;
         using var update = await Client.PatchAsJsonAsync(
             $"/api/v1/web-services/{serviceId}/image-tag",
             new { tag = "1.28", source = "manual" });

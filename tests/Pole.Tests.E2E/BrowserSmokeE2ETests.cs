@@ -230,7 +230,7 @@ public sealed class BrowserSmokeE2ETests(
                 Assert.True(serviceResponse.Ok, $"Browser image creation returned HTTP {serviceResponse.Status}.");
                 var createdService = await serviceResponse.JsonAsync() ??
                     throw new InvalidOperationException("The browser-created service response was empty.");
-                var serviceId = createdService.GetProperty("webServiceId").GetString() ??
+                var serviceId = createdService.GetProperty("id").GetString() ??
                     throw new InvalidOperationException("The browser-created service has no id.");
                 resources.Defer(
                     $"delete browser-created service '{serviceId}'",
@@ -306,7 +306,7 @@ public sealed class BrowserSmokeE2ETests(
                 var updateResponse = await page.RunAndWaitForResponseAsync(
                     () => page.SaveServiceButton().ClickAsync(),
                     response => response.Request.Method == HttpMethod.Put.Method &&
-                        new Uri(response.Url).AbsolutePath == $"/api/v1/web-services/{serviceId}");
+                        new Uri(response.Url).AbsolutePath == $"/api/v1/web-services/{serviceName}");
                 Assert.True(updateResponse.Ok, $"Browser configuration update returned HTTP {updateResponse.Status}.");
                 var acceptedUpdate = await updateResponse.JsonAsync() ??
                     throw new InvalidOperationException("Service update response was empty.");
@@ -558,17 +558,7 @@ public sealed class BrowserSmokeE2ETests(
         CancellationToken cancellationToken)
     {
         using var timing = _timings.Measure("e2e.cleanup.DeleteWebServiceAsync");
-        using (var request = fixture.CreateAuthenticatedRequest(
-                   HttpMethod.Delete,
-                   $"/api/v1/web-services/{serviceId}",
-                   fixture.Alpha,
-                   tenantId))
-        using (var response = await fixture.Api.SendAsync(request, cancellationToken))
-        {
-            if (TestDeletion.IsComplete(response.StatusCode))
-                return;
-        }
-
+        await fixture.RequestWebServiceDeletionAsync(serviceId, fixture.Alpha, tenantId, cancellationToken);
         await WaitForServiceDeletionAsync(serviceId, tenantId, cancellationToken);
     }
 
@@ -768,7 +758,7 @@ public sealed class BrowserSmokeE2ETests(
             Assert.True(accepted.Ok, $"Same-name recreation returned HTTP {accepted.Status}.");
             var body = await accepted.JsonAsync() ??
                 throw new InvalidOperationException("Recreation response was empty.");
-            var replacementId = body.GetProperty("webServiceId").GetString()!;
+            var replacementId = body.GetProperty("id").GetString()!;
             resources.Defer(
                 "delete recreated image service",
                 cleanup => DeleteWebServiceAsync(replacementId, tenantId, cleanup));
@@ -832,7 +822,7 @@ public sealed class BrowserSmokeE2ETests(
                     new LocatorGetByRoleOptions { Name = "Delete service", Exact = true })
                 .ClickAsync(),
             response => response.Request.Method == HttpMethod.Delete.Method &&
-                new Uri(response.Url).AbsolutePath == $"/api/v1/web-services/{id}");
+                new Uri(response.Url).AbsolutePath == $"/api/v1/web-services/{name}");
         Assert.Equal(202, deleted.Status);
     }
 

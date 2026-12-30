@@ -124,7 +124,7 @@ public sealed class SourceBuildApiTests(
             (await Client.DeleteAsync($"/api/v1/source-repositories/{sourceRepository.Id}")).StatusCode);
         Assert.Equal(
             HttpStatusCode.Conflict,
-            (await Client.DeleteAsync($"/api/v1/web-services/{webService.Id}")).StatusCode);
+            (await Client.DeleteAsync($"/api/v1/web-services/{webService.Name}")).StatusCode);
         Assert.Equal(
             HttpStatusCode.Conflict,
             (await Client.DeleteAsync($"/api/v1/source-build-configurations/{configuration.Id}")).StatusCode);
@@ -136,7 +136,7 @@ public sealed class SourceBuildApiTests(
         Assert.Contains("source-builds.configurations.in-use", await boundDelete.Content.ReadAsStringAsync());
         Assert.Equal(
             HttpStatusCode.Accepted,
-            (await Client.DeleteAsync($"/api/v1/web-services/{webService.Id}")).StatusCode);
+            (await Client.DeleteAsync($"/api/v1/web-services/{webService.Name}")).StatusCode);
 
         Assert.Equal(
             HttpStatusCode.NoContent,
@@ -277,10 +277,10 @@ public sealed class SourceBuildApiTests(
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var response = await Client.PostAsJsonAsync(
             "/api/v1/web-services",
-            SourceBuildTestData.CreateTargetRequest(Data, group.Id).Body);
+            SourceBuildTestData.CreateTargetRequest(Data, group.Name).Body);
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var created = await response.Content.ReadFromJsonAsync<CreateWebServiceResponse>();
-        return await Fixture.Database.WebServices().Find(item => item.Id == created!.WebServiceId).SingleAsync();
+        return await Fixture.Database.WebServices().Find(item => item.Id == created!.Id).SingleAsync();
     }
 
     private async Task<SourceRepository> CreateSourceRepositoryAsync(string tenantId)

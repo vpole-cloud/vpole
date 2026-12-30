@@ -7192,6 +7192,7 @@
     "/api/v1/web-services": {
       "post": {
         "tags": ["WebServices"],
+        "description": "Creates a web service in a resource group. With creationMode Image it starts at once; with SourceBuild it has no image and waits for its build configuration. Secrets and connections are added after the creation.",
         "operationId": "CreateWebService",
         "parameters": [
           {
@@ -7293,13 +7294,14 @@
         }
       }
     },
-    "/api/v1/web-services/{Id}": {
+    "/api/v1/web-services/{Name}": {
       "put": {
         "tags": ["WebServices"],
+        "description": "Replaces the configuration of a web service by its name. Without connectionEnvironmentReferences the service keeps its connections, and without a compute profile it keeps the current one. Leave out the image exactly when a build delivers it. With If-Match, only the version that a read returned as its ETag is changed; otherwise the answer is 412.",
         "operationId": "UpdateWebService",
         "parameters": [
           {
-            "name": "Id",
+            "name": "Name",
             "in": "path",
             "required": true,
             "schema": {
@@ -7310,6 +7312,13 @@
             "name": "X-Pole-Tenant-ID",
             "in": "header",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
             "schema": {
               "type": "string"
             }
@@ -7340,10 +7349,11 @@
       },
       "delete": {
         "tags": ["WebServices"],
+        "description": "Deletes a web service with its hostnames and connections. When it has connections, confirmedConnections must be the confirmation that GET /web-services/{name}/deletion returned; a missing or outdated one is a 409. With If-Match, only the version that a read returned as its ETag is deleted; otherwise the answer is 412.",
         "operationId": "DeleteWebService",
         "parameters": [
           {
-            "name": "Id",
+            "name": "Name",
             "in": "path",
             "required": true,
             "schema": {
@@ -7354,6 +7364,20 @@
             "name": "X-Pole-Tenant-ID",
             "in": "header",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "confirmedConnections",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
             "schema": {
               "type": "string"
             }
@@ -7371,7 +7395,46 @@
             }
           }
         }
-      },
+      }
+    },
+    "/api/v1/web-services/{Name}/deletion": {
+      "get": {
+        "tags": ["WebServices"],
+        "description": "The connections that deleting the web service removes, and the value that confirms them. Connections of resource groups that the caller cannot read are only counted.",
+        "operationId": "GetWebServiceDeletion",
+        "parameters": [
+          {
+            "name": "Name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceDeletionConnections"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/web-services/{Id}": {
       "get": {
         "tags": ["WebServices"],
         "description": "Gets a web service by its ID. The ETag is its version.",
@@ -7809,13 +7872,13 @@
         }
       }
     },
-    "/api/v1/web-services/{Id}/redeploy": {
+    "/api/v1/web-services/{Name}/redeploy": {
       "post": {
         "tags": ["WebServices"],
         "operationId": "RedeployWebService",
         "parameters": [
           {
-            "name": "Id",
+            "name": "Name",
             "in": "path",
             "required": true,
             "schema": {
@@ -7854,13 +7917,13 @@
         }
       }
     },
-    "/api/v1/web-services/{Id}/rollback": {
+    "/api/v1/web-services/{Name}/rollback": {
       "post": {
         "tags": ["WebServices"],
         "operationId": "RollbackWebService",
         "parameters": [
           {
-            "name": "Id",
+            "name": "Name",
             "in": "path",
             "required": true,
             "schema": {
@@ -11364,7 +11427,8 @@
             "type": ["integer", "string"],
             "format": "int32"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "AutoscalingSpecDto": {
         "required": ["minReplicas", "maxReplicas", "metric"],
@@ -11383,7 +11447,8 @@
           "metric": {
             "$ref": "#/components/schemas/AutoscalingMetricDto"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "AvailableComputeProfileDto": {
         "required": [
@@ -12525,6 +12590,9 @@
           },
           "configurationKey": {
             "type": ["null", "string"]
+          },
+          "connection": {
+            "type": ["null", "string"]
           }
         }
       },
@@ -13453,20 +13521,17 @@
         }
       },
       "CreateWebServiceRequestBody": {
-        "required": ["name", "resourceGroupId", "spec", "placement", "tags"],
+        "required": ["name", "resourceGroup", "spec", "tags"],
         "type": "object",
         "properties": {
           "name": {
             "type": "string"
           },
-          "resourceGroupId": {
+          "resourceGroup": {
             "type": "string"
           },
           "spec": {
-            "$ref": "#/components/schemas/WebServiceSpecDto"
-          },
-          "placement": {
-            "$ref": "#/components/schemas/WebServicePlacementRequest"
+            "$ref": "#/components/schemas/WebServiceCommandSpec"
           },
           "tags": {
             "type": "array",
@@ -13485,14 +13550,25 @@
             "type": ["integer", "string"],
             "format": "int32",
             "default": 1
+          },
+          "placement": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WebServicePlacementSpec"
+              }
+            ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CreateWebServiceResponse": {
-        "required": ["webServiceId", "placement"],
+        "required": ["id", "placement"],
         "type": "object",
         "properties": {
-          "webServiceId": {
+          "id": {
             "type": "string"
           },
           "placement": {
@@ -13600,7 +13676,14 @@
             "type": "string"
           },
           "placement": {
-            "$ref": "#/components/schemas/PlacementSummaryDto"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PlacementSummaryDto"
+              }
+            ]
           }
         }
       },
@@ -17747,7 +17830,8 @@
           "name": {
             "type": "string"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "PostgresClusterDto": {
         "required": [
@@ -18140,7 +18224,8 @@
             "type": ["integer", "string"],
             "format": "int32"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ProbeSpecDto": {
         "required": ["startup", "liveness", "readiness"],
@@ -18155,7 +18240,8 @@
           "readiness": {
             "$ref": "#/components/schemas/ProbeConfigDto"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "ProblemDetails": {
         "type": "object",
@@ -20151,7 +20237,8 @@
             "type": ["null", "integer", "string"],
             "format": "int64"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "RollbackWebServiceResponse": {
         "required": ["id", "resourceRevision", "releaseId", "placement"],
@@ -20581,6 +20668,9 @@
           },
           "key": {
             "type": "string"
+          },
+          "secret": {
+            "type": ["null", "string"]
           }
         }
       },
@@ -23175,12 +23265,21 @@
           }
         }
       },
+      "UpdateWebServicePlacement": {
+        "type": "object",
+        "properties": {
+          "computeProfile": {
+            "type": ["null", "string"]
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdateWebServiceRequestBody": {
         "required": ["spec", "tags", "exposure", "replicas"],
         "type": "object",
         "properties": {
           "spec": {
-            "$ref": "#/components/schemas/WebServiceSpecDto"
+            "$ref": "#/components/schemas/WebServiceCommandSpec"
           },
           "tags": {
             "type": "array",
@@ -23196,15 +23295,18 @@
             "type": ["integer", "string"],
             "format": "int32"
           },
-          "computeProfileId": {
-            "type": ["null", "string"]
-          },
-          "expectedRevision": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["null", "integer", "string"],
-            "format": "int64"
+          "placement": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UpdateWebServicePlacement"
+              }
+            ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "UpdateWebServiceResponse": {
         "required": ["id", "resourceRevision", "placement"],
@@ -23677,6 +23779,52 @@
       "WebServiceChangeStep": {
         "enum": ["Build", "Release", "Rollout", null]
       },
+      "WebServiceCommandSpec": {
+        "required": ["image", "config", "autoscaling", "probes", "internetAccess", "metrics"],
+        "type": "object",
+        "properties": {
+          "image": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WebServiceImageReference"
+              }
+            ]
+          },
+          "config": {
+            "$ref": "#/components/schemas/WebServiceConfiguration"
+          },
+          "autoscaling": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AutoscalingSpecDto"
+              }
+            ]
+          },
+          "probes": {
+            "$ref": "#/components/schemas/ProbeSpecDto"
+          },
+          "internetAccess": {
+            "type": "boolean"
+          },
+          "metrics": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WebServiceMetricsDto"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "WebServiceConfigDto": {
         "required": ["environmentVariables", "portMappings"],
         "type": "object",
@@ -23706,6 +23854,58 @@
             }
           }
         }
+      },
+      "WebServiceConfiguration": {
+        "required": [
+          "environmentVariables",
+          "portMappings",
+          "secretEnvironmentReferences",
+          "connectionEnvironmentReferences"
+        ],
+        "type": "object",
+        "properties": {
+          "environmentVariables": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "portMappings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortMappingDto"
+            }
+          },
+          "secretEnvironmentReferences": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/WebServiceSecretKey"
+            }
+          },
+          "connectionEnvironmentReferences": {
+            "type": ["null", "object"],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/WebServiceConnectionValue"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "WebServiceConnectionValue": {
+        "required": ["connection", "valueKind"],
+        "type": "object",
+        "properties": {
+          "connection": {
+            "type": ["null", "string"]
+          },
+          "valueKind": {
+            "type": "string"
+          },
+          "configurationKey": {
+            "type": ["null", "string"]
+          }
+        },
+        "additionalProperties": false
       },
       "WebServiceCreationMode": {
         "enum": ["Image", "SourceBuild"],
@@ -23945,6 +24145,22 @@
           }
         }
       },
+      "WebServiceImageReference": {
+        "required": ["server", "name", "tag"],
+        "type": "object",
+        "properties": {
+          "server": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "WebServiceMetricsDto": {
         "required": ["port"],
         "type": "object",
@@ -23958,18 +24174,20 @@
             "type": "string",
             "default": "/metrics"
           }
-        }
+        },
+        "additionalProperties": false
       },
-      "WebServicePlacementRequest": {
+      "WebServicePlacementSpec": {
         "type": "object",
         "properties": {
-          "isolationScopeId": {
+          "isolationScope": {
             "type": ["null", "string"]
           },
-          "computeProfileId": {
+          "computeProfile": {
             "type": ["null", "string"]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "WebServiceReleaseDeploymentDto": {
         "required": [
@@ -24164,6 +24382,19 @@
           "BuiltFromSource",
           "NoPublicPort"
         ]
+      },
+      "WebServiceSecretKey": {
+        "required": ["secret", "key"],
+        "type": "object",
+        "properties": {
+          "secret": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "WebServiceSpecDto": {
         "required": ["image", "config", "autoscaling", "probes"],

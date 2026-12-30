@@ -18,16 +18,13 @@ public sealed class ResourceCommandBoundaryTests
 {
     /// <summary>Features whose REST and GitOps mutations are already shared.</summary>
     private static readonly string[] Features =
-        ["RedisServices", "SeaweedFS", "ResourceConnections", "Secrets", "Backups", "Functions"];
-
-    /// <summary>
-    ///     Features whose declarations already send the shared commands while their endpoints do not yet (#347).
-    /// </summary>
-    private static readonly string[] FeaturesOfDeclarations = ["WebServices"];
+        ["RedisServices", "SeaweedFS", "ResourceConnections", "Secrets", "Backups", "Functions", "WebServices"];
 
     /// <summary>
     ///     Endpoints of operations that only a user has: Git declares neither buckets nor credentials, and it neither makes
-    ///     nor restores a copy, nor forgets the archive of a stopped policy, nor repeats a failed run of a function.
+    ///     nor restores a copy, nor forgets the archive of a stopped policy, nor repeats a failed run of a function. A web
+    ///     service gets its image tag from a pipeline with a token, a redeploy or rollback repeats a stored configuration,
+    ///     and a hostname is a resource of Domains with a declaration of its own.
     /// </summary>
     private static readonly string[] UserOnlyEndpoints =
     [
@@ -37,6 +34,11 @@ public sealed class ResourceCommandBoundaryTests
         "src/features/Functions/Functions.Application/Endpoints/RetryFunctionInvocation.cs",
         "src/features/SeaweedFS/SeaweedFS.Application/Endpoints/Buckets/",
         "src/features/SeaweedFS/SeaweedFS.Application/Endpoints/Services/GetSeaweedFSCredentials.cs",
+        "src/features/WebServices/WebServices.Application/Endpoints/DeploymentTokens/",
+        "src/features/WebServices/WebServices.Application/Endpoints/Hostnames/",
+        "src/features/WebServices/WebServices.Application/Endpoints/Releases/RedeployWebService.cs",
+        "src/features/WebServices/WebServices.Application/Endpoints/Releases/RollbackWebService.cs",
+        "src/features/WebServices/WebServices.Application/Endpoints/UpdateWebServiceImageTag.cs",
     ];
 
     private const string CollectionWrite
@@ -49,7 +51,7 @@ public sealed class ResourceCommandBoundaryTests
     ///     write: they are steps inside the transaction of an adoption, and no user can send them.
     /// </summary>
     private const string AllowedService
-        = @"^((Load|Find|Resolve|Select|Fence)[A-Z]\w*|IMongoCollection<\w+>|IMediator|IActorContext|SeaweedFSQueries|DescribeFunctionRevisions|FunctionPublicAddress|Backup(Archive|Destination|Policy)Queries|AuthorizedNames|ITenantPermissionEvaluator|IGitOpsMutations|IGitOperationCommands|IGitLifecyclePlanGuard|MongoRunTransaction|ResourceGroupLocators|ResourceConnectionEndpointCatalog|ResourceConnectionTopologyAdmission|SecretBindingConsumerCatalog|SecretPlanningFence|NameAdoptedSecretBinding|BindAdoptedWebServicePlacement|TimeProvider)$";
+        = @"^((Load|Find|Resolve|Select|Fence)[A-Z]\w*|IMongoCollection<\w+>|IMediator|IActorContext|SeaweedFSQueries|DescribeFunctionRevisions|FunctionPublicAddress|Backup(Archive|Destination|Policy)Queries|AuthorizedNames|ITenantPermissionEvaluator|IGitOpsMutations|IGitOperationCommands|IGitLifecyclePlanGuard|MongoRunTransaction|ResourceGroupLocators|ResourceConnectionEndpointCatalog|ResourceConnectionTopologyAdmission|SecretBindingConsumerCatalog|SecretPlanningFence|ReadWebService(Releases|SourceBuilds)|NameAdoptedSecretBinding|BindAdoptedWebServicePlacement|TimeProvider)$";
 
     [Fact]
     public void Entries_change_resources_only_through_commands()
@@ -64,23 +66,6 @@ public sealed class ResourceCommandBoundaryTests
             Assert.Contains(
                 entries,
                 source => source.RelativePath.Contains("/Declarations/", StringComparison.Ordinal));
-            var own = DeclaredTypes(entries);
-            Assert.Empty(entries.SelectMany(entry => Violations(entry, own)));
-        }
-    }
-
-    [Fact]
-    public void Declarations_change_resources_only_through_commands()
-    {
-        foreach (var feature in FeaturesOfDeclarations)
-        {
-            var entries = ArchitectureSources.ProductionCSharp()
-                .Where(source => source.RelativePath.StartsWith(
-                    $"src/features/{feature}/{feature}.Application/Declarations/",
-                    StringComparison.Ordinal))
-                .ToArray();
-
-            Assert.NotEmpty(entries);
             var own = DeclaredTypes(entries);
             Assert.Empty(entries.SelectMany(entry => Violations(entry, own)));
         }

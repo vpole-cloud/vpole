@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Features.WebServices.Application;
 using System.Text.Json;
 using Pole.Features.Functions.Application;
 using Pole.Features.Core.Multitenancy;
@@ -102,6 +103,8 @@ public sealed class OperationAccessArchitectureTests
     [Theory]
     [InlineData(FunctionsPermissions.Write)]
     [InlineData(FunctionsPermissions.Read)]
+    [InlineData(WebServicesPermissions.Write)]
+    [InlineData(WebServicesPermissions.Read)]
     public void Every_role_of_a_secret_consumer_reads_secrets(string permission)
     {
         var granted = Enum.GetValues<TenantRole>().Where(role => Find(permission).IsGrantedTo(role)).ToArray();
@@ -507,10 +510,11 @@ public sealed class OperationAccessArchitectureTests
             var expected = request.Name switch
             {
                 "GetWebServicesRequest" => new ResourceGroupDeclaration(ResourceGroupDeclarationKind.ReadScopedList),
-                "CreateWebServiceRequest" => new ResourceGroupDeclaration(ResourceGroupDeclarationKind.ResourceGroup),
-                "PrepareWebService" => new ResourceGroupDeclaration(ResourceGroupDeclarationKind.ResourceGroupByName),
+                "CreateWebService" or "PrepareWebService" => new ResourceGroupDeclaration(
+                    ResourceGroupDeclarationKind.ResourceGroupByName),
                 "AddWebServiceHostnameRequest" or "DeleteWebServiceHostnameRequest" or "ConfigureWebService"
-                    or "DeleteWebService" => new ResourceGroupDeclaration(
+                    or "DeleteWebService" or "GetWebServiceDeletionRequest" or "RedeployWebServiceRequest"
+                    or "RollbackWebServiceRequest" => new ResourceGroupDeclaration(
                         ResourceGroupDeclarationKind.ResourceByName,
                         typeof(Pole.Features.WebServices.Domain.WebService)),
                 _ => new ResourceGroupDeclaration(

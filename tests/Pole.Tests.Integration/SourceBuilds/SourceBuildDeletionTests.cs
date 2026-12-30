@@ -47,7 +47,8 @@ public sealed class SourceBuildDeletionTests(
     public async Task Deletion_RejectsActiveBuilds_ThenCleansOnlyOwnConfigurationAndRetainsHistory()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var service = (await Mediator.Send(SourceBuildTestData.CreateTargetRequest(Data, group.Id))).AssertSuccess();
+        var service = (await Mediator.Send(SourceBuildTestData.CreateTargetRequest(Data, group.Name).ToCommand()))
+            .AssertSuccess();
         var configuration = Configuration(service.WebServiceId);
         await PersistConfigurationAsync(configuration);
         var other = configuration with
@@ -62,10 +63,8 @@ public sealed class SourceBuildDeletionTests(
         Assert.IsType<SourceBuildJob>((await queue(job, Requested(job), TestAuditActors.User)).Value);
         var before = await Fixture.Database.WebServices().Find(x => x.Id == service.WebServiceId).SingleAsync();
         var outboxBefore = await DbContext.OutboxMessages.CountDocumentsAsync(item => item.TenantId == Data.TenantId);
-        var outcome = (await Mediator.Send(new DeleteWebServiceRequest(service.WebServiceId, Data.TenantId, Data.User)))
-            .AssertSuccess<DeleteWebServiceOutcome>();
-        var rejection = Assert.IsType<DeleteWebServiceError>(outcome.Value);
-        Assert.IsType<SourceBuildWebServiceHasActiveJobs>(rejection.Value);
+        var outcome = (await Mediator.Send(Data.DeleteWebService("web-api"))).AssertFailure();
+        Assert.IsType<SourceBuildWebServiceHasActiveJobs>(outcome);
         var unchanged = await Fixture.Database.WebServices().Find(x => x.Id == service.WebServiceId).SingleAsync();
         Assert.IsType<AwaitingFirstArtifactWebServiceLifecycle>(unchanged.Lifecycle);
         Assert.Equal(before.Revision, unchanged.Revision);
@@ -78,8 +77,7 @@ public sealed class SourceBuildDeletionTests(
 
         var completed = job.Fail(SourceBuildPhase.Queued, "test", "finished", DateTime.UtcNow);
         await DbContext.SourceBuildJobs.ReplaceOneAsync(x => x.Id == job.Id, completed);
-        (await Mediator.Send(new DeleteWebServiceRequest(service.WebServiceId, Data.TenantId, Data.User)))
-            .AssertSuccess();
+        (await Mediator.Send(Data.DeleteWebService("web-api"))).AssertSuccess();
         Assert.Single(
             await Fixture.Database.AuditRecordsForAsync(Data.TenantId, service.WebServiceId),
             record => record.ActionId == "pole/web-service.deletion-requested");
@@ -142,7 +140,8 @@ public sealed class SourceBuildDeletionTests(
     public async Task Admission_InvalidatesStaleDeletionSnapshotWithoutChangingDesiredRevision()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = (await Mediator.Send(SourceBuildTestData.CreateTargetRequest(Data, group.Id))).AssertSuccess();
+        var created = (await Mediator.Send(SourceBuildTestData.CreateTargetRequest(Data, group.Name).ToCommand()))
+            .AssertSuccess();
         var configuration = Configuration(created.WebServiceId);
         await PersistConfigurationAsync(configuration);
         var snapshot = await Fixture.Database.WebServices().Find(x => x.Id == configuration.WebServiceId).SingleAsync();
@@ -169,12 +168,13 @@ public sealed class SourceBuildDeletionTests(
     public async Task ConcurrentQueueAndDeletion_NeverCommitBoth()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var service = (await Mediator.Send(SourceBuildTestData.CreateTargetRequest(Data, group.Id))).AssertSuccess();
+        var service = (await Mediator.Send(SourceBuildTestData.CreateTargetRequest(Data, group.Name).ToCommand()))
+            .AssertSuccess();
         var configuration = Configuration(service.WebServiceId);
         await PersistConfigurationAsync(configuration);
         var job = Job(configuration);
         var queue = Services.GetRequiredService<QueueSourceBuildJob>()(job, Requested(job), TestAuditActors.User);
-        var deletion = Mediator.Send(new DeleteWebServiceRequest(service.WebServiceId, Data.TenantId, Data.User));
+        var deletion = Mediator.Send(Data.DeleteWebService("web-api"));
         await Task.WhenAll(queue, deletion);
         var stored = await Fixture.Database.WebServices().Find(x => x.Id == service.WebServiceId).SingleAsync();
         var jobs = await DbContext.SourceBuildJobs.CountDocumentsAsync(x => x.WebServiceId == service.WebServiceId);

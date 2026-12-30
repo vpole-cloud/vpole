@@ -282,12 +282,7 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
     ],
     ['DELETE', '/function-apps/*', 202, (r) => ({ functionAppId: at(known.functions, r).id })],
 
-    [
-      'POST',
-      '/web-services',
-      202,
-      () => ({ webServiceId: service.id, placement: pending(service.id) }),
-    ],
+    ['POST', '/web-services', 202, () => ({ id: service.id, placement: pending(service.id) })],
     [
       'PUT',
       '/web-services/*',

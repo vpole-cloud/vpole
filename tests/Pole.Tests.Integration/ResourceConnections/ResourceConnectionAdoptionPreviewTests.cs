@@ -25,6 +25,12 @@ public sealed class ResourceConnectionAdoptionPreviewTests(
         Assert.IsAssignableFrom<IDeclarativeAdoptionPreviewProvider>(
             Services.GetServices<IDeclarativeResourceProvider>().Single(item => item.Kind == "ResourceConnection"));
 
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        Services.ActAs(Data.User);
+    }
+
     [Fact]
     public async Task Preview_preserves_identity_and_uses_only_the_supplied_reference_ids_without_writes()
     {
@@ -139,8 +145,8 @@ public sealed class ResourceConnectionAdoptionPreviewTests(
     private async Task<ResourceConnection> CreateConnection()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        _ = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "caller"))).AssertSuccess();
-        _ = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "receiver"))).AssertSuccess();
+        _ = (await Mediator.Send(Data.CreateWebServiceRequest(group.Name, "caller").ToCommand())).AssertSuccess();
+        _ = (await Mediator.Send(Data.CreateWebServiceRequest(group.Name, "receiver").ToCommand())).AssertSuccess();
         return await Services.ConnectAsync(
             Data,
             "caller-to-receiver",

@@ -82,7 +82,7 @@ const accepts = (api: FakePoleApi) => {
   })
   api.on('POST', '/api/v1/web-services', () => ({
     status: 202,
-    body: { webServiceId: service.id, placement: service.placement },
+    body: { id: service.id, placement: service.placement },
   }))
   api.on('POST', configurations, ({ body }) => {
     const { technicalName, recipe } = body as typeof configuration
@@ -135,10 +135,10 @@ test('a service from an image needs a name and an image', async ({ page, api }) 
   expect(posts(api, '/api/v1/web-services')[0].body).toMatchObject({
     name: 'storefront',
     creationMode: 'Image',
-    resourceGroupId: group.id,
+    resourceGroup: group.name,
     exposure: 'Private',
     replicas: 1,
-    placement: { computeProfileId: 'small' },
+    placement: { isolationScope: 'default', computeProfile: 'small' },
     spec: {
       image: { server: 'docker.io', name: 'library/nginx', tag: 'latest' },
       internetAccess: false,
@@ -207,7 +207,7 @@ test('a second attempt does not connect the repository again', async ({ page, ap
 
   api.on('POST', '/api/v1/web-services', () => ({
     status: 202,
-    body: { webServiceId: service.id, placement: service.placement },
+    body: { id: service.id, placement: service.placement },
   }))
   await page.getByLabel('Name', { exact: true }).fill('storefront-2')
   await create(page).click()
@@ -301,7 +301,7 @@ test('a creation that a change of the access interrupted is not sent again', asy
   const held = new Promise<void>((done) => (answer = done))
   api.on('POST', '/api/v1/web-services', async () => {
     await held
-    return { status: 202, body: { webServiceId: service.id, placement: service.placement } }
+    return { status: 202, body: { id: service.id, placement: service.placement } }
   })
   const access = `/api/v1/tenants/${alpha.id}/access`
   const owner = accessFor(alpha.id, 'Owner')
@@ -385,7 +385,13 @@ test('a choice without a default opens "More settings" again and gets the focus'
   accepts(api)
   api.json('GET', '/api/v1/compute-profiles/available', [
     { ...availableComputeProfile, isDefault: false },
-    { ...availableComputeProfile, id: 'large', displayName: 'Large', isDefault: false },
+    {
+      ...availableComputeProfile,
+      id: 'large',
+      technicalName: 'large',
+      displayName: 'Large',
+      isDefault: false,
+    },
   ])
   await page.goto(newService)
   await fillImage(page)
@@ -402,7 +408,7 @@ test('a choice without a default opens "More settings" again and gets the focus'
   await page.getByRole('button', { name: 'Create service' }).click()
   await expect(page).toHaveURL(`/web-services/${service.id}`)
   expect(posts(api, '/api/v1/web-services')[0].body).toMatchObject({
-    placement: { computeProfileId: 'large' },
+    placement: { computeProfile: 'large' },
   })
 })
 

@@ -3,6 +3,7 @@
 
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.WebServices.Application.Common;
+using Pole.Features.WebServices.Domain;
 using Xunit;
 
 namespace Pole.Features.WebServices.Tests;
@@ -17,11 +18,10 @@ public sealed class WebServiceQuotaProfileTests
             new RamQuota(),
             new WorkloadInstancesQuota(),
             new WebServiceCountQuota());
-        var dto = WebServiceTestData.CreateSpec() with
+        var spec = WebServiceTestData.CreateSpec() with
         {
-            Autoscaling = new AutoscalingSpecDto(2, 5, new AutoscalingMetricDto("cpu", 75)),
+            Autoscaling = new AutoscalingSpec(2, 5, new AutoscalingMetric("cpu", 75)),
         };
-        var spec = dto.ToDomain();
 
         var impact = profile.Calculate(WebServiceQuotaInput.Create(250, 256, spec));
 
@@ -39,7 +39,7 @@ public sealed class WebServiceQuotaProfileTests
             new RamQuota(),
             new WorkloadInstancesQuota(),
             new WebServiceCountQuota());
-        var spec = WebServiceTestData.CreateSpec().ToDomain() with { Autoscaling = null };
+        var spec = WebServiceTestData.CreateSpec() with { Autoscaling = null };
 
         var impact = profile.Calculate(WebServiceQuotaInput.Create(1000, 2048, spec, fixedReplicas: 3));
 

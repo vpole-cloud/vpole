@@ -29,14 +29,9 @@ public sealed class IntegrationTestData(
         string description = "primary group") => TestData.CreateResourceGroupRequest(TenantId, User, name, description);
 
     public CreateWebServiceRequest CreateWebServiceRequest(
-        string resourceGroupId,
+        string resourceGroup,
         string name = "web-api",
-        string? tenantId = null) => TestData.CreateWebServiceRequest(
-        resourceGroupId,
-        tenantId ?? TenantId,
-        UserId,
-        UserEmail,
-        name);
+        string? tenantId = null) => TestData.CreateWebServiceRequest(resourceGroup, tenantId ?? TenantId, name);
 
     public ResourceGroup SeedResourceGroup(string name = "alpha", string? tenantId = null) =>
         TestData.SeedResourceGroup(tenantId ?? TenantId, name);

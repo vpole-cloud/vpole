@@ -2,12 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useState } from 'react'
-import {
-  deleteWebService,
-  fetchResourceGroup,
-  fetchWebService,
-  retryResourceDeployment,
-} from '../../api'
+import { fetchResourceGroup, fetchWebService, retryResourceDeployment } from '../../api'
 import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { useApiScope } from '../../data/useApiScope'
 import { useScopedQuery } from '../../data/useScopedQuery'
@@ -41,6 +36,7 @@ import type { WebService } from './types'
 import { WebServiceConnections } from './WebServiceConnections'
 import { WebServiceOverview } from './WebServiceOverview'
 import { WebServiceConfiguration } from './WebServiceConfiguration'
+import { WebServiceDeletionDialog } from './WebServiceDeletionDialog'
 import { useMayDeploy } from './useMayDeploy'
 import { useSourceBuildJobs } from './useSourceBuilds'
 import { WithPods } from './WithPods'
@@ -368,7 +364,7 @@ function Service({
               }
             />
           )}
-          {confirming !== 'delete' && mutation.error instanceof Error && (
+          {mutation.error instanceof Error && (
             <Notice tone="error">{mutation.error.message}</Notice>
           )}
         </>
@@ -493,35 +489,12 @@ function Service({
         </ConfirmationDialog>
       )}
       {confirming === 'delete' && canDelete && (
-        <ConfirmationDialog
-          title={`Delete ${service.name}?`}
-          confirmLabel="Delete service"
-          busy={mutation.busy}
-          onCancel={() => {
-            mutation.clearError()
-            setConfirming(null)
-          }}
-          onConfirm={() =>
-            void mutation
-              .run(
-                () => deleteWebService(api.baseUrl, id, credential(), api.tenantId),
-                async () => {
-                  setConfirming(null)
-                  await afterWrite()
-                },
-              )
-              .catch(() => {})
-          }
-        >
-          <p>
-            This removes the service, its addresses and its instances. Databases and other resources
-            that it uses stay.
-          </p>
-          {/* The page behind an open dialog cannot be read. */}
-          {mutation.error instanceof Error && (
-            <Notice tone="error">{mutation.error.message}</Notice>
-          )}
-        </ConfirmationDialog>
+        <WebServiceDeletionDialog
+          service={service}
+          onClose={() => setConfirming(null)}
+          onDeleted={afterWrite}
+          onOutdated={onRefresh}
+        />
       )}
     </ResourcePage>
   )

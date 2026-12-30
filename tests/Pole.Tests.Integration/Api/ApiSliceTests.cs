@@ -213,7 +213,7 @@ public sealed class ApiSliceTests(
 
         var response = await Client.PostAsJsonAsync(
             "/api/v1/web-services/",
-            Data.CreateWebServiceRequest(resourceGroup.Id, name: "generated-hostname-web").Body);
+            Data.CreateWebServiceRequest(resourceGroup.Name, name: "generated-hostname-web").Body);
 
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var created = await response.Content.ReadFromJsonAsync<CreateWebServiceResponse>();

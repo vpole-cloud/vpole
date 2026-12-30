@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using MongoDB.Bson;
+using Pole.Actors;
 using Pole.ASP.Helpers;
 using Pole.Database;
 using Pole.Features.Core.Multitenancy;
@@ -28,9 +29,9 @@ public static class RedeployWebService
         public IEndpointRouteBuilder MapRedeployWebServiceEndpoint()
         {
             app.MapPost(
-                    "/{Id}/redeploy",
+                    "/{Name}/redeploy",
                     async (
-                            IMediator mediator, [AsParameters] RedeployWebServiceRequest request,
+                            [FromServices] IMediator mediator, [AsParameters] RedeployWebServiceRequest request,
                             CancellationToken cancellationToken) =>
                         (await mediator.Send(request, cancellationToken)).ToHttpResult(outcome => outcome switch
                         {
@@ -47,11 +48,14 @@ public static class RedeployWebService
 
 [RequiresTenantPermission(WebServicesPermissions.Write)]
 public sealed record RedeployWebServiceRequest(
-    [FromRoute] string Id,
+    [FromRoute] string Name,
     [FromTenantHeader] string TenantId,
     CurrentUser User,
     [FromQuery] long? ExpectedRevision = null
-) : IMediatorRequest<RedeployWebServiceOutcome>, ITenantResourceByIdOperation<WebService>;
+) : IMediatorRequest<RedeployWebServiceOutcome>, ITenantResourceByNameOperation<WebService>
+{
+    string ITenantResourceByNameOperation.ResourceName => Name;
+}
 
 public sealed record RedeployWebServiceResponse(
     string Id,
@@ -63,6 +67,8 @@ public sealed record RedeployWebServiceResponse(
 public union RedeployWebServiceOutcome(RedeployWebServiceResponse, RedeployWebServiceError);
 
 public sealed class RedeployWebServiceHandler(
+    AuthorizedNames authorizedNames,
+    IActorContext actors,
     LoadWebServiceById loadWebServiceById,
     LoadResourceDeploymentSet loadResourceDeploymentSet,
     RequestResourceDeploymentSetApply requestResourceDeploymentSetApply,
@@ -77,9 +83,10 @@ public sealed class RedeployWebServiceHandler(
         RedeployWebServiceRequest request,
         CancellationToken cancellationToken = default)
     {
-        var webService = await loadWebServiceById(request.TenantId, request.Id, cancellationToken);
-        if (webService is null)
-            return Error(new WebServiceLifecycleMutationStateError(new WebServiceNotFound(request.Id)));
+        // The authorized ID, not the name: the name may belong to another service by now.
+        if (authorizedNames.IdOf(request, actors.Current) is not { } webServiceId ||
+            await loadWebServiceById(request.TenantId, webServiceId, cancellationToken) is not { } webService)
+            return Error(new RedeployWebServiceError(new WebServiceNameNotFound(request.Name)));
         if (request.ExpectedRevision != webService.ActiveRevision)
             return Error(new RedeployWebServiceError(new WebServiceUpdateConflict(webService.Id)));
         if (webService.Lifecycle is not ActiveWebServiceLifecycle)
@@ -168,7 +175,6 @@ public sealed class RedeployWebServiceValidator : AbstractValidator<RedeployWebS
 {
     public RedeployWebServiceValidator()
     {
-        RuleFor(request => request.Id).NotEmpty();
         RuleFor(request => request.ExpectedRevision).NotNull().GreaterThan(0);
     }
 }

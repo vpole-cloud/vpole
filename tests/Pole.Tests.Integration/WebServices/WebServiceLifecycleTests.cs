@@ -95,15 +95,12 @@ public sealed class WebServiceLifecycleTests(
         if (gitOwned)
             authority.Managed.Add(("SecretBinding", secret.Bindings.Single().Id));
         var before = await State();
-        var deleted = Assert.IsType<DeleteWebServiceOutcome>(
-            (await Mediator.Send(new DeleteWebServiceRequest(current.Id, current.TenantId, Data.User))).Value);
+        var deleted = await Mediator.Send(Data.DeleteWebService(current.Name));
         if (gitOwned)
         {
-            var error = Assert.IsType<DeleteWebServiceError>(deleted.Value);
             Assert.Equal(
                 WebServiceUpdateConflictReason.SecretBindingsRequireRemoval,
-                Assert.IsType<WebServiceUpdateConflict>(error.Value).Reason);
-            Assert.Equal(409, WebServiceHttpMappings.MapError(error).StatusCode);
+                Assert.IsType<WebServiceUpdateConflict>(deleted.AssertFailure()).Reason);
             Assert.Equal(before, await State());
             var snapshot = await SnapshotAsync(current);
             Assert.IsType<GitLifecycleDependencyRetained>(
@@ -112,7 +109,7 @@ public sealed class WebServiceLifecycleTests(
         }
         else
         {
-            Assert.IsType<DeleteWebServiceResponse>(deleted.Value);
+            deleted.AssertSuccess();
         }
 
         Assert.Single(
@@ -355,18 +352,17 @@ public sealed class WebServiceLifecycleTests(
         Assert.IsType<GitLifecycleDependencyRetained>(
             Assert.IsType<DeclarationReadBlocked>((await RemoveAsync(await SnapshotAsync(current))).Value).Failure);
         Assert.Equal(before, await State());
-        var result = (await Mediator.Send(new DeleteWebServiceRequest(current.Id, current.TenantId, Data.User)))
-            .AssertSuccess<DeleteWebServiceOutcome>();
+        var result = await Mediator.Send(Data.DeleteWebService(current.Name));
         if (managed)
         {
-            var error = Assert.IsType<DeleteWebServiceError>(result.Value);
-            Assert.Equal(binding.Id, Assert.IsType<WebServiceHostnameAttachmentRemovalRequired>(error.Value).BindingId);
-            Assert.Equal(409, WebServiceHttpMappings.MapError(error).StatusCode);
+            Assert.Equal(
+                binding.Id,
+                Assert.IsType<WebServiceHostnameAttachmentRemovalRequired>(result.AssertFailure()).BindingId);
             Assert.Equal(before, await State());
         }
         else
         {
-            Assert.IsType<DeleteWebServiceResponse>(result.Value);
+            result.AssertSuccess();
             Assert.IsType<DeletingWebServiceLifecycle>((await Load(current.Id)).Lifecycle);
         }
     }
@@ -554,15 +550,9 @@ public sealed class WebServiceLifecycleTests(
     private async Task<WebService> CreateService()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var outcome = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "reviewed")))
-            .AssertSuccess<CreateWebServiceOutcome>();
-        if (outcome is CreateWebServiceError error)
-        {
-            var category = error.Value.GetType().Name;
-            throw new XunitException("Fixture creation rejected: " + category);
-        }
-
-        return await Load(Assert.IsType<CreateWebServiceResponse>(outcome.Value).WebServiceId);
+        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Name, "reviewed").ToCommand()))
+            .AssertSuccess();
+        return await Load(created.WebServiceId);
     }
 
     private Task<WebService> Load(string id) => WebServices.Find(item => item.Id == id).SingleAsync();

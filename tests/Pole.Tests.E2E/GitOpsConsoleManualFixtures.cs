@@ -24,12 +24,6 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
             },
             ct);
         var groupId = group.GetProperty("id").GetString()!;
-        var profiles = await AdminJsonAsync(HttpMethod.Get, "/api/v1/platform/compute-profiles?pageSize=200", null, ct);
-        var compute = profiles.GetProperty("items")
-            .EnumerateArray()
-            .Single(item => item.GetProperty("technicalName").GetString() == profile);
-        var targets = await AdminJsonAsync(HttpMethod.Get, "/api/v1/platform/deployment-targets", null, ct);
-        var target = targets.EnumerateArray().Single(item => item.GetProperty("isDefault").GetBoolean());
         var probe = new
         {
             path = "/",
@@ -46,7 +40,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
             new
             {
                 name = ConsoleAdoptedWeb,
-                resourceGroupId = groupId,
+                resourceGroup = ConsoleAdoptedGroup,
                 exposure = "Private",
                 tags = new[] { "e2e" },
                 spec = new
@@ -55,6 +49,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
                     config = new
                     {
                         environmentVariables = new Dictionary<string, string>(),
+                        secretEnvironmentReferences = new { },
                         portMappings = new[]
                         {
                             new { name = "http", servicePort = 80, targetPort = "8080", protocol = "TCP" },
@@ -65,14 +60,12 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
                 },
                 placement = new
                 {
-                    isolationScopeId = group.GetProperty("defaultIsolationScopeId").GetString(),
-                    deploymentTargetId = target.GetProperty("id").GetString(),
-                    computeProfileId = compute.GetProperty("id").GetString(),
+                    computeProfile = profile,
                 },
                 replicas = 1,
             },
             ct);
-        var webId = web.GetProperty("webServiceId").GetString()!;
+        var webId = web.GetProperty("id").GetString()!;
         var secret = await JsonAsync(
             HttpMethod.Post,
             "/api/v1/secrets",

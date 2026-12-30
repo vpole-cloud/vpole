@@ -67,7 +67,11 @@ public sealed class MultiClusterWebServiceE2ETests(
                 var id = await cleanup.CreateAsync(
                     $"delete WebService '{name}'",
                     token => CreateWebServiceAsync(name, resourceGroupId, token),
-                    (created, token) => DeleteTenantResourceAsync($"/api/v1/web-services/{created}", token),
+                    (created, token) => fixture.RequestWebServiceDeletionAsync(
+                        created,
+                        fixture.Alpha,
+                        fixture.Alpha.DefaultTenantId,
+                        token),
                     cancellationToken);
                 cleanup.Defer(
                     $"wait for deletion of WebService '{name}'",
@@ -109,7 +113,7 @@ public sealed class MultiClusterWebServiceE2ETests(
             await SendAsync(
                 fixture.CreateAuthenticatedRequest(
                     HttpMethod.Post,
-                    $"/api/v1/web-services/{webServiceB}/redeploy?expectedRevision=1",
+                    $"/api/v1/web-services/{serviceNameB}/redeploy?expectedRevision=1",
                     fixture.Alpha,
                     fixture.Alpha.DefaultTenantId),
                 cancellationToken);
@@ -269,6 +273,7 @@ public sealed class MultiClusterWebServiceE2ETests(
         string resourceGroupId,
         CancellationToken cancellationToken)
     {
+        var resourceGroup = await fixture.ReadResourceGroupNameAsync(resourceGroupId, cancellationToken);
         using var request = fixture.CreateAuthenticatedRequest(
             HttpMethod.Post,
             "/api/v1/web-services/",
@@ -278,7 +283,7 @@ public sealed class MultiClusterWebServiceE2ETests(
             new
             {
                 name,
-                resourceGroupId,
+                resourceGroup,
                 exposure = "Public",
                 spec = new
                 {
@@ -286,20 +291,18 @@ public sealed class MultiClusterWebServiceE2ETests(
                     config = new
                     {
                         environmentVariables = new Dictionary<string, string>(),
+                        secretEnvironmentReferences = new { },
                         portMappings = new[]
                             { new { servicePort = 80, targetPort = "8080", protocol = "TCP", name = "http" } },
                     },
                     autoscaling = (object?)null,
                     probes = new { startup = Probe(), liveness = Probe(), readiness = Probe() },
                 },
-                placement = new
-                {
-                    isolationScopeId = (string?)null,
-                },
+                placement = new { },
                 replicas = 1,
                 tags = new[] { "e2e", "one-cluster" },
             });
-        return RequiredString(await SendJsonAsync(request, cancellationToken), "webServiceId");
+        return RequiredString(await SendJsonAsync(request, cancellationToken), "id");
     }
 
     private async Task<JsonElement> WaitForPlacementAsync(

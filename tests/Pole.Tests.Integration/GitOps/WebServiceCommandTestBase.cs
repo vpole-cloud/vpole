@@ -57,14 +57,7 @@ public abstract class WebServiceCommandTestBase(
     {
         base.ConfigureServices(services);
         services.AddLogging(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(Leaks));
-        var registered = services.Last(item => item.ServiceType == typeof(LoadSinglePlacement)).ImplementationFactory!;
-        services.AddScoped<LoadSinglePlacement>(provider => async (request, token) =>
-        {
-            var placement = await ((LoadSinglePlacement)registered(provider))(request, token);
-            if (AfterPlacementRead is { } interrupt)
-                await interrupt();
-            return placement;
-        });
+        services.AfterPlacementRead((_, _) => AfterPlacementRead?.Invoke() ?? Task.CompletedTask);
         var apply = services.Last(item => item.ServiceType == typeof(RequestResourceDeploymentSetApply))
             .ImplementationFactory!;
         services.AddScoped<RequestResourceDeploymentSetApply>(provider => async (

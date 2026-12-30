@@ -1,12 +1,14 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Text.Json.Serialization;
 using FluentValidation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using MongoDB.Bson;
+using Pole.Actors;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Quotas.Contracts;
@@ -28,9 +30,9 @@ public static class RollbackWebService
         public IEndpointRouteBuilder MapRollbackWebServiceEndpoint()
         {
             app.MapPost(
-                    "/{Id}/rollback",
+                    "/{Name}/rollback",
                     async (
-                            IMediator mediator, [AsParameters] RollbackWebServiceRequest request,
+                            [FromServices] IMediator mediator, [AsParameters] RollbackWebServiceRequest request,
                             CancellationToken cancellationToken) =>
                         (await mediator.Send(request, cancellationToken)).ToHttpResult(outcome => outcome switch
                         {
@@ -49,13 +51,17 @@ public static class RollbackWebService
 
 [RequiresTenantPermission(WebServicesPermissions.Write)]
 public sealed record RollbackWebServiceRequest(
-    [FromRoute] string Id,
+    [FromRoute] string Name,
     [FromBody] RollbackWebServiceRequestBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<RollbackWebServiceOutcome>, ITenantResourceByIdOperation<WebService>,
-    ITenantStoredTargetsOperation;
+) : IMediatorRequest<RollbackWebServiceOutcome>, ITenantResourceByNameOperation<WebService>,
+    ITenantStoredTargetsOperation
+{
+    string ITenantResourceByNameOperation.ResourceName => Name;
+}
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RollbackWebServiceRequestBody(
     long TargetRevision,
     long? ExpectedRevision = null
@@ -79,6 +85,8 @@ public union RollbackWebServiceOutcome(
     RollbackWebServiceError);
 
 public sealed class RollbackWebServiceHandler(
+    AuthorizedNames authorizedNames,
+    IActorContext actors,
     LoadWebServiceById loadWebServiceById,
     LoadSucceededWebServiceRelease loadSucceededWebServiceRelease,
     LoadResourceDeploymentSet loadResourceDeploymentSet,
@@ -94,17 +102,18 @@ public sealed class RollbackWebServiceHandler(
         RollbackWebServiceRequest request,
         CancellationToken cancellationToken = default)
     {
-        var webService = await loadWebServiceById(request.TenantId, request.Id, cancellationToken);
-        if (webService is null)
-            return Error(new RollbackWebServiceStateError(new WebServiceNotFound(request.Id)));
+        // The authorized ID, not the name: the name may belong to another service by now.
+        if (authorizedNames.IdOf(request, actors.Current) is not { } webServiceId ||
+            await loadWebServiceById(request.TenantId, webServiceId, cancellationToken) is not { } webService)
+            return Error(new RollbackWebServiceError(new WebServiceNameNotFound(request.Name)));
         if (request.Body.ExpectedRevision != webService.ActiveRevision)
             return Error(new RollbackWebServiceError(new WebServiceUpdateConflict(webService.Id)));
         if (webService.Lifecycle is not ActiveWebServiceLifecycle || webService.Spec.Image is not ImageInfo)
             return Error(new RollbackWebServiceStateError(new WebServiceUpdateUnavailable(webService.Id)));
 
         var sourceRelease = await loadSucceededWebServiceRelease(
-            request.TenantId,
-            request.Id,
+            webService.TenantId,
+            webService.Id,
             request.Body.TargetRevision,
             cancellationToken);
         if (sourceRelease is null)
@@ -119,8 +128,7 @@ public sealed class RollbackWebServiceHandler(
                 new RollbackWebServiceStateError(
                     new WebServiceRollbackRevisionNotEligible(webService.Id, request.Body.TargetRevision)));
         if (webService.Exposure.Mode is WebServiceExposureMode.Public &&
-            !CreateWebServiceRequestBodyValidator.HasPublicIngressTarget(
-                sourceRelease.Spec.ToDto().Config.PortMappings))
+            !WebServicePublicIngressPort.Exists(sourceRelease.Spec.Config))
             return new RollbackWebServiceOutcome(
                 new RollbackWebServicePublicSpecIncompatible(webService.Id, sourceRelease.ResourceRevision));
 
@@ -218,7 +226,6 @@ public sealed class RollbackWebServiceValidator : AbstractValidator<RollbackWebS
 {
     public RollbackWebServiceValidator()
     {
-        RuleFor(request => request.Id).NotEmpty();
         RuleFor(request => request.Body.TargetRevision).GreaterThan(0);
         RuleFor(request => request.Body.ExpectedRevision).NotNull().GreaterThan(0);
     }

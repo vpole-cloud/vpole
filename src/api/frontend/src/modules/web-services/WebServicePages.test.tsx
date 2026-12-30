@@ -123,6 +123,7 @@ function respond(input: RequestInfo | URL, init?: RequestInit) {
   const method = init?.method ?? 'GET'
   const { service } = server
   const own = `/web-services/${service.id}`
+  const named = `/web-services/${service.name}`
   if (method !== 'GET') {
     server.writes.push({
       method,
@@ -130,7 +131,7 @@ function respond(input: RequestInfo | URL, init?: RequestInit) {
       body: init?.body ? JSON.parse(init.body as string) : null,
     })
     if (server.refusal) return jsonResponse({ code: server.refusal[1] }, server.refusal[0])
-    if (path === `${own}/rollback` || path === `${own}/redeploy`)
+    if ([`${named}/rollback`, `${named}/redeploy`].includes(path))
       return jsonResponse({ resourceRevision: 15 }, 202)
     if (path.endsWith('/builds')) return jsonResponse({ id: buildId }, 202)
     return requests.unhandled(input, init)
@@ -138,6 +139,8 @@ function respond(input: RequestInfo | URL, init?: RequestInit) {
   server.reads.push(path + url.search)
   const all = Object.values(server.pages).flatMap(({ items }) => items)
   if (path === own) return jsonResponse(service)
+  if (path === `${named}/deletion`)
+    return jsonResponse({ confirmation: null, visible: [], hiddenCount: 0 })
   if (path === `${own}/changes`)
     return jsonResponse({
       ...server.pages[url.searchParams.get('after') ?? ''],
@@ -374,7 +377,7 @@ it('returns to an earlier release with the revision that the reader saw', async 
   expect(server.writes).toEqual([
     {
       method: 'POST',
-      path: `/web-services/${server.service.id}/rollback`,
+      path: `/web-services/${server.service.name}/rollback`,
       body: { targetRevision: 12, expectedRevision: 14 },
     },
   ])
@@ -454,7 +457,7 @@ it('deploys the current configuration again from the menu and says so', async ()
   expect(main()).toContain('It does not build the source again.')
   await click('Deploy again', 'main dialog')
   expect(server.writes.map(({ path }) => path)).toEqual([
-    `/web-services/${server.service.id}/redeploy?expectedRevision=14`,
+    `/web-services/${server.service.name}/redeploy?expectedRevision=14`,
   ])
   expect(container.textContent).toContain('Release 15 of sample was accepted.')
   expect(container.querySelector('dialog')).toBeNull()
@@ -728,8 +731,8 @@ describe('Overview', () => {
     ]
     server.connections[1].status = 'Failed'
     server.service.spec.config.secretEnvironmentReferences = {
-      ONE: { secretId: 'secret', key: 'one' },
-      TWO: { secretId: 'secret', key: 'two' },
+      ONE: { secretId: 'secret', secret: 'shared', key: 'one' },
+      TWO: { secretId: 'secret', secret: 'shared', key: 'two' },
     }
     await open(overview())
     expect(panel('Uses')).toMatch(/orders-db.*Connected.*gone.*Not connected.*Values of 1 secret$/)

@@ -54,13 +54,13 @@ public sealed class WebServiceStoredNameTests(
     public async Task Deletion_finishes_after_the_apply_failed_for_good(string name)
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
+        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Name).ToCommand())).AssertSuccess();
         await Fixture.Database
             .WebServices()
             .UpdateOneAsync(
                 item => item.Id == created.WebServiceId,
                 Builders<WebService>.Update.Set(item => item.Name, name));
-        await MakeCellReadyAsync(created.Placement.DeploymentId);
+        await MakeCellReadyAsync(created.Placement!.DeploymentId);
 
         await ReconcileAsync(created.Placement.DeploymentId);
 
@@ -69,8 +69,7 @@ public sealed class WebServiceStoredNameTests(
         Assert.Equal("WebServiceNameInvalid", failed.FailureCode);
         Assert.False(failed.Retryable);
 
-        (await Mediator.Send(new DeleteWebServiceRequest(created.WebServiceId, Data.TenantId, Data.User)))
-            .AssertSuccess();
+        (await Mediator.Send(Data.DeleteWebService(name))).AssertSuccess();
         await ReconcileAsync(created.Placement.DeploymentId);
         Assert.IsType<DeletedResourceDeploymentState>((await LoadAsync(created.Placement.DeploymentId)).State);
         (await Services.GetRequiredService<FinalizeWebServiceDeletion>()(Data.TenantId, created.WebServiceId))

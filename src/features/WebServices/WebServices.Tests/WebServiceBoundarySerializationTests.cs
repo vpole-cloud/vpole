@@ -8,6 +8,7 @@ using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using Pole.ASP.Helpers;
 using Pole.Features.Events.Abstractions;
+using Pole.Features.WebServices.Application.Commands;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Endpoints;
 using Pole.Features.WebServices.Domain;
@@ -22,7 +23,7 @@ public sealed class WebServiceBoundarySerializationTests
     public void Pending_image_DTO_has_no_placeholder_and_request_metadata_cannot_supply_delivery_authority()
     {
         var configurationId = ObjectId.GenerateNewId().ToString();
-        var spec = WebServiceTestData.CreateSpec().ToDomain() with
+        var spec = WebServiceTestData.CreateSpec() with
         {
             Image = WebServiceImageFactory.Pending(configurationId),
         };
@@ -33,9 +34,8 @@ public sealed class WebServiceBoundarySerializationTests
         var restored = JsonSerializer.Deserialize<WebServiceSpecDto>(JsonSerializer.Serialize(dto))!;
         Assert.Null(restored.Image);
         Assert.Equal(dto.ImageAuthority, restored.ImageAuthority);
-        Assert.IsType<UnboundSourceBuildImage>(restored.ToDomain().Image);
 
-        var direct = WebServiceTestData.CreateSpec().ToDomain();
+        var direct = WebServiceTestData.CreateSpec();
         var artifact = DeliveredSourceBuildImage.Create(
             configurationId,
             Assert.IsType<ImageInfo>(direct.Image),
@@ -44,7 +44,7 @@ public sealed class WebServiceBoundarySerializationTests
             1);
         var deliveredDto = (direct with { Image = artifact }).ToDto();
         Assert.Equal(artifact.Digest, deliveredDto.ImageAuthority!.Digest);
-        Assert.IsType<ImageInfo>(deliveredDto.ToDomain().Image);
+        Assert.Equal(new ImageInfoDto("docker.io", "nginx", "1.27"), deliveredDto.Image);
         Assert.DoesNotContain("secretName", JsonSerializer.Serialize(deliveredDto), StringComparison.OrdinalIgnoreCase);
     }
 
@@ -67,7 +67,19 @@ public sealed class WebServiceBoundarySerializationTests
         var restored = JsonSerializer.Deserialize<WebServiceConfigDto>(
             json,
             new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-        var domain = restored.ToDomain();
+        Assert.Equal(id, restored.ConnectionEnvironmentReferences["PGHOST"].ConnectionId);
+        Assert.Equal("password", restored.SecretEnvironmentReferences["PGPASSWORD"].Key);
+        var domain = new WebServiceConfig
+        {
+            EnvironmentVariables = ImmutableDictionary<string, string>.Empty,
+            PortMappings = [],
+            ConnectionEnvironmentReferences = ImmutableDictionary<string, ConnectionEnvironmentReference>.Empty.Add(
+                "PGHOST",
+                new ConnectionEnvironmentReference(id, "Host", null)),
+            SecretEnvironmentReferences = ImmutableDictionary<string, SecretEnvironmentReference>.Empty.Add(
+                "PGPASSWORD",
+                new SecretEnvironmentReference(id, "password")),
+        };
         var bson = domain.ToBsonDocument();
         var roundTrip = BsonSerializer.Deserialize<WebServiceConfig>(bson);
         Assert.Equal(id, roundTrip.ConnectionEnvironmentReferences["PGHOST"].ConnectionId);
@@ -78,23 +90,21 @@ public sealed class WebServiceBoundarySerializationTests
         var legacy = BsonSerializer.Deserialize<WebServiceConfig>(bson);
         Assert.Empty(legacy.ConnectionEnvironmentReferences);
         Assert.Empty(legacy.SecretEnvironmentReferences);
-        var absent = JsonSerializer.Deserialize<WebServiceConfigDto>(
-            "{\"environmentVariables\":{},\"portMappings\":[]}",
-            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-        Assert.Empty(absent.ToDomain().SecretEnvironmentReferences);
     }
 
     [Fact]
     public void Metrics_are_off_when_absent_and_use_the_default_path()
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-        var json = JsonSerializer.SerializeToNode(WebServiceTestData.CreateSpec(), options)!.AsObject();
+        var json = JsonSerializer.SerializeToNode(WebServiceTestData.CommandSpec(), options)!.AsObject();
         json.Remove("metrics");
-        var absent = json.Deserialize<WebServiceSpecDto>(options)!.ToDomain();
-        Assert.Null(absent.Metrics);
+        Assert.Null(json.Deserialize<WebServiceCommandSpec>(options)!.Metrics);
 
         json["metrics"] = new JsonObject { ["port"] = 9090 };
-        var declared = json.Deserialize<WebServiceSpecDto>(options)!.ToDomain();
+        var declared = json.Deserialize<WebServiceCommandSpec>(options)!.ToDomain(
+            new UnboundSourceBuildImage(),
+            ImmutableDictionary<string, SecretEnvironmentReference>.Empty,
+            ImmutableDictionary<string, ConnectionEnvironmentReference>.Empty);
         Assert.Equal(new WebServiceMetrics(9090, "/metrics"), declared.Metrics);
         Assert.Equal(new WebServiceMetricsDto(9090), declared.ToDto().Metrics);
         Assert.Equal(new WebServiceMetricsSnapshot(9090, "/metrics"), declared.ToSnapshot().Metrics);
@@ -121,8 +131,8 @@ public sealed class WebServiceBoundarySerializationTests
         string? path,
         string field)
     {
-        var result = new WebServiceSpecDtoValidator().Validate(
-            WebServiceTestData.CreateSpec() with { Metrics = new WebServiceMetricsDto(port, path!) });
+        var result = new WebServiceCommandSpecValidator().Validate(
+            WebServiceTestData.CommandSpec() with { Metrics = new WebServiceMetricsDto(port, path!) });
 
         Assert.Equal(field, Assert.Single(result.Errors).PropertyName);
     }
@@ -133,8 +143,8 @@ public sealed class WebServiceBoundarySerializationTests
     [InlineData(201, false)]
     public void Metrics_path_length_is_limited(int length, bool valid) => Assert.Equal(
         valid,
-        new WebServiceSpecDtoValidator().Validate(
-                WebServiceTestData.CreateSpec() with
+        new WebServiceCommandSpecValidator().Validate(
+                WebServiceTestData.CommandSpec() with
                 {
                     Metrics = new WebServiceMetricsDto(9090, "/" + new string('a', length - 1)),
                 })
@@ -142,45 +152,46 @@ public sealed class WebServiceBoundarySerializationTests
 
     [Theory]
     [InlineData("collision")]
-    [InlineData("native-name")]
+    [InlineData("secret-key")]
     [InlineData("invalid-kind")]
     [InlineData("unexpected-key")]
-    public void Reference_validation_rejects_collisions_native_identity_and_invalid_field_shape(string failure)
+    public void Reference_validation_rejects_collisions_and_invalid_field_shapes(string failure)
     {
-        var config = new WebServiceConfigDto
-        {
-            EnvironmentVariables = ImmutableDictionary<string, string>.Empty,
-            PortMappings = [],
-            ConnectionEnvironmentReferences = ImmutableDictionary<string, ConnectionEnvironmentReferenceDto>.Empty.Add(
+        var config = new WebServiceConfiguration(
+            ImmutableDictionary<string, string>.Empty,
+            [],
+            ImmutableDictionary<string, WebServiceSecretKey>.Empty,
+            ImmutableDictionary<string, WebServiceConnectionValue>.Empty.Add(
                 "HOST",
-                new ConnectionEnvironmentReferenceDto(ObjectId.GenerateNewId().ToString(), "Host")),
-            SecretEnvironmentReferences = ImmutableDictionary<string, SecretEnvironmentReferenceDto>.Empty,
-        };
-        config = failure switch
-        {
-            "collision" => config with { EnvironmentVariables = config.EnvironmentVariables.Add("HOST", "literal") },
-            "native-name" => config with
-            {
-                SecretEnvironmentReferences = config.SecretEnvironmentReferences.Add(
-                    "PASSWORD",
-                    new SecretEnvironmentReferenceDto("native-secret-name", "password")),
-            },
-            "invalid-kind" => config with
-            {
-                ConnectionEnvironmentReferences = config.ConnectionEnvironmentReferences.SetItem(
-                    "HOST",
-                    new ConnectionEnvironmentReferenceDto(ObjectId.GenerateNewId().ToString(), "Address")),
-            },
-            _ => config with
-            {
-                ConnectionEnvironmentReferences = config.ConnectionEnvironmentReferences.SetItem(
-                    "HOST",
-                    new ConnectionEnvironmentReferenceDto(ObjectId.GenerateNewId().ToString(), "Host", "database")),
-            },
-        };
+                new WebServiceConnectionValue("database", "Host")));
+        Assert.True(IsValid(config));
+
         Assert.False(
-            new WebServiceSpecDtoValidator().Validate(WebServiceTestData.CreateSpec() with { Config = config })
-                .IsValid);
+            IsValid(
+                failure switch
+                {
+                    "collision" => config with
+                    {
+                        EnvironmentVariables = config.EnvironmentVariables.Add("HOST", "literal"),
+                    },
+                    "secret-key" => config with
+                    {
+                        SecretEnvironmentReferences = config.SecretEnvironmentReferences.Add(
+                            "PASSWORD",
+                            new WebServiceSecretKey("database-password", "not/a/key")),
+                    },
+                    "invalid-kind" => WithHost(new WebServiceConnectionValue("database", "Address")),
+                    _ => WithHost(new WebServiceConnectionValue("database", "Host", "database")),
+                }));
+
+        WebServiceConfiguration WithHost(WebServiceConnectionValue value) => config with
+        {
+            ConnectionEnvironmentReferences = config.ConnectionEnvironmentReferences!.SetItem("HOST", value),
+        };
+
+        static bool IsValid(WebServiceConfiguration config) => new WebServiceCommandSpecValidator()
+            .Validate(WebServiceTestData.CommandSpec() with { Config = config })
+            .IsValid;
     }
 
     [Fact]
@@ -199,27 +210,55 @@ public sealed class WebServiceBoundarySerializationTests
     [Fact]
     public void CreateRequest_PublicValidationSafelyRejectsMissingSpecAndNonTcpRoute()
     {
-        var validator = new CreateWebServiceRequestBodyValidator();
-        var missingSpec = new CreateWebServiceRequestBody(
+        var validator = new CreateWebServiceValidator();
+        var valid = new CreateWebService(
+            WebServiceTestData.TenantId,
             "api",
-            "507f1f77bcf86cd799439011",
-            null!,
-            null!,
-            ImmutableHashSet<string>.Empty,
-            WebServiceExposureMode.Public);
-        var nonTcpRoute = missingSpec with
-        {
-            Spec = WebServiceTestData.CreateSpec() with
-            {
-                Config = WebServiceTestData.CreateSpec().Config with
-                {
-                    PortMappings = [new PortMappingDto(80, "8080", "UDP", "http")],
-                },
-            },
-        };
+            "applications",
+            WebServiceCreationMode.Image,
+            WebServiceTestData.CommandSpec(),
+            [],
+            WebServiceExposureMode.Public,
+            Replicas: 1);
+        var spec = valid.Spec;
 
-        Assert.False(validator.Validate(missingSpec).IsValid);
-        Assert.False(validator.Validate(nonTcpRoute).IsValid);
+        Assert.True(validator.Validate(valid).IsValid);
+        Assert.False(validator.Validate(valid with { Spec = null! }).IsValid);
+        Assert.False(validator.Validate(valid with { Spec = spec with { Config = null! } }).IsValid);
+        Assert.False(
+            validator.Validate(
+                    valid with
+                    {
+                        Spec = spec with
+                        {
+                            Config = spec.Config with
+                            {
+                                PortMappings = [new PortMappingDto(80, "8080", "UDP", "http")],
+                            },
+                        },
+                    })
+                .IsValid);
+    }
+
+    [Theory]
+    [InlineData(WebServiceCreationMode.Image, false)]
+    [InlineData(WebServiceCreationMode.SourceBuild, true)]
+    public void A_creation_names_an_image_exactly_when_no_build_delivers_it(WebServiceCreationMode mode, bool image)
+    {
+        var command = new CreateWebService(
+            WebServiceTestData.TenantId,
+            "api",
+            "applications",
+            mode,
+            WebServiceTestData.CommandSpec(),
+            [],
+            WebServiceExposureMode.Private,
+            Replicas: 1);
+        var without = command with { Spec = command.Spec with { Image = null } };
+        var validator = new CreateWebServiceValidator();
+
+        Assert.False(validator.Validate(image ? command : without).IsValid);
+        Assert.True(validator.Validate(image ? without : command).IsValid);
     }
 
     [Fact]
@@ -267,7 +306,7 @@ public sealed class WebServiceBoundarySerializationTests
 
         var eventOwnedProbeShape = JsonSerializer.SerializeToNode(spec.Probes, EventExtensions.SerializerOptions);
         var previousSharedProbeShape = JsonSerializer.SerializeToNode(
-            WebServiceTestData.CreateSpec().ToDomain().Probes,
+            WebServiceTestData.CreateSpec().Probes,
             EventExtensions.SerializerOptions);
         Assert.True(JsonNode.DeepEquals(previousSharedProbeShape, eventOwnedProbeShape));
     }
@@ -282,7 +321,7 @@ public sealed class WebServiceBoundarySerializationTests
             WebServiceReleaseAction.Create,
             "test-user",
             "test-user@example.test",
-            WebServiceTestData.CreateSpec().ToDomain(),
+            WebServiceTestData.CreateSpec(),
             new WebServiceReleaseDeployment(
                 "deployment-1",
                 "target-1",

@@ -54,15 +54,6 @@ public static class ResultAssertionExtensions
         };
 
 
-    public static CreateWebServiceResponse AssertSuccess(this MediatorResult<CreateWebServiceOutcome> result) =>
-        result.AssertSuccess<CreateWebServiceOutcome>().AssertSuccess();
-
-    public static CreateWebServiceError AssertFailure(this MediatorResult<CreateWebServiceOutcome> result) =>
-        result.AssertSuccess<CreateWebServiceOutcome>().AssertFailure();
-
-    public static UpdateWebServiceResponse AssertSuccess(this MediatorResult<UpdateWebServiceOutcome> result) =>
-        result.AssertSuccess<UpdateWebServiceOutcome>().AssertSuccess();
-
     public static RollbackWebServiceResponse AssertSuccess(this MediatorResult<RollbackWebServiceOutcome> result) =>
         result.AssertSuccess<RollbackWebServiceOutcome>().AssertSuccess();
 
@@ -74,27 +65,6 @@ public static class ResultAssertionExtensions
 
     public static WebServiceNotFound AssertFailure(this MediatorResult<GetWebServiceReleasesOutcome> result) =>
         result.AssertSuccess<GetWebServiceReleasesOutcome>().AssertFailure();
-
-    public static DeleteWebServiceResponse AssertSuccess(this MediatorResult<DeleteWebServiceOutcome> result) =>
-        result.AssertSuccess<DeleteWebServiceOutcome>().AssertSuccess();
-
-    public static CreateWebServiceResponse AssertSuccess(this CreateWebServiceOutcome outcome) => outcome switch
-    {
-        CreateWebServiceResponse success => success,
-        CreateWebServiceError error => UnexpectedError<CreateWebServiceResponse>(error),
-    };
-
-    public static CreateWebServiceError AssertFailure(this CreateWebServiceOutcome outcome) => outcome switch
-    {
-        CreateWebServiceResponse success => UnexpectedSuccess<CreateWebServiceError>(success),
-        CreateWebServiceError error => error,
-    };
-
-    public static UpdateWebServiceResponse AssertSuccess(this UpdateWebServiceOutcome outcome) => outcome switch
-    {
-        UpdateWebServiceResponse success => success,
-        UpdateWebServiceError error => UnexpectedError<UpdateWebServiceResponse>(error),
-    };
 
     public static RollbackWebServiceResponse AssertSuccess(this RollbackWebServiceOutcome outcome) => outcome switch
     {
@@ -121,12 +91,6 @@ public static class ResultAssertionExtensions
     {
         WebServiceReleaseHistoryDto success => UnexpectedSuccess<WebServiceNotFound>(success),
         WebServiceNotFound error => error,
-    };
-
-    public static DeleteWebServiceResponse AssertSuccess(this DeleteWebServiceOutcome outcome) => outcome switch
-    {
-        DeleteWebServiceResponse success => success,
-        DeleteWebServiceError error => UnexpectedError<DeleteWebServiceResponse>(error),
     };
 
     private static TSuccess UnexpectedError<TSuccess>(object error)

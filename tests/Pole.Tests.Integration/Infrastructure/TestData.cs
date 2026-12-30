@@ -58,21 +58,17 @@ public static class TestData
         user);
 
     public static CreateWebServiceRequest CreateWebServiceRequest(
-        string resourceGroupId,
+        string resourceGroup,
         string tenantId,
-        string actorUserId,
-        string actorEmail,
         string name = "web-api") => new(
         new CreateWebServiceRequestBody(
             Name: name,
-            ResourceGroupId: resourceGroupId,
-            Spec: ValidWebServiceSpec(),
-            Placement: new WebServicePlacementRequest(),
+            ResourceGroup: resourceGroup,
+            Spec: ValidWebServiceSpec().ToCommand(),
             Tags: ImmutableHashSet<string>.Empty,
             Exposure: WebServiceExposureMode.Public,
             Replicas: 2),
-        tenantId,
-        new CurrentUser(actorUserId, actorEmail));
+        tenantId);
 
     public static WebServiceSpecDto ValidWebServiceSpec() => new(
         Image: new ImageInfoDto("docker.io", "nginx", "1.27"),

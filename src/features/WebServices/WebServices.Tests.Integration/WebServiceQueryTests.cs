@@ -37,8 +37,8 @@ public sealed class WebServiceQueryTests(
         using var services = WebServicesTestHost.Create(fixture, _platform);
         using var scope = services.CreateScope();
         var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
-        (await mediator.Send(WebServiceTestData.Create(_platform.GroupId, "api-alpha"))).AssertSuccess();
-        (await mediator.Send(WebServiceTestData.Create(_platform.GroupId, "api-beta"))).AssertSuccess();
+        await scope.ServiceProvider.CreateServiceAsync(_platform, name: "api-alpha");
+        await scope.ServiceProvider.CreateServiceAsync(_platform, name: "api-beta");
         var result = await mediator.Send(
             new GetWebServicesRequest
             {
@@ -119,7 +119,7 @@ public sealed class WebServiceQueryTests(
         tenantId,
         groupId ?? _platform.GroupId,
         _platform.IsolationScopeId,
-        WebServiceTestData.Spec().ToDomain(),
+        WebServiceTestData.Spec(),
         WebServiceExposure.Create(),
         WebServiceFactory.DefaultOptions);
 }

@@ -207,7 +207,7 @@ public sealed class RealtimeObservationBrowserE2ETests(
             new
             {
                 name,
-                resourceGroupId = groupId,
+                resourceGroup = name,
                 exposure = "Private",
                 tags = new[] { "e2e" },
                 spec = new
@@ -221,6 +221,7 @@ public sealed class RealtimeObservationBrowserE2ETests(
                     config = new
                     {
                         environmentVariables = new Dictionary<string, string>(),
+                        secretEnvironmentReferences = new { },
                         portMappings = new[]
                             { new { servicePort = 80, targetPort = "8080", protocol = "TCP", name = "http" } },
                     },
@@ -236,7 +237,7 @@ public sealed class RealtimeObservationBrowserE2ETests(
                 replicas = 1,
             },
             ct);
-        var id = Text(created, "webServiceId");
+        var id = Text(created, "id");
         resources.Defer("delete observation service", cleanup => DeleteServiceAsync(id, cleanup));
         return new OwnedService(id, groupId, name);
     }
@@ -270,7 +271,7 @@ public sealed class RealtimeObservationBrowserE2ETests(
     private async Task DeleteServiceAsync(string id, CancellationToken ct)
     {
         using var timing = _timings.Measure("e2e.cleanup.DeleteServiceAsync");
-        await DeleteAsync($"/api/v1/web-services/{id}", ct);
+        await fixture.RequestWebServiceDeletionAsync(id, fixture.Alpha, fixture.Alpha.DefaultTenantId, ct);
         await WaitUntilAsync(
             async probeCancellation =>
             {

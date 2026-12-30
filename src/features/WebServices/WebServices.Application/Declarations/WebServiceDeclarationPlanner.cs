@@ -243,8 +243,11 @@ internal sealed class WebServiceDeclarationPlanner(
 
         if (current.Lifecycle is DeletingWebServiceLifecycle)
             return PlanningBlocked(WebServiceDeclarationError.ResourceDeleting);
+        // Another service with this name was made by a user. The accepted one always has these names.
         if (current.DeclaredPlacement is null)
-            return PlanningBlocked(WebServiceDeclarationError.PreparedPlacementIdentityUnavailable);
+            return current.Id == operation.ResourceId
+                ? PlanningBlocked(WebServiceDeclarationError.PreparedPlacementIdentityUnavailable)
+                : new DeclarationReadBlocked(new DeclarationAdoptionRequired());
 
         var loaded = await loadPlanningPlacements(
             new ResourceDeploymentPlanningRequest(

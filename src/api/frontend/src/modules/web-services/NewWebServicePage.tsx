@@ -4,6 +4,7 @@
 import { useRef, useState } from 'react'
 import { validationMessage } from '../../api'
 import { useResourceChoices } from '../../data/useResourceChoices'
+import { fieldRefusal } from '../../data/fieldRefusal'
 import { quotaRefusal } from '../../data/quotaRefusal'
 import type { Requirement } from '../../data/requirements'
 import { useAppServices } from '../../shell/AppContext'
@@ -105,8 +106,17 @@ function NewWebServiceForm() {
     computeProfileId: settings.computeProfileId,
     withoutStorage: true,
   })
-  const { requirements, groups, scopes, cluster, compute, group, isolation, computeProfile } =
-    choices
+  const {
+    requirements,
+    groups,
+    scopes,
+    cluster,
+    compute,
+    group,
+    isolation,
+    computeProfile,
+    names,
+  } = choices
   const mayBuild = tenant.can(sourceBuildPermissions.write, { resourceGroupId: group })
   const code = useCode({ canUse: offersGit, active: mode === 'git' })
   const [ownName, setOwnName] = useState<string | null>(null)
@@ -236,7 +246,7 @@ function NewWebServiceForm() {
     setShownError(error)
     if (
       moreSettings.some((item) => settingRefusal(error, [item], sent, settings)) ||
-      validationMessage(error, 'placement') ||
+      fieldRefusal(error, 'placement.isolationScope') ||
       validationMessage(error, 'spec.config') ||
       validationMessage(error, 'spec.probes')
     )
@@ -271,13 +281,16 @@ function NewWebServiceForm() {
       .submit(
         {
           name: name.trim(),
-          resourceGroupId: group,
-          isolationScopeId: isolation,
-          computeProfileId: computeProfile,
+          resourceGroup: names.resourceGroup,
+          placement: {
+            isolationScope: names.isolationScope,
+            computeProfile: names.computeProfile,
+          },
           replicas: Number(settings.instances),
           exposure: settings.exposure,
           spec: specOf(service, draft),
         },
+        group,
         mode,
         mode === 'git'
           ? {
@@ -443,8 +456,8 @@ function NewWebServiceForm() {
                   Your access does not allow builds in this group. Select another one.
                 </span>
               )}
-              {validationMessage(error, 'resourceGroupId') && (
-                <span className="field-error">{validationMessage(error, 'resourceGroupId')}</span>
+              {validationMessage(error, 'resourceGroup') && (
+                <span className="field-error">{validationMessage(error, 'resourceGroup')}</span>
               )}
             </Field>
             {text('Application port', ['targetPort'], {
@@ -527,9 +540,9 @@ function NewWebServiceForm() {
                     </option>
                   ))}
                 </select>
-                {validationMessage(error, 'placement.isolationScopeId') && (
+                {fieldRefusal(error, 'placement.isolationScope') && (
                   <span className="field-error">
-                    {validationMessage(error, 'placement.isolationScopeId')}
+                    {fieldRefusal(error, 'placement.isolationScope')}
                   </span>
                 )}
               </Field>

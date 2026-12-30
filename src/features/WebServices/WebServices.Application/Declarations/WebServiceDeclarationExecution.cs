@@ -172,6 +172,7 @@ internal sealed class WebServiceDeclarationExecution(
                 WebServiceReference.ComputeProfile => WebServiceDeclarationError.ComputeProfileUnavailable,
                 _ => throw new ArgumentOutOfRangeException(nameof(error)),
             }),
+        ResourceGroupOwnershipError => Rejected(operation, WebServiceDeclarationError.ResourceGroupUnavailable),
         ComputeProfileResolutionError => Rejected(operation, WebServiceDeclarationError.ComputeProfileUnavailable),
         DeploymentTargetNewWorkloadAdmissionError => Rejected(
             operation,

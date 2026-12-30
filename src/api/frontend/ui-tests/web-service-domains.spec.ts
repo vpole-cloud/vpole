@@ -56,6 +56,7 @@ const declaration = {
   configurationApplied: true,
 }
 const service = `/api/v1/web-services/${checkout.id}`
+const written = `/api/v1/web-services/${checkout.name}`
 const list = `${service}/hostnames`
 const changes = '/api/v1/web-services/checkout/hostnames'
 const settingsPage = `/web-services/${checkout.id}/configuration`
@@ -168,7 +169,7 @@ test('an address is added with the keyboard, and shows that it is not ready yet'
   await expect(row(page, 'pay.shop.example.com')).toContainText('Being set up')
   await expect(row(page, own.hostname)).toContainText('Set up')
   await expect(page.getByLabel('Tag')).toHaveValue('next')
-  expect(api.requestsTo('PUT', service)).toEqual([])
+  expect(api.requestsTo('PUT', written)).toEqual([])
 })
 
 test('an incomplete address is not sent and says at each field what is missing', async ({
@@ -386,7 +387,7 @@ test('an address that somebody types can be discarded after the service became p
 
 test('a private service with an added address says what to remove first', async ({ page, api }) => {
   world(api)
-  api.on('PUT', service, () => ({
+  api.on('PUT', written, () => ({
     status: 409,
     body: {
       title: 'A configured dependency is unavailable',

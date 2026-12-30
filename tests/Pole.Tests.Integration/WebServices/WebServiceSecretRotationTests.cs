@@ -91,6 +91,24 @@ public sealed class WebServiceSecretRotationTests(
             });
     }
 
+    [Fact]
+    public async Task A_read_names_the_Secret_beside_its_ID_until_it_is_gone()
+    {
+        var (service, secret) = await CreateServiceWithSecretAsync();
+
+        Assert.Equal(
+            new SecretEnvironmentReferenceDto(secret.Id, "token", "service-secret"),
+            (await ReadAsync(service.Id)).Spec.Config.SecretEnvironmentReferences["TOKEN"]);
+
+        await Fixture.Database.GetCollection<Secret>("Secrets").DeleteOneAsync(item => item.Id == secret.Id);
+        Assert.Equal(
+            new SecretEnvironmentReferenceDto(secret.Id, "token"),
+            (await ReadAsync(service.Id)).Spec.Config.SecretEnvironmentReferences["TOKEN"]);
+    }
+
+    private async Task<WebServiceDto> ReadAsync(string id) => Assert.IsType<WebServiceDto>(
+        (await Mediator.Send(new GetWebServiceByIdRequest(id, Data.TenantId))).AssertHandlerOutcome().Value);
+
     public override async Task DisposeAsync()
     {
         await base.DisposeAsync();
@@ -110,12 +128,12 @@ public sealed class WebServiceSecretRotationTests(
     private async Task<(WebService Service, Secret Secret)> CreateServiceWithSecretAsync()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var request = Data.CreateWebServiceRequest(group.Id);
+        var request = Data.CreateWebServiceRequest(group.Name);
         var created = (await Mediator.Send(
-            request with
+            (request with
             {
                 Body = request.Body with { Exposure = WebServiceExposureMode.Private },
-            })).AssertSuccess();
+            }).ToCommand())).AssertSuccess();
         var secret = Assert.IsType<Secret>(
             await new SecretUserCommands(Services, Data.User).CreateAsync(
                 group.TenantId,
@@ -128,26 +146,24 @@ public sealed class WebServiceSecretRotationTests(
                 group.TenantId,
                 secret.Id,
                 created.WebServiceId));
+        var spec = TestData.ValidWebServiceSpec();
         (await Mediator.Send(
-            new UpdateWebServiceRequest(
-                created.WebServiceId,
-                new UpdateWebServiceRequestBody(
-                    request.Body.Spec with
+            Data.UpdateWebService(
+                "web-api",
+                spec with
+                {
+                    Config = spec.Config with
                     {
-                        Config = request.Body.Spec.Config with
-                        {
-                            EnvironmentVariables = ImmutableDictionary<string, string>.Empty.Add("MODE", PlainValue),
-                            SecretEnvironmentReferences
-                            = ImmutableDictionary<string, SecretEnvironmentReferenceDto>.Empty.Add(
-                                "TOKEN",
-                                new SecretEnvironmentReferenceDto(secret.Id, "token")),
-                        },
+                        EnvironmentVariables = ImmutableDictionary<string, string>.Empty.Add("MODE", PlainValue),
+                        SecretEnvironmentReferences
+                        = ImmutableDictionary<string, SecretEnvironmentReferenceDto>.Empty.Add(
+                            "TOKEN",
+                            new SecretEnvironmentReferenceDto(secret.Id, "token")),
                     },
-                    request.Body.Tags,
-                    WebServiceExposureMode.Private,
-                    Replicas: 2),
-                group.TenantId,
-                Data.User))).AssertSuccess();
+                },
+                exposure: WebServiceExposureMode.Private,
+                tags: request.Body.Tags,
+                secrets: new Dictionary<string, string> { [secret.Id] = "service-secret" }))).AssertSuccess();
         var service = await Fixture.Database.WebServices().Find(item => item.Id == created.WebServiceId).SingleAsync();
         return (service, secret);
     }

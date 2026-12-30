@@ -76,7 +76,7 @@ public sealed class TenantWorkspaceBrowserE2ETests(
                 new
                 {
                     name = alphaName,
-                    resourceGroupId = alphaGroup,
+                    resourceGroup = alphaName,
                     exposure = "Private",
                     tags = new[] { "e2e" },
                     spec = new
@@ -88,6 +88,7 @@ public sealed class TenantWorkspaceBrowserE2ETests(
                         config = new
                         {
                             environmentVariables = new Dictionary<string, string>(),
+                            secretEnvironmentReferences = new { },
                             portMappings = new[]
                                 { new { name = "http", servicePort = 80, targetPort = "8080", protocol = "TCP" } },
                         },
@@ -98,13 +99,13 @@ public sealed class TenantWorkspaceBrowserE2ETests(
                     replicas = 1,
                 },
                 ct);
-            var serviceId = Text(created, "webServiceId");
+            var serviceId = Text(created, "id");
             resources.Defer("delete Alpha viewer service", token => DeleteServiceAsync(serviceId, alphaTenant, token));
             await fixture.WaitForNamespaceCreationAsync(alphaGroup, ct);
             await fixture.WaitForWebServiceReadyAsync(alphaGroup, alphaName, ct);
             using (var denied = fixture.CreateAuthenticatedRequest(
                        HttpMethod.Delete,
-                       $"/api/v1/web-services/{serviceId}",
+                       $"/api/v1/web-services/{alphaName}",
                        fixture.Beta,
                        alphaTenant))
             using (var response = await fixture.Api.SendAsync(denied, ct))
@@ -370,7 +371,7 @@ public sealed class TenantWorkspaceBrowserE2ETests(
         CancellationToken ct)
     {
         using var timing = _timings.Measure("e2e.cleanup.DeleteServiceAsync");
-        await DeleteAsync($"/api/v1/web-services/{id}", fixture.Alpha, tenant, ct);
+        await fixture.RequestWebServiceDeletionAsync(id, fixture.Alpha, tenant, ct);
         while (true)
         {
             using var request = fixture.CreateAuthenticatedRequest(

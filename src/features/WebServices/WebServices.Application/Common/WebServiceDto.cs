@@ -4,12 +4,14 @@
 // ReSharper disable MemberCanBePrivate.Global
 
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 using MongoDB.Bson;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.Request;
 using Pole.Features.Shared.Models;
 using Pole.Features.WebServices.Domain;
+using Pole.Features.WebServices.Application.Queries;
 
 namespace Pole.Features.WebServices.Application.Common;
 
@@ -111,6 +113,7 @@ public sealed record WebServiceSpecDto(
     WebServiceMetricsDto? Metrics = null
 );
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WebServiceMetricsDto(
     int Port,
     string Path = WebServiceMetrics.DefaultPath
@@ -124,23 +127,27 @@ public sealed record WebServiceImageAuthorityDto(
     string? Digest
 );
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record AutoscalingSpecDto(
     int MinReplicas,
     int MaxReplicas,
     AutoscalingMetricDto Metric
 );
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record AutoscalingMetricDto(
     string Type,
     int TargetAverageUtilization
 );
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public record ProbeSpecDto(
     ProbeConfigDto Startup,
     ProbeConfigDto Liveness,
     ProbeConfigDto Readiness
 );
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public record ProbeConfigDto(
     string Path,
     string Port,
@@ -163,17 +170,22 @@ public sealed record WebServiceConfigDto
         = ImmutableDictionary<string, SecretEnvironmentReferenceDto>.Empty;
 }
 
+/// <param name="Connection">The name of the connection. Null when it is gone or the caller may not read it.</param>
 public sealed record ConnectionEnvironmentReferenceDto(
     string ConnectionId,
     string ValueKind,
-    string? ConfigurationKey = null
+    string? ConfigurationKey = null,
+    string? Connection = null
 );
 
+/// <param name="Secret">The name of the Secret. Null when it is gone.</param>
 public sealed record SecretEnvironmentReferenceDto(
     string SecretId,
-    string Key
+    string Key,
+    string? Secret = null
 );
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PortMappingDto(
     int ServicePort,
     string TargetPort,
@@ -189,7 +201,10 @@ public sealed record ImageInfoDto(
 
 public static class WebServiceDtoExtensions
 {
-    public static WebServiceDto ToDto(this WebService webService, PlacementSummaryDto? placement = null) => new(
+    public static WebServiceDto ToDto(
+        this WebService webService,
+        WebServiceReferenceNames names,
+        PlacementSummaryDto? placement = null) => new(
         webService.Id,
         webService.Name,
         webService.ResourceGroupId,
@@ -203,12 +218,12 @@ public static class WebServiceDtoExtensions
             ActiveWebServiceLifecycle => "Active",
             DeletingWebServiceLifecycle => "Deleting",
         },
-        webService.Spec.ToDto(),
+        webService.Spec.ToDto(names),
         webService.Exposure.ToDto(),
         placement,
         webService.Tags);
 
-    public static WebServiceReleaseDto ToDto(this WebServiceRelease release) => new(
+    public static WebServiceReleaseDto ToDto(this WebServiceRelease release, WebServiceReferenceNames names) => new(
         release.Id,
         release.ResourceRevision,
         release.Action.ToString(),
@@ -222,7 +237,7 @@ public static class WebServiceDtoExtensions
         release.CorrelationId,
         release.Provenance?.ToDto(),
         release.Deployment.ToDto(),
-        release.Spec.ToDto());
+        release.Spec.ToDto(names));
 
     public static WebServiceReleaseDeploymentDto ToDto(this WebServiceReleaseDeployment deployment) => new(
         deployment.ResourceDeploymentId,
@@ -293,9 +308,9 @@ public static class WebServiceDtoExtensions
         exposure.Mode.ToString(),
         exposure.GeneratedHostnameLabelPrefix);
 
-    public static WebServiceSpecDto ToDto(this WebServiceSpec spec) => new(
+    public static WebServiceSpecDto ToDto(this WebServiceSpec spec, WebServiceReferenceNames? names = null) => new(
         spec.Image.ResolvedImage?.ToDto(),
-        spec.Config.ToDto(),
+        spec.Config.ToDto(names),
         spec.Autoscaling?.ToDto(),
         spec.Probes.ToDto(),
         spec.Image switch
@@ -343,32 +358,29 @@ public static class WebServiceDtoExtensions
         probe.FailureThreshold,
         probe.SuccessThreshold);
 
-    public static WebServiceConfigDto ToDto(this WebServiceConfig config) => new()
-    {
-        EnvironmentVariables = config.EnvironmentVariables,
-        PortMappings = config.PortMappings
-            .Select(pm => new PortMappingDto(pm.ServicePort, pm.TargetPort, pm.Protocol, pm.Name))
-            .ToImmutableList(),
-        ConnectionEnvironmentReferences = config.ConnectionEnvironmentReferences.ToImmutableDictionary(
-            pair => pair.Key,
-            pair => new ConnectionEnvironmentReferenceDto(
-                pair.Value.ConnectionId,
-                pair.Value.ValueKind,
-                pair.Value.ConfigurationKey)),
-        SecretEnvironmentReferences = config.SecretEnvironmentReferences.ToImmutableDictionary(
-            pair => pair.Key,
-            pair => new SecretEnvironmentReferenceDto(pair.Value.SecretId, pair.Value.Key)),
-    };
+    public static WebServiceConfigDto ToDto(this WebServiceConfig config, WebServiceReferenceNames? names = null) =>
+        new()
+        {
+            EnvironmentVariables = config.EnvironmentVariables,
+            PortMappings = config.PortMappings
+                .Select(pm => new PortMappingDto(pm.ServicePort, pm.TargetPort, pm.Protocol, pm.Name))
+                .ToImmutableList(),
+            ConnectionEnvironmentReferences = config.ConnectionEnvironmentReferences.ToImmutableDictionary(
+                pair => pair.Key,
+                pair => new ConnectionEnvironmentReferenceDto(
+                    pair.Value.ConnectionId,
+                    pair.Value.ValueKind,
+                    pair.Value.ConfigurationKey,
+                    names?.Connections.GetValueOrDefault(pair.Value.ConnectionId))),
+            SecretEnvironmentReferences = config.SecretEnvironmentReferences.ToImmutableDictionary(
+                pair => pair.Key,
+                pair => new SecretEnvironmentReferenceDto(
+                    pair.Value.SecretId,
+                    pair.Value.Key,
+                    names?.Secrets.GetValueOrDefault(pair.Value.SecretId))),
+        };
 
     public static ImageInfoDto ToDto(this ImageInfo image) => new(image.Server, image.Name, image.Tag);
-
-    public static WebServiceSpec ToDomain(this WebServiceSpecDto dto) => new(
-        dto.Image is { } image ? image.ToDomain() : new UnboundSourceBuildImage(),
-        dto.Config.ToDomain(),
-        dto.Autoscaling?.ToDomain(),
-        dto.Probes.ToDomain(),
-        dto.InternetAccess,
-        dto.Metrics?.ToDomain());
 
     public static WebServiceMetrics ToDomain(this WebServiceMetricsDto dto) => new(dto.Port, dto.Path);
 
@@ -394,27 +406,11 @@ public static class WebServiceDtoExtensions
         dto.TimeoutSeconds,
         dto.FailureThreshold,
         dto.SuccessThreshold);
+}
 
-    public static WebServiceConfig ToDomain(this WebServiceConfigDto dto) => new()
+public sealed class WebServiceExposureModeJsonConverter : JsonStringEnumConverter<WebServiceExposureMode>
+{
+    public WebServiceExposureModeJsonConverter() : base(allowIntegerValues: false)
     {
-        EnvironmentVariables = dto.EnvironmentVariables ?? ImmutableDictionary<string, string>.Empty,
-        PortMappings = dto.PortMappings
-            .Select(pm => new PortMapping(pm.ServicePort, pm.TargetPort, pm.Protocol, pm.Name))
-            .ToImmutableList(),
-        ConnectionEnvironmentReferences
-            = (dto.ConnectionEnvironmentReferences ??
-                ImmutableDictionary<string, ConnectionEnvironmentReferenceDto>.Empty).ToImmutableDictionary(
-                pair => pair.Key,
-                pair => new ConnectionEnvironmentReference(
-                    ObjectId.Parse(pair.Value.ConnectionId).ToString(),
-                    pair.Value.ValueKind,
-                    pair.Value.ConfigurationKey)),
-        SecretEnvironmentReferences
-            = (dto.SecretEnvironmentReferences ?? ImmutableDictionary<string, SecretEnvironmentReferenceDto>.Empty)
-            .ToImmutableDictionary(
-                pair => pair.Key,
-                pair => new SecretEnvironmentReference(ObjectId.Parse(pair.Value.SecretId).ToString(), pair.Value.Key)),
-    };
-
-    public static ImageInfo ToDomain(this ImageInfoDto dto) => new(dto.Server, dto.Name, dto.Tag, SecretName: null);
+    }
 }
