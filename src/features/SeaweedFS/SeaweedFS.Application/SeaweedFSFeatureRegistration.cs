@@ -21,6 +21,7 @@ using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Features.SeaweedFS.Application.Kubernetes;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.Telemetry.Contracts;
+using Pole.Retention;
 
 namespace Pole.Features.SeaweedFS.Application;
 
@@ -64,11 +65,9 @@ public static class SeaweedFSFeatureRegistration
         services.AddScoped<SeaweedFSQueries>();
         services.AddScoped<SeaweedFSCredentialReveal>();
         services.AddScoped<SeaweedFSRetentionJob>();
+        services.AddDeletedResourceRetention();
         services.AddOptions<SeaweedFSSettings>()
             .Configure<IConfiguration>((options, configuration) => configuration.GetSection("SeaweedFS").Bind(options))
-            .Validate(
-                options => options.DeletionRetention > TimeSpan.Zero,
-                "SeaweedFS deletion retention must be positive.")
             .Validate(
                 options => options.NativeCleanupTimeout > TimeSpan.Zero,
                 "SeaweedFS native cleanup timeout must be positive.")

@@ -31,6 +31,7 @@
         <Project Path="src/shared/Models/Models.csproj"/>
         <Project Path="src/shared/Observability/Observability.csproj"/>
         <Project Path="src/shared/Request/Request.csproj"/>
+        <Project Path="src/shared/Retention/Retention.csproj"/>
         <Project Path="src/shared/Validation/Validation.csproj"/>
         <Project Path="src/shared/Workloads/Workloads.csproj"/>
         <Project Path="src/shared/Scheduling/Scheduling.csproj"/>

@@ -184,10 +184,7 @@ internal sealed class SeaweedFSKubernetesScenario : IDisposable
             Reconciler,
             IngressPolicies,
             Microsoft.Extensions.Options.Options.Create(
-                new SeaweedFSSettings
-                {
-                    DeletionRetention = TimeSpan.FromDays(7), NativeCleanupTimeout = TimeSpan.FromHours(1)
-                }),
+                new SeaweedFSSettings { NativeCleanupTimeout = TimeSpan.FromHours(1) }),
             Clock);
 
     public static string Id() => ObjectId.GenerateNewId().ToString();

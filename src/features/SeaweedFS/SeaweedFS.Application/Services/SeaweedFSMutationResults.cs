@@ -40,8 +40,6 @@ public union SeaweedFSBucketCredentialOutcome(
 
 public sealed class SeaweedFSSettings
 {
-    public TimeSpan DeletionRetention { get; set; }
-
     /// <summary>How long an instance purge waits for native bucket cleanup before forced removal.</summary>
     public TimeSpan NativeCleanupTimeout { get; set; } = TimeSpan.FromHours(1);
 }
