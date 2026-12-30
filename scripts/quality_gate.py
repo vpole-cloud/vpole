@@ -555,7 +555,12 @@ def review_base(base):
         base_sha = git("rev-parse", "--verify", "--quiet", f"{base}^{{commit}}")
     except subprocess.CalledProcessError as error:
         raise GateError(f"The target {base} does not exist; fetch it, or run the gate with --base and another target") from error
-    starts = git("merge-base", "--all", base_sha, "HEAD").splitlines()
+    try:
+        starts = git("merge-base", "--all", base_sha, "HEAD").splitlines()
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 1:
+            raise
+        starts = []  # Git's answer for unrelated histories.
     if len(starts) != 1:
         raise GateError(f"The branch and {base} have {len(starts)} merge bases, so the change has no single start; rebase the branch")
     # A bare commit has no branch name. It can be verified, but no pull request can target it.
@@ -582,7 +587,11 @@ def require_current_receipt():
     if not receipt.get("target") or not receipt.get("diff_base_sha"):
         raise GateError("The evidence comes from an older version of the gate; run the gate again")
     # Before the sources: a rebase usually changes them too, and its message should name the rebase.
-    start = review_base(receipt["base"])["diff_base_sha"]
+    current = review_base(receipt["base"])
+    if current["target"] != receipt["target"]:
+        raise GateError(f"{receipt['base']} now means {current['target']}, not {receipt['target']} as in the tested run; "
+                        "run the gate again")
+    start = current["diff_base_sha"]
     if start != receipt["diff_base_sha"]:
         raise GateError(f"The merge base with {receipt['base']} changed from {receipt['diff_base_sha'][:9]} to {start[:9]} "
                         "(rebase, merge or rewritten target); run the gate again")
@@ -949,7 +958,8 @@ def reusable_receipt(previous, selection, profile="pr"):
 def run_selected(base, profile="pr", config=None):
     previous = json.loads(RECEIPT.read_text()) if RECEIPT.exists() else None
     save_receipt({"status": "running", "base": base})
-    selection = {**scope.plan(base, ROOT, force_full=profile == "full"), **review_base(base)}
+    start = review_base(base)
+    selection = {**scope.plan(base, ROOT, force_full=profile == "full"), **start}
     reuse = None if profile == "full" else reusable_receipt(previous, selection, profile)
     if selection["behavioral"] and reuse is None and profile != "draft":
         run_full(base, profile, config)

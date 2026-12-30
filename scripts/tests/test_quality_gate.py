@@ -1104,11 +1104,18 @@ class EvidenceHistoryTests(unittest.TestCase):
     def open_pr(self, base="master"):
         """The branch is pushed first, so only the evidence can refuse the pull request."""
         self.git("push", "-q", "--force", "origin", "HEAD")
+        return self.publish(*(("--base", base) if base else ()))
+
+    def publish(self, *arguments):
         body = self.directory / "body.md"
         body.write_text("Reviewed change")
         self.published.clear()
-        code, output = self.command("open-pr", "--title", "Example", "--body-file", str(body), "--base", base)
+        code, output = self.command("open-pr", "--title", "Example", "--body-file", str(body), *arguments)
         self.assertEqual(code == 0, len(self.published) == 1)
+        for command in self.published:
+            self.assertIn("--draft", command)
+            requested = arguments[1] if arguments else "master"
+            self.assertEqual(requested, command[command.index("--base") + 1])
         return code, output
 
     def assert_accepted(self, base="master"):
@@ -1130,9 +1137,17 @@ class EvidenceHistoryTests(unittest.TestCase):
     def test_an_unchanged_history_keeps_the_evidence_and_says_nothing_about_the_target(self):
         self.run_gate()
         self.assertNotIn("moved", self.assert_accepted())
-        command = self.published[0]
-        self.assertIn("--draft", command)
-        self.assertEqual("master", command[command.index("--base") + 1])
+        self.assertEqual(0, self.open_pr(None)[0], "master is the default target")
+
+    def test_a_pull_request_needs_the_tested_files_committed_and_pushed(self):
+        self.commit("third", {"app.fs": "let app = 3\n"})
+        self.run_gate()
+        code, output = self.publish()
+        self.assertEqual((1, True), (code, "Push the tested commit" in output), output)
+        (self.root / "app.fs").write_text("let app = 4\n")
+        self.run_gate()
+        code, output = self.publish()
+        self.assertEqual((1, True), (code, "Commit the tested changes" in output), output)
 
     def test_new_commits_on_the_target_keep_the_evidence_and_are_named(self):
         self.run_gate()
@@ -1200,6 +1215,19 @@ class EvidenceHistoryTests(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertIn("run --base origin/master", output)
 
+    def test_a_base_name_that_means_another_branch_now_is_refused(self):
+        self.git("push", "-q", "origin", f"{self.start}:refs/heads/parent")
+        self.git("branch", "-q", "--set-upstream-to", "origin/master")
+        self.run_gate("@{u}")
+        self.assert_accepted()
+        self.git("fetch", "-q", "origin")
+        self.git("branch", "-q", "--set-upstream-to", "origin/parent")
+        self.merge_on_target()
+        # The files and the merge base with the parent stay the same, but the diff against master does not.
+        self.git("merge", "-q", "-s", "ours", "-m", "merge", "origin/master")
+        self.assert_refused("@{u} now means refs/remotes/origin/parent")
+        self.assert_reuse(False, "@{u}")
+
     def stack(self):
         self.git("switch", "-q", "-c", "parent", "origin/master", cwd=self.other)
         self.merge_on_target({"parent.txt": "1\n"}, branch="parent")
@@ -1226,6 +1254,16 @@ class EvidenceHistoryTests(unittest.TestCase):
         self.git("push", "-q", "origin", "--delete", "parent")
         self.git("fetch", "-q", "--prune", "origin")
         self.assert_refused("The target origin/parent does not exist", "parent")
+        with patch("builtins.print"), self.assertRaisesRegex(gate.GateError, "origin/parent does not exist"):
+            gate.run_selected("origin/parent", "draft")
+
+    def test_a_target_without_a_common_history_is_refused(self):
+        self.run_gate()
+        self.git("switch", "-q", "--orphan", "unrelated", cwd=self.other)
+        self.commit("unrelated", {"other.txt": "1\n"}, cwd=self.other)
+        self.git("push", "-q", "--force", "origin", "unrelated:master", cwd=self.other)
+        self.git("fetch", "-q", "origin")
+        self.assert_refused("0 merge bases")
 
     def test_several_merge_bases_are_refused(self):
         self.run_gate()

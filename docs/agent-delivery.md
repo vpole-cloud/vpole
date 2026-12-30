@@ -380,8 +380,8 @@ New commits on the target alone do not invalidate the evidence. `verify` and `op
 branch and its target, not the newest commit of the target, and print a notice when the target moved. The gate
 runs on the files of the branch, with the gate, the selection rules and the project list of that branch, so a second
 run without a rebase would test the same again. This is also true when the new commits change the gate itself. A
-rebase, a merge of the target into the branch and a rewritten target move the merge base and require a fresh run, also
-when the files stay the same.
+rebase and a merge of the target into the branch move the merge base and require a fresh run, also when the files stay
+the same. So does a target whose history was rewritten before the point where the branch starts.
 
 The evidence says nothing about the combination with the new commits. PR CI tests that: it checks out the merge of the
 branch and its target, with the gate and the projects of that merge. It proves the combination with the target at the
@@ -418,7 +418,7 @@ final answers. Do not bury failures after a positive implementation summary.
 After fixes, report the rerun evidence accurately; old failed results are not
 current failures, and a partial rerun is not a full-suite pass. A green attempt of `gh run rerun <run> --failed` is
 not such a partial rerun: it counts as the run of its commit, because `Backend report` checks the receipts of all
-jobs again.
+backend jobs again and `Required verification` checks the result of every job.
 
 For a repeated mistake, leave a durable safeguard at the smallest useful boundary:
 a regression test, semantic diagnostic, formatter rule, or correction to the
