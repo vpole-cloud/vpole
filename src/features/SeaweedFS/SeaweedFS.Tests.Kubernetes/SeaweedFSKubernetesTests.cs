@@ -1,19 +1,13 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using System.Collections.Immutable;
 using System.Diagnostics;
 using k8s;
 using k8s.Models;
-using Microsoft.Extensions.Options;
-using MongoDB.Bson;
-using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Kubernetes;
-using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Features.SeaweedFS.Domain;
-using Pole.Features.Secrets.Contracts;
 using Pole.Features.Telemetry.Contracts;
 using Pole.Testing;
 using Pole.Workloads;
@@ -29,8 +23,6 @@ public sealed class SeaweedFSKubernetesTests(
     KubernetesClusterFixture fixture
 ) : KubernetesIntegrationTestBase(fixture)
 {
-    private const string ComputePoolLabel = "vpole.cloud/compute-pool";
-
     /// <summary>
     ///     The placement leaves exactly one node for each of the three gateways, so a rollout that first starts a fourth
     ///     pod cannot finish.
@@ -40,10 +32,12 @@ public sealed class SeaweedFSKubernetesTests(
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(20));
         var ct = timeout.Token;
-        var pools = await Kubernetes.CoreV1.ListNodeAsync(labelSelector: ComputePoolLabel, cancellationToken: ct);
+        var pools = await Kubernetes.CoreV1.ListNodeAsync(
+            labelSelector: SeaweedFSLabInstance.ComputePoolLabel,
+            cancellationToken: ct);
         Assert.Equal(3, pools.Items.Count);
-        var (instance, deployment) = Subject();
-        var adapter = Adapter(instance);
+        var (instance, deployment) = SeaweedFSLabInstance.Create(SeaweedFSMode.Replicated, NamespaceName, Target);
+        var adapter = SeaweedFSLabInstance.Adapter(instance, Kubernetes);
         var name = SeaweedFSNames.Instance(instance.Id);
         var gatewayName = SeaweedFSNames.S3Service(instance.Id);
 
@@ -223,117 +217,5 @@ public sealed class SeaweedFSKubernetesTests(
                 throw await CreateTimeoutExceptionAsync(message);
             await Task.Delay(TimeSpan.FromSeconds(2), ct);
         }
-    }
-
-    private (SeaweedFSService Instance, ResourceDeploymentReconciliationSnapshot Deployment) Subject()
-    {
-        var instance = SeaweedFSFactory.Create(
-            Id(),
-            "media",
-            Id(),
-            new(SeaweedFSMode.Replicated, new(1, Id()), new DedicatedPostgresSeaweedFSMetadata()),
-            ImmutableHashSet<string>.Empty,
-            Id(),
-            new(1, 1, 1, 1));
-        var deployment = new ResourceDeploymentReconciliationSnapshot(
-            Id(),
-            instance.TenantId,
-            SeaweedFSResourceDeployment.ResourceType,
-            instance.Id,
-            instance.ResourceGroupId,
-            Id(),
-            Id(),
-            1,
-            1,
-            1,
-            DateTime.UtcNow,
-            new ResourceDeploymentResolvedPlacementSnapshot(
-                Id(),
-                1,
-                NamespaceName,
-                null,
-                new ResourceDeploymentStorageConfiguration(
-                    instance.Spec.Storage.StorageProfileId,
-                    Target.StorageClassName),
-                new ResourceDeploymentComputeConfiguration(
-                    Id(),
-                    "target",
-                    "Three nodes",
-                    new ResourceDeploymentComputeResourceValues(50, 128),
-                    new ResourceDeploymentComputeResourceValues(1000, 512),
-                    ComputeArchitecture.Any,
-                    [],
-                    [],
-                    [
-                        new ResourceDeploymentNodeAffinityTerm(
-                        [
-                            new ResourceDeploymentNodeAffinityExpression(
-                                ComputePoolLabel,
-                                ComputeNodeAffinityOperator.Exists,
-                                [])
-                        ])
-                    ],
-                    [],
-                    [
-                        new ResourceDeploymentToleration(
-                            "vpole.cloud/dedicated",
-                            ComputeTolerationOperator.Equal,
-                            "isolated",
-                            ComputeTaintEffect.NoSchedule,
-                            null)
-                    ],
-                    null)));
-        return (instance, deployment);
-    }
-
-    private SeaweedFSDeploymentAdapter Adapter(SeaweedFSService instance) => new(
-        (
-            _, _,
-            _) => Task.FromResult<SeaweedFSService?>(instance),
-        (
-            _, _,
-            _) => Task.FromResult<IReadOnlyList<SeaweedFSBucket>>([]),
-        (
-                _, _,
-                _) =>
-            Task.FromResult<ReadManagedSecretOutcome>(
-                new ManagedSecretValues(
-                    Id(),
-                    "admin",
-                    ManagedSecretKubernetesType.Opaque,
-                    1,
-                    ImmutableDictionary<string, string>.Empty
-                        .Add("accessKey", "admin-access")
-                        .Add("secretKey", Guid.NewGuid().ToString("N")))),
-        (_, _) => throw new InvalidOperationException("The metadata cluster is dedicated."),
-        new LabClientProvider(Kubernetes),
-        new SeaweedFSBucketReconciler(
-            (_, _) => throw new InvalidOperationException("The instance has no buckets."),
-            (_, _) => throw new InvalidOperationException("The instance has no buckets."),
-            new SeaweedFSBucketOperations(
-                null!,
-                (
-                    _, _,
-                    _, _) => Task.FromResult<SeaweedFSBucket?>(null))),
-        new SeaweedFSIngress((_, _) =>
-            Task.FromResult<ReconcileResourceIngressPolicyOutcome>(new ResourceIngressPolicyApplied())),
-        Options.Create(new SeaweedFSSettings()),
-        TimeProvider.System);
-
-    private static string Id() => ObjectId.GenerateNewId().ToString();
-
-    private sealed class LabClientProvider(
-        IKubernetes client
-    ) : IKubernetesClientProvider
-    {
-        public Task<IKubernetes> GetAsync(string deploymentTargetId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(client);
-
-        public Task<IKubernetes> GetForCleanupAsync(
-            string deploymentTargetId,
-            CancellationToken cancellationToken = default) => Task.FromResult(client);
-
-        public Task<IKubernetes> GetDefaultAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(client);
     }
 }
