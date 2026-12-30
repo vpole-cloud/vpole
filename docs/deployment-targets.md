@@ -513,19 +513,22 @@ What else to know:
 
 #### PostgreSQL pods do not wait
 
-On a cluster with this gap, a new PostgreSQL pod can also reach closed addresses for a short time. It gets no init
-container, and `enforcedFromPodStart` changes nothing for it.
+On a cluster with this gap, a new PostgreSQL pod can also reach closed addresses for a short time. vPole adds no wait to
+it, and `enforcedFromPodStart` changes nothing for it.
 
-- **What was measured.** On K3s, all 114 measured pods could reach closed addresses at first. In 113 of them these
-  addresses were closed before PostgreSQL started. In one, after a restart of the server node, the order was not certain.
-- **What it means.** In these starts the rules were faster than PostgreSQL. Nothing enforces that order, so do not rely on
-  it: the gap lasts until the network policy controller has written the rules, also when it is slow or fails at first.
+- **What was measured.** On K3s, with clusters of one instance, all 114 measured pods could reach closed addresses at
+  first. In 113 of them these addresses were closed before PostgreSQL started. In one, after a restart of the server node,
+  the order was not certain. The starts shared a few nodes, so these numbers are no probability.
+- **What it means.** In the 113 starts the rules were faster than PostgreSQL. Nothing enforces that order, so do not rely
+  on it: the gap lasts until the network policy controller has written the rules, also when it is slow or fails at first.
 - **What was not measured.** The full boot of a node, a restart of only the K3s process, the return of a former primary, a
   replica that joins, the job that restores a backup, and other network plugins.
 - **If you need a guarantee,** use a network plugin that enforces policies from the first moment of a pod. The check above
   can show the gap on your cluster.
 
 [Issue #516](https://github.com/vpole-cloud/vpole/issues/516) has the numbers and the options that were considered.
+
+### How enforcement is stored and used
 
 The domain stores separate `UnattestedNetworkPolicy` and `AttestedNetworkPolicy` states.
 An attestation requires the observed cluster identity, connection version, and check timestamp;
