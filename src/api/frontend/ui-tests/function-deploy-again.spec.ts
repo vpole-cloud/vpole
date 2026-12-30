@@ -126,45 +126,42 @@ test('failed runs count when only the live release has a timer', async ({ page, 
   await expect(question(page)).toContainText('failed runs of the releases before it')
 })
 
-test('a release that the page could not read is not deployed under the name of an older one', async ({
+test('the question names the right release when the releases cannot be read', async ({
   page,
   api,
 }) => {
-  const { address, now } = shopJobs(api, live)
-  await page.clock.install()
+  const { address } = shopJobs(api, release(5, failed), live)
+  api.on('GET', releasesOf, () => ({ status: 503, body: { status: 503, title: 'Unavailable' } }))
+  api.on('POST', command, () => accepted(6))
   await page.goto(address)
-  // The page has read the releases. "More actions" alone does not say it, because a deletion needs none.
-  await ask(page)
-  await question(page).getByRole('button', { name: 'Cancel' }).click()
-  // The function is read again, but its releases are not.
-  now(release(5), release(4, replaced))
-  let readable = false
-  api.on('GET', releasesOf, () =>
-    readable
-      ? { body: [release(5), release(4, replaced)] }
-      : { status: 503, body: { status: 503, title: 'Unavailable' } },
-  )
-  await page.clock.runFor(30000)
   await expect(page.getByText(/The releases could not be read/)).toBeVisible()
   await ask(page)
-  await expect(question(page)).toContainText('with the settings of release 4. Release 5 stays live')
-  await expect(question(page)).toContainText('The function has another release now.')
-  await expect(confirm(page)).toBeDisabled()
-  // The releases arrive while the question is open. It still names the older one.
-  readable = true
-  await page.clock.runFor(30000)
-  await expect(page.getByText(/The releases could not be read/)).toHaveCount(0)
-  await expect(question(page)).toContainText('with the settings of release 4.')
-  await expect(confirm(page)).toBeDisabled()
-  await question(page).getByRole('button', { name: 'Cancel' }).click()
-  await ask(page)
-  await expect(question(page)).toContainText('with the settings of release 5. Release 5 stays live')
-  api.on('POST', command, () => accepted(6))
+  await expect(question(page)).toContainText('with the settings of release 5. Release 4 stays live')
   await confirm(page).click()
   await expect(
     page.getByText('Release 6 of shop-jobs starts now, with the settings of release 5.'),
   ).toBeVisible()
   expect(api.requestsTo('POST', command)[0].headers['if-match']).toBe(`"${id}.5"`)
+})
+
+test('an open question does not move to a release that came after it', async ({ page, api }) => {
+  const { address, now } = shopJobs(api, live)
+  await page.clock.install()
+  await page.goto(address)
+  await ask(page)
+  await expect(confirm(page)).toBeEnabled()
+  now(release(5), release(4, replaced))
+  await page.clock.runFor(30000)
+  await expect(question(page)).toContainText('The function has another release now.')
+  await expect(question(page)).toContainText('with the settings of release 4.')
+  await expect(confirm(page)).toBeDisabled()
+})
+
+test('a function without a release has nothing to deploy again', async ({ page, api }) => {
+  const { address } = shopJobs(api)
+  await page.goto(address)
+  await page.getByRole('button', { name: 'More actions' }).click()
+  await expect(page.getByRole('menuitem')).toHaveText(['Delete function'])
 })
 
 test('nothing is deployed while a release starts', async ({ page, api }) => {

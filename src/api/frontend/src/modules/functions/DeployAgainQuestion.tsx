@@ -13,16 +13,14 @@ import type { FunctionApp, FunctionRelease } from './types'
 /** Asks before the newest configuration runs again as a new release. */
 export function DeployAgainQuestion({
   app,
-  newest,
   live,
   unsaved,
   onClose,
   onAccepted,
   onRefused,
 }: {
+  /** Its revision is the number of the newest release, whose configuration runs again. That one can have failed. */
   app: FunctionApp
-  /** The newest release, whose configuration runs again. It can have failed. */
-  newest: FunctionRelease
   /** The release that answers calls and starts timers now. */
   live: FunctionRelease | null
   /** What the page says about its unsaved changes, if there are any. */
@@ -34,11 +32,8 @@ export function DeployAgainQuestion({
   const { api, notifications } = useAppServices()
   const { credential, identity } = useApiScope(api)
   const mutation = useScopedMutation(`${identity}:${app.id}`)
-  /**
-   * The release that the question named when it opened, and the version that the server must still have. The releases
-   * are a read of their own, so they can be older than the function.
-   */
-  const [settingsOf] = useState(newest.revisionNumber)
+  /** The release that the question named when it opened, and the version that the server must still have. */
+  const [settingsOf] = useState(app.revision)
   const changed = settingsOf !== app.revision
   // Only failed runs of the live release can be retried now.
   const losesRetries = live?.spec.handlers.some(({ trigger }) => trigger.type === 'timer')

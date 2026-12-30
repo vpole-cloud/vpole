@@ -24,7 +24,6 @@ import { resourceDeploymentPermissions } from '../operations/permissions'
 import { useDeploymentRetry } from '../operations/useDeploymentRetry'
 import { fetchFunction, fetchFunctionReleases } from './api'
 import { DeployAgainQuestion } from './DeployAgainQuestion'
-import { newestRelease } from './functionConnections'
 import { FunctionConfiguration } from './FunctionConfiguration'
 import { FunctionConnections } from './FunctionConnections'
 import { FunctionDeletionDialog } from './FunctionDeletionDialog'
@@ -172,9 +171,9 @@ function OpenFunction({
     canEditDesiredConfiguration(mayDelete, functionApp.gitOps) && status !== 'Deleting'
   const canConfigure =
     canEditDesiredConfiguration(mayWrite, functionApp.gitOps) && status !== 'Deleting'
-  // It repeats what the function has, so Git has nothing to repair and does not refuse it.
-  const newest = newestRelease(functionApp, releases.resource ?? [])
-  const canDeploy = mayWrite && status !== 'Deleting' && Boolean(newest)
+  // It repeats the newest release, so Git has nothing to repair and does not refuse it. Without a release there is
+  // nothing to repeat.
+  const canDeploy = mayWrite && status !== 'Deleting' && functionApp.revision > 0
   const dirtySections = [
     ...(configurationDirty ? ['Configuration'] : []),
     ...(connectionsDirty ? ['Connections'] : []),
@@ -356,10 +355,9 @@ function OpenFunction({
           resourceGroupId={resourceGroupId}
         />
       )}
-      {confirming === 'deploy' && canDeploy && newest && (
+      {confirming === 'deploy' && canDeploy && (
         <DeployAgainQuestion
           app={functionApp}
-          newest={newest}
           live={servingRelease(details)}
           unsaved={
             dirtySections.length > 0 && (
