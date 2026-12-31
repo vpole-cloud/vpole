@@ -502,7 +502,17 @@ public sealed class DependencyBrowserE2ETests(
         string redis,
         CancellationToken ct) => TestWait.UntilAsync(
         async probeToken =>
-            await fixture.ProbeApplicationDependenciesAsync(group, app, probeToken) == (postgres, redis),
+        {
+            try
+            {
+                return await fixture.ProbeApplicationDependenciesAsync(group, app, probeToken) == (postgres, redis);
+            }
+            catch (HttpRequestException exception) when (exception.StatusCode is null)
+            {
+                // The rollout ended the pod that this port forward had chosen. The next attempt finds the new one.
+                return false;
+            }
+        },
         TimeSpan.FromMinutes(3),
         "The application did not report the expected PostgreSQL and Redis operation outcomes.",
         ct,
