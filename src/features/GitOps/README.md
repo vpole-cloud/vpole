@@ -330,7 +330,8 @@ A resource never changes its resource group or isolation scope. When the plan it
 does not ask the provider: the resource is replaced, and an adoption is refused (`GitLifecycleAdoptionPlacementNotCreated`).
 A plan for chosen resources is refused while a declared resource that no source manages already exists, because the plan could
 not create it (`DeclarationAdoptionRequired`). An inventory entry of a refused creation does not make an existing resource
-the source's own. A resource without a source is never replaced either: the changes of its removal are not recorded for the
+the source's own, but one of another source reserves the name and refuses every plan (`OwnershipConflict`). `GitDeclaredNames`
+makes this decision. A resource without a source is never replaced either: the changes of its removal are not recorded for the
 run, which would stop after the deletion. If its manifest differs in a field that cannot change, write the current value first,
 adopt the resource, and change the field with a second commit.
 A provider marks its scope with `DeclaredReference.ToIsolationScope`; the group always counts.

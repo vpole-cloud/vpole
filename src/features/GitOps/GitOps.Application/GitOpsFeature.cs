@@ -83,6 +83,7 @@ public static class GitOpsFeature
         services.AddScoped<IGitLifecycleCleanupProofRecorder>(sp => sp.GetRequiredService<GitLifecycleCleanupProofs>());
         services.AddScoped<GitLifecycleResources>();
         services.AddScoped<GitLifecyclePreviewReferences>();
+        services.AddScoped<GitDeclaredNames>();
         services.AddScoped<GitLifecycleSnapshotReader>();
         services.AddScoped<GitLifecyclePreviewBuilder>();
         services.AddScoped<GitStartedRemovals>();

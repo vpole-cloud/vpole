@@ -47,6 +47,15 @@ public sealed class GitExistingPlacementTests(
         /// <summary>The same entry, and somebody made the resource by hand.</summary>
         ReservedByHand,
 
+        /// <summary>A refused creation left an entry of another source, and nothing exists.</summary>
+        ReservedByOther,
+
+        /// <summary>The same entry, and somebody made the resource by hand.</summary>
+        ReservedByOtherByHand,
+
+        /// <summary>This source created it, and it does not exist any more.</summary>
+        Gone,
+
         /// <summary>The plan replaces it too.</summary>
         Replaced,
 
@@ -114,6 +123,38 @@ public sealed class GitExistingPlacementTests(
     [InlineData("RedisService", Existing.Replaced, PlanTask.Apply, "Replace, Apply")]
     [InlineData("RedisService", Existing.Deleted, PlanTask.Replace, AdoptTarget)]
     [InlineData("RedisService", Existing.Deleted, PlanTask.Apply, "refused: RedisDeclarationRejected, target")]
+    [InlineData("IsolationScope", Existing.ReservedByOther, PlanTask.Replace, OtherSource)]
+    [InlineData("IsolationScope", Existing.ReservedByOther, PlanTask.Apply, OtherSource)]
+    [InlineData("IsolationScope", Existing.ReservedByOther, PlanTask.Relocate, OtherSource)]
+    [InlineData("IsolationScope", Existing.ReservedByOther, PlanTask.Adopt, OtherSource)]
+    [InlineData("IsolationScope", Existing.ReservedByOther, PlanTask.Remove, OtherSource)]
+    [InlineData("IsolationScope", Existing.ReservedByOtherByHand, PlanTask.Replace, OtherSource)]
+    [InlineData("IsolationScope", Existing.ReservedByOtherByHand, PlanTask.Apply, OtherSource)]
+    [InlineData("IsolationScope", Existing.ReservedByOtherByHand, PlanTask.Relocate, OtherSource)]
+    [InlineData("IsolationScope", Existing.ReservedByOtherByHand, PlanTask.Adopt, OtherSource)]
+    [InlineData("IsolationScope", Existing.ReservedByOtherByHand, PlanTask.Remove, OtherSource)]
+    [InlineData(
+        "IsolationScope",
+        Existing.Gone,
+        PlanTask.Replace,
+        "refused: DeclarationManagedResourceMissing, target")]
+    [InlineData("IsolationScope", Existing.Gone, PlanTask.Apply, "refused: DeclarationIdentityChanged, target")]
+    [InlineData("ResourceGroup", Existing.ReservedByOther, PlanTask.Replace, OtherSource)]
+    [InlineData("ResourceGroup", Existing.ReservedByOther, PlanTask.Apply, OtherSource)]
+    [InlineData("ResourceGroup", Existing.ReservedByOtherByHand, PlanTask.Replace, OtherSource)]
+    [InlineData("ResourceGroup", Existing.ReservedByOtherByHand, PlanTask.Apply, OtherSource)]
+    [InlineData("ResourceGroup", Existing.Gone, PlanTask.Replace, "refused: DeclarationManagedResourceMissing, target")]
+    [InlineData("ResourceGroup", Existing.Gone, PlanTask.Apply, "refused: DeclarationIdentityChanged, target")]
+    [InlineData("RedisService", Existing.ReservedByOther, PlanTask.Replace, OtherSource)]
+    [InlineData("RedisService", Existing.ReservedByOther, PlanTask.Apply, OtherSource)]
+    [InlineData("RedisService", Existing.ReservedByOtherByHand, PlanTask.Replace, OtherSource)]
+    [InlineData("RedisService", Existing.ReservedByOtherByHand, PlanTask.Apply, OtherSource)]
+    [InlineData("RedisService", Existing.Gone, PlanTask.Replace, "refused: DeclarationManagedResourceMissing, target")]
+    [InlineData("RedisService", Existing.Gone, PlanTask.Apply, "refused: DeclarationIdentityChanged, target")]
+    [InlineData("IsolationScope", Existing.Gone, PlanTask.Adopt, "refused: DeclarationManagedResourceMissing, target")]
+    [InlineData("IsolationScope", Existing.Gone, PlanTask.Remove, "refused: DeclarationManagedResourceMissing, target")]
+    [InlineData("RedisService", Existing.Gone, PlanTask.Adopt, "refused: DeclarationManagedResourceMissing, target")]
+    [InlineData("RedisService", Existing.Gone, PlanTask.Remove, "refused: DeclarationManagedResourceMissing, target")]
     public async Task A_plan_knows_what_already_has_a_declared_name(
         string kind,
         Existing existing,
@@ -128,7 +169,7 @@ public sealed class GitExistingPlacementTests(
             "ResourceGroup" => Group(Target),
             _ => Redis("place"),
         };
-        var exists = existing is not (Existing.Absent or Existing.Reserved);
+        var exists = existing is not (Existing.Absent or Existing.Reserved or Existing.ReservedByOther);
         await AssertAppliedAsync([.. unrelated, Service("demo", null), .. exists ? new[] { target } : []]);
         var service = await FindAsync("WebService", "demo-api");
         var spare = await FindAsync("ResourceGroup", "spare");
@@ -293,6 +334,51 @@ public sealed class GitExistingPlacementTests(
             .IsolationScopeId);
     }
 
+    /// <summary>The other source declared the scope first, and its creation was refused. Nothing has the name now.</summary>
+    [Theory]
+    [InlineData("WebService")]
+    [InlineData("RedisService")]
+    public async Task A_name_that_another_source_reserved_deletes_nothing(string kind)
+    {
+        await Fixture.PrepareNamedCatalogAsync();
+        await AssertAppliedAsync(Group("demo"), Scope(Target), File(null));
+        var moving = await FindAsync(kind, null);
+        var scope = await FindAsync("IsolationScope", null);
+        await ReleaseAsync(scope);
+        Assert.Equal(RepositoryPipelineStatus.Blocked, (await Apply([Scope(Target)], NewId())).Status);
+        await EraseAsync(scope);
+        ManifestFile[] files = [Group("demo"), Scope(Target), File(Target)];
+
+        AssertReserved(await PlanAsync(Replacement(moving), files));
+        AssertReserved(await PlanAsync(new GitPreviewResourceChanges(GitPreviewRemovalDisposition.Remove), files));
+
+        // An ordinary run of the same commit changes nothing either.
+        Assert.Equal(RepositoryPipelineStatus.Blocked, (await Apply(files, commit: "moved")).Status);
+        var state = (await Services.GetRequiredService<GitRepositorySources>()
+            .StateAsync(Data.TenantId, source, default))!;
+        var run = (await Services.GetRequiredService<GitRepositorySources>()
+            .RunAsync(Data.TenantId, source, state.LatestRunId!, default))!;
+        Assert.Contains(run.Diagnostics, item => item.Code == "OwnershipConflict");
+        Assert.Equal(moving, await FindAsync(kind, null));
+        if (kind == "WebService")
+            Assert.IsType<ActiveWebServiceLifecycle>(
+                (await WebServices.Find(item => item.Id == moving.ResourceId).SingleAsync()).Lifecycle);
+        else
+            Assert.IsType<ActiveRedisLifecycle>(
+                (await Fixture.Database
+                    .GetCollection<Redis>("RedisServices")
+                    .Find(item => item.Id == moving.ResourceId)
+                    .SingleAsync()).Lifecycle);
+
+        ManifestFile File(string? place) => kind == "WebService" ? Service("demo", place) : Redis(place);
+
+        static void AssertReserved(object? plan)
+        {
+            Assert.True(plan is GitPreviewRejected { Failure: GitDeclarationOwnershipConflict }, Describe(plan));
+            Assert.Equal(Target, ((GitPreviewRejected)plan!).Resource?.Name);
+        }
+    }
+
     private static GitPreviewReplacement Replacement(params GitResourceIdentity[] resources) => new(
         [.. resources.Select(item => new GitReplacementSelection(item, item.Kind, item.Name))]);
 
@@ -326,14 +412,15 @@ public sealed class GitExistingPlacementTests(
                     resource!,
                     Builders<ManagedDeclaration>.Update.Set(item => item.SourceId, NewId()));
                 break;
-            case Existing.ReservedByHand:
+            case Existing.ReservedByHand or Existing.ReservedByOtherByHand:
                 await UpdateEntryAsync(
                     resource!,
                     Builders<ManagedDeclaration>.Update
+                        .Set(item => item.SourceId, existing == Existing.ReservedByHand ? source : NewId())
                         .Set(item => item.ResourceId, NewId())
                         .Set(item => item.Materialization, GitResourceMaterialization.Allocated));
                 break;
-            case Existing.Reserved:
+            case Existing.Reserved or Existing.ReservedByOther:
                 var entry = await Inventory.Find(item =>
                         item.TenantId == Data.TenantId && item.Kind == "ResourceGroup" && item.Name == "extra")
                     .SingleAsync();
@@ -343,9 +430,13 @@ public sealed class GitExistingPlacementTests(
                         Id = $"{Data.TenantId}/{kind}/{Target}",
                         Kind = kind,
                         Name = Target,
+                        SourceId = existing == Existing.Reserved ? source : NewId(),
                         ResourceId = NewId(),
                         Materialization = GitResourceMaterialization.Allocated,
                     });
+                break;
+            case Existing.Gone:
+                await EraseAsync(resource!);
                 break;
             case Existing.Deleted:
                 await ReleaseAsync(resource!);
@@ -364,6 +455,16 @@ public sealed class GitExistingPlacementTests(
         Inventory.UpdateOneAsync(
             item => item.TenantId == Data.TenantId && item.ResourceId == resource.ResourceId,
             update);
+
+    private Task EraseAsync(GitResourceIdentity resource) => Fixture.Database
+        .GetCollection<BsonDocument>(
+            resource.Kind switch
+            {
+                "IsolationScope" => DbContext.IsolationScopes.CollectionNamespace.CollectionName,
+                "ResourceGroup" => DbContext.ResourceGroups.CollectionNamespace.CollectionName,
+                _ => "RedisServices",
+            })
+        .DeleteOneAsync(new BsonDocument("_id", new ObjectId(resource.ResourceId)));
 
     private async Task DeleteAsync(GitResourceIdentity resource)
     {

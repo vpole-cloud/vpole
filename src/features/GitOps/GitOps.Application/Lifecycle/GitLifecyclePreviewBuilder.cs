@@ -39,6 +39,7 @@ public sealed class GitLifecyclePreviewBuilder(
     GitLifecycleResources resources,
     GitStartedRemovals startedRemovals,
     GitLifecyclePreviewReferences previewReferences,
+    GitDeclaredNames names,
     DeclarativeProviderRegistry providers,
     TimeProvider clock
 )
@@ -171,10 +172,12 @@ public sealed class GitLifecyclePreviewBuilder(
         if (mode == GitLifecyclePreviewMode.ReconciliationDiscovery)
             foreach (var item in desired.Values.ToArray())
                 // Name lookup detects a conflict; only the reviewed concrete ID can be adopted.
-                if (await UnmanagedAsync(item) is { } existing)
+                if (await TakenAsync(item) is { } taken)
                 {
-                    desired[(item.Kind, item.Name)] = item with { ResourceId = existing.ResourceId };
-                    Select(existing, GitLifecycleAction.Adopt, null);
+                    if (taken.Failure is not DeclarationAdoptionRequired)
+                        return Reject(taken.Failure, taken.Resource);
+                    desired[(item.Kind, item.Name)] = item with { ResourceId = taken.Resource.ResourceId };
+                    Select(taken.Resource, GitLifecycleAction.Adopt, null);
                 }
 
         // Before the search for users, because the same commit can remove the place that a resource leaves. A plan for chosen
@@ -273,15 +276,8 @@ public sealed class GitLifecyclePreviewBuilder(
         // search, which knows better reasons, for example that a resource can never be adopted.
         if (mode == GitLifecyclePreviewMode.ExplicitSelection)
             foreach (var item in desired.Values.ToArray())
-                if (await UnmanagedAsync(item) is { } existing)
-                    return Reject(
-                        await inventory.Find(
-                                session,
-                                ManagedDeclarationFilters.Resource(source.TenantId, existing.Kind, existing.ResourceId))
-                            .AnyAsync(ct)
-                            ? new GitDeclarationOwnershipConflict()
-                            : new DeclarationAdoptionRequired(),
-                        existing);
+                if (await TakenAsync(item) is { } taken)
+                    return Reject(taken.Failure, taken.Resource);
 
         // The search for users can replace a group or a scope that another resource moves into.
         if (await MovesAsync() is { } movedLater)
@@ -568,20 +564,14 @@ public sealed class GitLifecyclePreviewBuilder(
             GitLifecycleAction action,
             GitResourceIdentity? replacement) => selected[resource.ResourceId] = (resource, action, replacement);
 
-        // A declared resource that exists, that this source does not own and that the plan does not decide about yet. A refused
-        // creation leaves an entry of the source with another ID, and such an entry does not make the existing one its own.
-        async Task<GitResourceIdentity?> UnmanagedAsync(AcceptedDeclaration item)
-        {
-            if (selected.ContainsKey(item.ResourceId) || owned.Any(owner =>
-                    owner.Materialization == GitResourceMaterialization.Created && owner.Kind == item.Kind &&
-                    owner.Name == item.Name))
-                return null;
-            var id = await providers.Find(item.Kind)!.ResolveAsync(
-                new ResolveDeclaredResourceRequest(source.TenantId, item.Name),
-                session,
-                ct);
-            return id is null ? null : new GitResourceIdentity(item.Kind, item.Name, id);
-        }
+        // Something else with a declared name. The plan can already decide to adopt the resource, but not to take a name that
+        // another source reserved.
+        async Task<GitTakenName?> TakenAsync(AcceptedDeclaration item) =>
+            await names.FindTakenAsync(new GitSourceIdentity(source.TenantId, source.Id), item, session, ct) is
+                { } taken &&
+            (taken.Failure is not DeclarationAdoptionRequired || !selected.ContainsKey(item.ResourceId))
+                ? taken
+                : null;
 
         // Nothing can be in a group or a scope that this plan creates, so no provider is asked about the move.
         async Task<BuildLifecyclePreviewOutcome?> MovesAsync()
