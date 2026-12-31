@@ -36,9 +36,9 @@ public sealed class ResourceConnectionCommandTests(
     MongoReplicaSetFixture fixture
 ) : ResourceCommandParityTestBase(fixture)
 {
-    private const string Source = "orders";
+    internal const string Source = "orders";
     private const string SourceGroup = "callers";
-    private const string Destination = "cache";
+    internal const string Destination = "cache";
     private const string DestinationGroup = "redis-group";
 
     private readonly CommandInterruption _interruption = new();
@@ -263,28 +263,6 @@ public sealed class ResourceConnectionCommandTests(
         await AssertConnectsAsync(Declared, source.Id, destination.Id);
     }
 
-    /// <summary>The service is deleted after Git accepted its plan. A deleted service keeps its placement.</summary>
-    [Theory]
-    [InlineData(Source)]
-    [InlineData(Destination)]
-    public async Task Git_connects_no_service_that_was_deleted_after_its_plan(string deleted)
-    {
-        await ApplyServicesAsync();
-        _interruption.AfterAuthorization = async request =>
-        {
-            if (request is not CreateResourceConnection)
-                return;
-            var service = await ServiceAsync(deleted);
-            await RedisResources.ReplaceOneAsync(
-                item => item.Id == service.Id,
-                service.BeginDeletion(DateTime.UtcNow, TimeSpan.FromDays(7)));
-        };
-
-        await AssertBlockedAsync(await Apply(Declaration()), nameof(ConnectionDeclarationUnavailable));
-
-        Assert.Equal(0, await Connections.CountDocumentsAsync(FilterDefinition<ResourceConnection>.Empty));
-    }
-
     [Fact]
     public async Task A_user_cannot_replace_the_authorized_IDs_with_accepted_ones()
     {
@@ -470,7 +448,7 @@ public sealed class ResourceConnectionCommandTests(
         RedisConnectionEndpoints.Redis.Id);
 
     /// <summary>The two services with their groups, without a connection.</summary>
-    private static ManifestFile[] ServiceManifests() =>
+    internal static ManifestFile[] ServiceManifests() =>
     [
         .. RedisSnapshot(),
         .. RedisSnapshot()
@@ -482,7 +460,7 @@ public sealed class ResourceConnectionCommandTests(
                     .Replace(DestinationGroup, SourceGroup, StringComparison.Ordinal))),
     ];
 
-    private static ManifestFile[] Declaration(string? endpoint = null, string destination = Destination) =>
+    internal static ManifestFile[] Declaration(string? endpoint = null, string destination = Destination) =>
     [
         .. ServiceManifests(),
         new ManifestFile(

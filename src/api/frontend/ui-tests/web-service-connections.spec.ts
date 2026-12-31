@@ -12,7 +12,7 @@ import {
 } from './support/connections'
 import { expect, test } from './support/fixtures'
 import type { FakePoleApi } from './support/fakePoleApi'
-import { expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
+import { expectFitsViewport, expectReadableText, desktop, mobile, useTheme } from './support/layout'
 import {
   availableComputeProfile,
   availableStorageProfile,
@@ -470,6 +470,55 @@ test('a suspended connection says until when its resource can come back, and wha
   await expect(form(page).getByRole('button', { name: 'Connect', exact: true })).toBeDisabled()
   await form(page).getByRole('link', { name: 'Show the connections' }).click()
   await expect(row(page, 'orders-db')).toContainText('Suspended')
+})
+
+test('a removal names the variables that a restore would otherwise make work again', async ({
+  page,
+  api,
+}) => {
+  const { config } = checkout.spec
+  const mixed = {
+    ...checkout,
+    spec: {
+      ...checkout.spec,
+      config: {
+        ...config,
+        connectionEnvironmentReferences: {
+          ...config.connectionEnvironmentReferences,
+          OLD_HOST: fromNetwork('network-gone', 'Host'),
+        },
+      },
+    },
+  }
+  const suspension = {
+    sourceRestorableUntilUtc: null,
+    destinationRestorableUntilUtc: '2099-01-06T10:00:00Z',
+  }
+  world(api, { service: mixed, networks: [{ ...toOrders, status: 'Suspended', suspension }] })
+  await page.goto(list)
+  const warning =
+    'DB_HOST, DB_NAME use a suspended connection. A restore of its resource opens the connection again, but does not bring these variables back.'
+
+  // The server checks all variables together, so the removal of the missing one takes the others too.
+  const missing = page.locator('.ui-notice').filter({ hasText: 'that is not there any more' })
+  await missing.getByRole('button', { name: 'Remove the variable' }).click()
+  const question = page.getByRole('dialog', { name: 'Remove the variables?' })
+  for (const name of ['OLD_HOST', 'DB_HOST', 'DB_NAME'])
+    await expect(question.getByRole('listitem').filter({ hasText: name })).toBeVisible()
+  await expect(question).toContainText(warning)
+  await page.setViewportSize(mobile)
+  await expectFitsViewport(page)
+  await page.setViewportSize(desktop)
+  await question.getByRole('button', { name: 'Cancel' }).click()
+
+  await page.getByRole('button', { name: 'Disconnect payments-key' }).click()
+  await expect(page.getByRole('dialog')).toContainText(warning)
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+
+  await missing.getByRole('button', { name: 'Remove the variable' }).click()
+  await question.getByRole('button', { name: 'Remove variables' }).click()
+  await expect(question).toHaveCount(0)
+  expect(savedConfig(api)[0].connectionEnvironmentReferences).toEqual({})
 })
 
 test('the question about disconnecting ends also when the list hears of the deletion first', async ({

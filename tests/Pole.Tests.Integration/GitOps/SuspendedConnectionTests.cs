@@ -23,7 +23,6 @@ using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.SeaweedFS.Application.Commands;
-using Pole.Features.SeaweedFS.Application.Endpoints.Services;
 using Pole.Features.SeaweedFS.Application.Lifecycle;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.WebServices.Application.Commands;
@@ -423,15 +422,6 @@ public sealed class SuspendedConnectionTests(
           """);
 
     /// <summary>A web service that is connected to the instance of the user.</summary>
-    private async Task<WebService> ConnectedServiceAsync()
-    {
-        await ApplyGroupsAsync();
-        Saved(await SendAsync(Creation()));
-        var service = await CreateWebServiceAsync();
-        await ConnectAsync(Name, new ResourceReference("WebService", service.Name));
-        return service;
-    }
-
     private async Task<(WebService Source, WebService Destination)> ConnectedServicesAsync(
         string destinationGroup = "objects")
     {
@@ -449,31 +439,11 @@ public sealed class SuspendedConnectionTests(
         return (source, destination);
     }
 
-    private async Task DeleteInstanceAsync()
-    {
-        var deletion = Assert.IsType<ResourceDeletionConnections>(
-            Assert.IsType<GetSeaweedFSServiceDeletionOutcome>(
-                    (await SendAsync(new GetSeaweedFSServiceDeletionRequest(Requested, Data.TenantId))).Value)
-                .Value);
-        Saved(
-            await SendAsync(
-                new DeleteSeaweedFS(Data.TenantId, Requested, ConfirmedConnections: deletion.Confirmation)));
-    }
-
     private async Task<ResourceDeletionConnections> DeletionOfAsync(WebService service) =>
         Assert.IsType<ResourceDeletionConnections>(
             Assert.IsType<GetWebServiceDeletionOutcome>(
                     (await SendAsync(new GetWebServiceDeletionRequest(service.Name, Data.TenantId))).Value)
                 .Value);
-
-    private async Task<LostResourceConnections> RestoreInstanceAsync(
-        ResourceGroupRoles? groups = null,
-        string name = Requested)
-    {
-        var restored = await SendAsync(new RestoreSeaweedFS(Data.TenantId, name), groups);
-        Saved(restored);
-        return Assert.IsType<SeaweedFSSaved>(((SeaweedFSCommandOutcome)restored.Value!).Value).LostConnections!;
-    }
 
     private Task SuspendAsync(WebService service) => InRequestAsync(async (services, session) =>
     {

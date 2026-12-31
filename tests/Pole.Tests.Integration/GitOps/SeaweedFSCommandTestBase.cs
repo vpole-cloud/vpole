@@ -7,8 +7,10 @@ using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.Postgres.Domain;
+using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.SeaweedFS.Application.Commands;
+using Pole.Features.SeaweedFS.Application.Endpoints.Services;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Endpoints;
@@ -132,6 +134,35 @@ public abstract class SeaweedFSCommandTestBase(
                 (request with { Body = request.Body with { Exposure = WebServiceExposureMode.Private } }).ToCommand()))
             .AssertSuccess();
         return await WebServices.Find(item => item.Id == created.WebServiceId).SingleAsync();
+    }
+
+    private protected async Task<WebService> ConnectedServiceAsync()
+    {
+        await ApplyGroupsAsync();
+        Saved(await SendAsync(Creation()));
+        var service = await CreateWebServiceAsync();
+        await ConnectAsync("objects", new ResourceReference("WebService", service.Name));
+        return service;
+    }
+
+    private protected async Task DeleteInstanceAsync()
+    {
+        var deletion = Assert.IsType<ResourceDeletionConnections>(
+            Assert.IsType<GetSeaweedFSServiceDeletionOutcome>(
+                    (await SendAsync(new GetSeaweedFSServiceDeletionRequest(Requested, Data.TenantId))).Value)
+                .Value);
+        Saved(
+            await SendAsync(
+                new DeleteSeaweedFS(Data.TenantId, Requested, ConfirmedConnections: deletion.Confirmation)));
+    }
+
+    private protected async Task<LostResourceConnections> RestoreInstanceAsync(
+        ResourceGroupRoles? groups = null,
+        string name = Requested)
+    {
+        var restored = await SendAsync(new RestoreSeaweedFS(Data.TenantId, name), groups);
+        Saved(restored);
+        return Assert.IsType<SeaweedFSSaved>(((SeaweedFSCommandOutcome)restored.Value!).Value).LostConnections!;
     }
 
     /// <summary>A change of the service resolves its connections again.</summary>
