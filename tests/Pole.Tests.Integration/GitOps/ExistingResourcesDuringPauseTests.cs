@@ -18,6 +18,7 @@ using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.RedisServices.Application.Commands;
 using Pole.Features.RedisServices.Application.Endpoints;
+using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.SeaweedFS.Application.Commands;
 using Pole.Features.SeaweedFS.Application.Endpoints.Services;
@@ -135,8 +136,10 @@ public sealed class ExistingResourcesDuringPauseTests(
     {
         await ApplyEveryKindAsync();
 
-        await AssertRemovalWorksAsync(3);
+        await AssertRemovalWorksAsync(2);
 
+        Assert.IsType<DeletingRedisLifecycle>(
+            (await Fixture.Database.GetCollection<Redis>("RedisServices").Find(_ => true).SingleAsync()).Lifecycle);
         Assert.IsType<DeletingSeaweedFSLifecycle>(
             (await Fixture.Database.SeaweedFSServices().Find(_ => true).SingleAsync()).Lifecycle);
         Assert.Equal(0, await DomainZones.CountDocumentsAsync(item => item.Domain.StartsWith("company.")));
@@ -180,9 +183,9 @@ public sealed class ExistingResourcesDuringPauseTests(
 
         await ConfirmRemovalAsync([], "remove-everything");
 
-        // A deleted storage service keeps its workload until its retention period ends.
+        // These two can be restored, so a deleted one keeps its placement until its retention period ends.
         var placements = await DbContext.ResourceDeployments
-            .Find(item => item.ResourceType != "pole/seaweedfs")
+            .Find(item => item.ResourceType != "pole/seaweedfs" && item.ResourceType != "pole/redis")
             .ToListAsync();
         Assert.Equal(workloads, placements.Count);
         Assert.All(placements, item => Assert.Equal(ResourceDeploymentOperation.Delete, item.DesiredOperation));

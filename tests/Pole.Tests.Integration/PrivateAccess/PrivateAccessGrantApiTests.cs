@@ -188,7 +188,9 @@ public sealed class PrivateAccessGrantApiTests(
             .RedisServices()
             .UpdateOneAsync(
                 redis => redis.Id == deleting.ResourceId,
-                Builders<Redis>.Update.Set(redis => redis.Lifecycle, new DeletingRedisLifecycle(DateTime.UtcNow)));
+                Builders<Redis>.Update.Set(
+                    redis => redis.Lifecycle,
+                    new DeletingRedisLifecycle(DateTime.UtcNow, DateTime.UtcNow.AddDays(7))));
         var (applied, _) = await SeedRedisAsync("moved");
         var gone = applied with
         {

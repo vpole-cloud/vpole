@@ -4,6 +4,9 @@
 using MassTransit;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Audit.Contracts;
+using Pole.Features.Quotas.Contracts;
+using Pole.Features.RedisServices.Application.Auditing;
 using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.RedisServices.Application.Mongo;
 using Pole.Features.RedisServices.Application.Services;
@@ -32,6 +35,8 @@ internal sealed class MongoFinalizeRedisDeletion(
     GetResourceDeploymentFinalizationReadiness getDeploymentReadiness,
     PurgeDeletedResourceDeployments purgeDeployments,
     IResourceRegistrar resourceRegistrar,
+    IQuotaUsageRelease quotaRelease,
+    AppendTenantAuditRecord appendAuditRecord,
     RunMongoOutcomeTransaction<FinalizeRedisDeletionOutcome> runMongoTransaction,
     StoreOutboxWrites storeOutboxWrites
 )
@@ -43,7 +48,7 @@ internal sealed class MongoFinalizeRedisDeletion(
         async (transaction, transactionCancellationToken) =>
         {
             RedisPersistenceGuards.EnsureIdentity(tenantId, redisId);
-            var redisFilter = RedisFilters.InLifecycle<DeletingRedisLifecycle>(tenantId, redisId);
+            var redisFilter = RedisFilters.InLifecycle<PurgingRedisLifecycle>(tenantId, redisId);
             var redis = await redisServices.Find(transaction.Session, redisFilter)
                 .FirstOrDefaultAsync(transactionCancellationToken);
             if (redis is null)
@@ -86,6 +91,14 @@ internal sealed class MongoFinalizeRedisDeletion(
                 cancellationToken: transactionCancellationToken);
             if (purge is ResourceDeploymentFinalizationConflict)
                 return transaction.Abort(new RedisDeletionFinalizationConflict(redisId));
+            // The deletion released everything else.
+            await quotaRelease.ReleaseAsync(
+                new ReleaseQuotaUsageRequest<RedisQuotaInput>(
+                    tenantId,
+                    RedisQuotaInput.Stopped(redis.Spec.Storage.SizeGb)),
+                transaction.Session,
+                transactionCancellationToken);
+            await appendAuditRecord(RedisAudit.PurgedRecord(redis), transaction.Session, transactionCancellationToken);
             await storeOutboxWrites(
                 transaction.Session,
                 [OutboxWrite.Create(redis.ToDeleteEvent())],

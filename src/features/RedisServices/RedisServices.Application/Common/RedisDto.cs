@@ -18,6 +18,8 @@ public sealed record RedisDto(
     PlacementSummaryDto? Placement,
     long Revision,
     string Lifecycle,
+    DateTime? DeletionRequestedAtUtc,
+    DateTime? DeletionDeadlineUtc,
     GitResourceStatus? GitOps
 );
 
@@ -46,7 +48,20 @@ public static class RedisDtoExtensions
             PreparedRedisLifecycle => "Prepared",
             ActiveRedisLifecycle => "Active",
             DeletingRedisLifecycle => "Deleting",
+            PurgingRedisLifecycle => "Purging",
             _ => throw new ArgumentOutOfRangeException(nameof(redis)),
+        },
+        redis.Lifecycle switch
+        {
+            DeletingRedisLifecycle deleting => deleting.RequestedAtUtc,
+            PurgingRedisLifecycle purging => purging.RequestedAtUtc,
+            _ => null,
+        },
+        redis.Lifecycle switch
+        {
+            DeletingRedisLifecycle deleting => deleting.DeletionDeadlineUtc,
+            PurgingRedisLifecycle purging => purging.DeletionDeadlineUtc,
+            _ => null,
         },
         null);
 

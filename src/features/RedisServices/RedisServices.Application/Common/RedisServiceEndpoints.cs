@@ -22,6 +22,8 @@ public static class RedisServiceEndpoints
                 .MapUpdateRedisServiceEndpoint()
                 .MapDeleteRedisServiceEndpoint()
                 .MapGetRedisServiceDeletionEndpoint()
+                .MapRestoreRedisServiceEndpoint()
+                .MapEraseRedisServiceEndpoint()
                 .MapGetRedisServiceByIdEndpoint()
                 .MapGetRedisServicesEndpoint();
 

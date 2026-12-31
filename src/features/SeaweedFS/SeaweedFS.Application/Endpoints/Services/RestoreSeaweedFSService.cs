@@ -39,7 +39,7 @@ public static class RestoreSeaweedFSServiceEndpoint
                 "exists; connections of resource groups that the caller cannot read are only counted. With If-Match, " +
                 "only the version that a read returned as its ETag is restored; otherwise the answer is 412.")
             .Sends<RestoreSeaweedFS>()
-            .WithAuditActions(SeaweedFSAudit.Restored)
+            .WithAuditActions(SeaweedFSAudit.Restored, ResourceConnectionAuditActions.DeletionRequested)
             .Produces<RestoreSeaweedFSServiceResponse>(StatusCodes.Status202Accepted);
         return app;
     }

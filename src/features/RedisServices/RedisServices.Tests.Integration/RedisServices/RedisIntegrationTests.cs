@@ -67,7 +67,7 @@ public sealed class RedisIntegrationTests(
     public async Task PersistUpdate_RejectsADeletingReplacement()
     {
         var current = await DbContext.InsertRedisAsync(SeedRedis(RedisTestData.TenantId, "invalid-update-transition"));
-        var replacement = current.BeginDeletion(DateTime.UtcNow);
+        var replacement = current.BeginDeletion(DateTime.UtcNow, TimeSpan.FromDays(7));
         var persistUpdatedRedis = Services.GetRequiredService<PersistUpdatedRedis>();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -621,7 +621,7 @@ public sealed class RedisIntegrationTests(
         var current = await DbContext.InsertRedisAsync(SeedRedis(RedisTestData.TenantId, "stale-delete"));
         var concurrent = current.ActivatePrepared(ImmutableHashSet.Create("concurrent"));
         await DbContext.RedisServices.ReplaceOneAsync(redis => redis.Id == current.Id, concurrent);
-        var deleting = current.BeginDeletion(DateTime.UtcNow);
+        var deleting = current.BeginDeletion(DateTime.UtcNow, TimeSpan.FromDays(7));
         var beginRedisDeletion = Services.GetRequiredService<BeginRedisDeletion>();
 
         var result = await DbContext.RunOutcomeInTransactionAsync<BeginRedisDeletionOutcome>(async (
@@ -647,7 +647,7 @@ public sealed class RedisIntegrationTests(
     }
 
     [Fact]
-    public async Task Delete_MarksRedisDeleting_AndRequestsDeploymentDeletion()
+    public async Task Delete_marks_the_service_and_does_not_remove_its_deployment()
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
         var createResult = await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name));
@@ -661,7 +661,7 @@ public sealed class RedisIntegrationTests(
         var deleting = await DbContext.RedisServices.Find(redis => redis.Id == created.RedisId).SingleAsync();
         Assert.IsType<DeletingRedisLifecycle>(deleting.Lifecycle);
         Assert.Equal(
-            1L,
+            0L,
             await DbContext.CountOutboxMessagesAsync(
                 "pole.resource-deployments/v1/resource-deployment-deletion-requested"));
         Assert.Equal(0L, await DbContext.CountOutboxMessagesAsync("pole.redis/v1/redis-service-deleted"));
@@ -731,8 +731,9 @@ public sealed class RedisIntegrationTests(
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
         var createResult = await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name, "finalize-redis"));
         var created = createResult.AssertSuccess();
-        var deleteResult = await Mediator.Send(RedisTestData.DeleteRedis("finalize-redis"));
-        _ = deleteResult.AssertSuccess();
+        _ = (await Mediator.Send(RedisTestData.DeleteRedis("finalize-redis"))).AssertSuccess();
+        _ = (await Mediator.Send(new EraseRedis(RedisTestData.TenantId, "finalize-redis"))).AssertSuccess();
+        await ActivatorUtilities.CreateInstance<RedisRetentionJob>(Services).ProcessAsync(CancellationToken.None);
 
         var deployment = await DbContext.ResourceDeployments
             .Find(candidate => candidate.TenantId == RedisTestData.TenantId &&

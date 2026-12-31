@@ -38,25 +38,36 @@ internal sealed class RedisCommandTransaction(
             return new RedisCommandError(new QuotaExecutionError(denied));
 
         await using var usage = (ReservedQuotaUsage)reserved.Value;
-        return await transaction.RunAsync<RedisCommandOutcome>(
+        return await RunAsync(
+            change.Redis,
             async (session, token) =>
             {
                 var written = await write(session, token);
-                if (written is RedisCommandError error)
-                    return Refused(error);
-                if (await usage.ApplyAsync(session, token) is QuotaReservationCommitError notApplied)
-                    return Refused(new RedisCommandError(new QuotaExecutionError(notApplied)));
-
-                var placed = (PlacedRedis)written.Value;
-                return Saved(
-                    placed,
-                    placed.AuditEntry is { } entry
-                        ? new ActorMutation(change.Redis.TenantId, [entry])
-                        : new ActorMutation(change.Redis.TenantId, [], ChangedWithoutEntry: placed.Changed));
+                if (written is RedisCommandError)
+                    return written;
+                return await usage.ApplyAsync(session, token) is QuotaReservationCommitError notApplied
+                    ? new RedisCommandError(new QuotaExecutionError(notApplied))
+                    : written;
             },
-            declined => new RedisCommandError(declined),
             cancellationToken);
     }
+
+    /// <summary>A command that changes no usage.</summary>
+    public Task<RedisCommandOutcome> RunAsync(
+        Redis redis,
+        Func<IClientSessionHandle, CancellationToken, Task<RedisStepOutcome>> write,
+        CancellationToken cancellationToken) => transaction.RunAsync<RedisCommandOutcome>(
+        async (session, token) => await write(session, token) switch
+        {
+            RedisCommandError error => Refused(error),
+            PlacedRedis placed => Saved(
+                placed,
+                placed.AuditEntry is { } entry
+                    ? new ActorMutation(redis.TenantId, [entry])
+                    : new ActorMutation(redis.TenantId, [], ChangedWithoutEntry: placed.Changed)),
+        },
+        declined => new RedisCommandError(declined),
+        cancellationToken);
 
     /// <summary>Checks and records the actor of a repeated command that has nothing left to change.</summary>
     public Task<RedisCommandOutcome> RunUnchangedAsync(PlacedRedis placed, CancellationToken cancellationToken) =>
@@ -66,7 +77,9 @@ internal sealed class RedisCommandTransaction(
             cancellationToken);
 
     private static ActorCommandStep<RedisCommandOutcome> Saved(PlacedRedis placed, ActorMutation mutation) =>
-        new ActorCommandWritten<RedisCommandOutcome>(new RedisSaved(placed.Redis.Id, placed.Placement), mutation);
+        new ActorCommandWritten<RedisCommandOutcome>(
+            new RedisSaved(placed.Redis.Id, placed.Placement, placed.LostConnections),
+            mutation);
 
     private static ActorCommandStep<RedisCommandOutcome> Refused(RedisCommandError error) =>
         new ActorCommandRefused<RedisCommandOutcome>(error);

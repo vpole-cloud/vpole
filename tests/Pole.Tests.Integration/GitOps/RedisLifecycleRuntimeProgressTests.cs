@@ -3,9 +3,18 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Actors;
 using Pole.Features.Audit.Domain;
+using Pole.Features.GitOps.Application.Jobs;
+using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Domain;
+using Pole.Features.RedisServices.Application.Commands;
+using Pole.Features.RedisServices.Application.Common;
+using Pole.Features.RedisServices.Application.Lifecycle;
+using Pole.Features.RedisServices.Application.Services;
 using Pole.Features.RedisServices.Domain;
+using Pole.Features.ResourceDeployments.Domain;
+using Pole.Mediator;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
@@ -61,5 +70,102 @@ public sealed class RedisLifecycleRuntimeProgressTests(
             await Services.GetRequiredService<IMongoCollection<GitOperationReceipt>>()
                 .Find(item => item.RunId == run.Id && item.Kind == "RedisService")
                 .AnyAsync());
+    }
+
+    /// <summary>
+    ///     The run waits for the erasure, also when it looks while the removal runs. The preview names "Erase now" as the
+    ///     way to go on sooner, so a user may do that with a service of Git, but not restore it.
+    /// </summary>
+    [Fact]
+    public async Task Waiting_removal_of_a_redis_finishes_after_the_user_erased_it()
+    {
+        var waiting = await RemoveRedisDuringRuntimeAsync("complete", null);
+        var deleted = await RedisResources.Find(item => item.TenantId == Data.TenantId).SingleAsync();
+        await AssertStillWaitingAsync(waiting);
+        Assert.IsType<RedisGitOwnedConfiguration>(
+            Assert.IsType<RedisCommandError>((await SendAsync(new RestoreRedis(Data.TenantId, deleted.Name))).Value)
+                .Value);
+
+        Assert.IsType<RedisSaved>((await SendAsync(new EraseRedis(Data.TenantId, deleted.Name))).Value);
+        await AssertStillWaitingAsync(waiting);
+        await RunRetentionAsync();
+        Assert.IsType<PurgingRedisLifecycle>(
+            (await RedisResources.Find(item => item.Id == deleted.Id).SingleAsync()).Lifecycle);
+        await AssertStillWaitingAsync(waiting);
+        await ConfirmPlacementRemovalAsync(deleted.Id);
+        Assert.IsType<RedisDeletionFinalized>(
+            (await Services.GetRequiredService<FinalizeRedisDeletion>()(deleted.TenantId, deleted.Id)).Value);
+
+        var finished = await ContinueAsync(waiting);
+
+        Assert.True(
+            finished.State is GitRunFinished { Completion: GitRunCompletion.ConfigurationApplied },
+            $"{finished.State}: {string.Join(",", finished.Diagnostics.Select(item => item.Code))}");
+    }
+
+    /// <summary>The run accepts only the steps of the deletion that it started.</summary>
+    [Fact]
+    public async Task Waiting_removal_of_a_redis_is_stale_after_another_change()
+    {
+        var waiting = await RemoveRedisDuringRuntimeAsync("complete", null);
+        await RedisResources.UpdateOneAsync(
+            item => item.TenantId == Data.TenantId,
+            Builders<Redis>.Update.Inc(item => item.Revision, 1));
+
+        var stopped = await ContinueAsync(waiting);
+
+        Assert.True(stopped.State is GitRunFinished { Completion: GitRunCompletion.Blocked });
+        Assert.Contains(stopped.Diagnostics, item => item.Code == "GitLifecycleApprovalStale");
+    }
+
+    private async Task<RedisCommandOutcome> SendAsync(IMediatorRequest<RedisCommandOutcome> command)
+    {
+        using var scope = Services.CreateScope();
+        scope.ServiceProvider
+            .GetRequiredService<ActorContext>()
+            .Establish(new UserActor(Data.User.UserId, Data.User.Email, IsPlatformAdministrator: false));
+        var result = await scope.ServiceProvider.GetRequiredService<IMediator>().Send(command);
+        return Assert.IsType<RedisCommandOutcome>(result.Value);
+    }
+
+    private async Task RunRetentionAsync()
+    {
+        using var scope = Services.CreateScope();
+        await ActivatorUtilities.CreateInstance<RedisRetentionJob>(scope.ServiceProvider)
+            .ProcessAsync(CancellationToken.None);
+    }
+
+    private async Task ConfirmPlacementRemovalAsync(string redisId)
+    {
+        var removing = await DbContext.ResourceDeployments.Find(item => item.ResourceId == redisId).SingleAsync();
+        Assert.Equal(ResourceDeploymentOperation.Delete, removing.DesiredOperation);
+        await DbContext.ResourceDeployments.ReplaceOneAsync(
+            item => item.Id == removing.Id,
+            removing with
+            {
+                State = new DeletedResourceDeploymentState(removing.DesiredGeneration, DateTime.UtcNow),
+                ObservedGeneration = removing.DesiredGeneration,
+            });
+    }
+
+    private async Task AssertStillWaitingAsync(GitReconciliationRun run)
+    {
+        var current = await ContinueAsync(run);
+        Assert.True(
+            current.State is GitRunWaitingCleanup,
+            $"{current.State}: {string.Join(",", current.Diagnostics.Select(item => item.Code))}");
+    }
+
+    private async Task<GitReconciliationRun> ContinueAsync(GitReconciliationRun run)
+    {
+        var runs = Fixture.Database.GetCollection<GitReconciliationRun>("GitReconciliationRuns");
+        await runs.UpdateOneAsync(
+            item => item.Id == run.Id,
+            Builders<GitReconciliationRun>.Update.Set(
+                item => item.State,
+                new GitRunWaitingCleanup(1, DateTime.UtcNow.AddMinutes(-1))));
+        await Services.GetRequiredService<RepositorySourceJob>()
+            .ProcessAsync(new GitSourceIdentity(Data.TenantId, source), default);
+        return await runs.Find(item => item.Id == run.Id).SingleAsync();
     }
 }

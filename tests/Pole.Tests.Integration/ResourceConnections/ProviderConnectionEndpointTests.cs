@@ -129,7 +129,10 @@ public sealed class ProviderConnectionEndpointTests(
             (await lookup.LoadAsync(
                 new LoadResourceConnectionDestinationRequest(TenantId: Id(), ResourceId: redis.Id),
                 session: session)).Value);
-        await collection.ReplaceOneAsync(session, item => item.Id == redis.Id, redis.BeginDeletion(DateTime.UtcNow));
+        await collection.ReplaceOneAsync(
+            session,
+            item => item.Id == redis.Id,
+            redis.BeginDeletion(DateTime.UtcNow, TimeSpan.FromDays(7)));
         Assert.IsType<ResourceConnectionDestinationDeleting>(
             (await lookup.LoadAsync(
                 new LoadResourceConnectionDestinationRequest(TenantId: redis.TenantId, ResourceId: redis.Id),
@@ -201,7 +204,7 @@ public sealed class ProviderConnectionEndpointTests(
                 Id(),
                 new RedisSpec(new Storage(1, Id())),
                 RedisFactory.DefaultCreateOptions)
-            .BeginDeletion(DateTime.UtcNow);
+            .BeginDeletion(DateTime.UtcNow, TimeSpan.FromDays(7));
         var otherTenant = RedisFactory.Create(
             Id(),
             "other",

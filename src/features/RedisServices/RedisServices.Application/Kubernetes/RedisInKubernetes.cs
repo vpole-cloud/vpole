@@ -25,6 +25,13 @@ public sealed record RedisResourceDeploymentMetadata(
 
         return new RedisResourceDeploymentMetadata(desiredGeneration, requestedAtUtc);
     }
+
+    public IReadOnlyDictionary<string, string> ToAnnotations() => new Dictionary<string, string>
+    {
+        [PoleMetadataKeys.DeploymentGeneration] = DesiredGeneration.ToString(CultureInfo.InvariantCulture),
+        [PoleMetadataKeys.DeploymentRequestedAt] = RequestedAtUtc.ToUniversalTime()
+            .ToString("O", CultureInfo.InvariantCulture),
+    };
 }
 
 /// <param name="NetworkPolicyWaitImage">Null when the pod need not wait for its network policy.</param>
@@ -202,11 +209,8 @@ public readonly record struct RedisInKubernetes(
         if (deploymentMetadata is null)
             return annotations;
 
-        annotations[PoleMetadataKeys.DeploymentGeneration]
-            = deploymentMetadata.DesiredGeneration.ToString(CultureInfo.InvariantCulture);
-        annotations[PoleMetadataKeys.DeploymentRequestedAt] = deploymentMetadata.RequestedAtUtc
-            .ToUniversalTime()
-            .ToString("O", CultureInfo.InvariantCulture);
+        foreach (var (key, value) in deploymentMetadata.ToAnnotations())
+            annotations[key] = value;
         return annotations;
     }
 

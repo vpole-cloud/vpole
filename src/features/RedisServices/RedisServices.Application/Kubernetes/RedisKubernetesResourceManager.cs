@@ -28,6 +28,22 @@ public union RedisKubernetesApplyOutcome(
     RedisKubernetesApplied,
     RedisKubernetesApplyFailed,
     RedisKubernetesPodDeletionForbidden,
+    RedisKubernetesOwnershipConflict,
+    RedisKubernetesStoppedLater);
+
+/// <summary>A newer generation has stopped this Redis, so an older apply must not start it.</summary>
+public sealed record RedisKubernetesStoppedLater;
+
+/// <summary>No pod is wanted any more, or there never was a StatefulSet.</summary>
+public sealed record RedisKubernetesStopped;
+
+/// <summary>A newer generation has started this Redis, so an older stop must not end it.</summary>
+public sealed record RedisKubernetesStartedLater;
+
+public union RedisKubernetesStopOutcome(
+    RedisKubernetesStopped,
+    RedisKubernetesStartedLater,
+    RedisKubernetesApplyFailed,
     RedisKubernetesOwnershipConflict);
 
 public sealed record RedisKubernetesDeleted;
@@ -114,6 +130,7 @@ public static class RedisKubernetesResourceManager
 
             stage = "applying the StatefulSet";
             V1StatefulSet? applied = null;
+            var stoppedLater = false;
             var statefulSetApplied = await CreateOrReplaceAsync(
                 async () => applied = await kubernetes.AppsV1.CreateNamespacedStatefulSetAsync(
                     statefulSet,
@@ -127,6 +144,12 @@ public static class RedisKubernetesResourceManager
                         cancellationToken: cancellationToken);
                     if (!KubernetesWorkloadObservation.Owns(existing.Metadata, redis.PlacementIdentity))
                         return false;
+                    // The replacement below fails when the StatefulSet changes after this check.
+                    if (existing.Spec.Replicas == 0 && Generation(existing) > deploymentMetadata.DesiredGeneration)
+                    {
+                        stoppedLater = true;
+                        return true;
+                    }
 
                     statefulSet.Metadata.ResourceVersion = existing.Metadata.ResourceVersion;
                     applied = await kubernetes.AppsV1.ReplaceNamespacedStatefulSetAsync(
@@ -138,6 +161,8 @@ public static class RedisKubernetesResourceManager
                 });
             if (!statefulSetApplied)
                 return Conflict("StatefulSet");
+            if (stoppedLater)
+                return new RedisKubernetesStoppedLater();
 
             stage = "applying the Service";
             var serviceApplied = await CreateOrReplaceAsync(
@@ -180,6 +205,62 @@ public static class RedisKubernetesResourceManager
             return new RedisKubernetesApplyFailed($"Unable to apply Redis in Kubernetes while {stage}.");
         }
     }
+
+    /// <summary>
+    ///     Ends the pod and keeps everything else, above all the volume claim. Only the replicas and the generation
+    ///     change, so the stop needs no manifest and starts nothing.
+    /// </summary>
+    public static async Task<RedisKubernetesStopOutcome> StopAsync(
+        IKubernetes kubernetes,
+        RedisKubernetesCleanup request,
+        RedisResourceDeploymentMetadata deploymentMetadata,
+        CancellationToken cancellationToken = default)
+    {
+        var name = RedisInKubernetes.BuildStatefulSetName(request.Name);
+        try
+        {
+            if (await ReadIfExistsAsync(() => kubernetes.AppsV1.ReadNamespacedStatefulSetAsync(
+                    name,
+                    request.Namespace,
+                    cancellationToken: cancellationToken)) is not { } existing)
+                return new RedisKubernetesStopped();
+            if (!KubernetesWorkloadObservation.Owns(existing.Metadata, request.Identity))
+                return Conflict("StatefulSet");
+
+            var generation = Generation(existing);
+            if (generation > deploymentMetadata.DesiredGeneration)
+                return existing.Spec.Replicas == 0 ? new RedisKubernetesStopped() : new RedisKubernetesStartedLater();
+            if (existing.Spec.Replicas == 0 && generation == deploymentMetadata.DesiredGeneration)
+                return new RedisKubernetesStopped();
+
+            // With the resource version, the cluster refuses the stop when the StatefulSet changed after the read.
+            await kubernetes.AppsV1.PatchNamespacedStatefulSetAsync(
+                new V1Patch(
+                    new
+                    {
+                        metadata = new
+                        {
+                            resourceVersion = existing.Metadata.ResourceVersion,
+                            annotations = deploymentMetadata.ToAnnotations(),
+                        },
+                        spec = new { replicas = 0 },
+                    },
+                    V1Patch.PatchType.MergePatch),
+                name,
+                request.Namespace,
+                cancellationToken: cancellationToken);
+            return new RedisKubernetesStopped();
+        }
+        catch (HttpOperationException)
+        {
+            return new RedisKubernetesApplyFailed("Unable to stop Redis in Kubernetes.");
+        }
+    }
+
+    // The caller has checked that the object belongs to the same deployment, whose generations only grow.
+    private static long Generation(V1StatefulSet statefulSet) => KubernetesWorkloadObservation.Generation(
+        statefulSet.Metadata,
+        PoleMetadataKeys.DeploymentGeneration);
 
     /// <summary>Deletes every object of this Redis. An object of another owner stays and is reported afterwards.</summary>
     public static async Task<RedisKubernetesDeleteOutcome> DeleteAsync(

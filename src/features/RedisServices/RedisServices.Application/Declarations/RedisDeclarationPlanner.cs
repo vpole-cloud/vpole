@@ -47,7 +47,7 @@ internal sealed class RedisDeclarationPlanner(
         if (current.Name != request.Address.Name)
             return new DeclarationReadBlocked(new DeclarationIdentityChanged());
 
-        if (current.Lifecycle is DeletingRedisLifecycle)
+        if (current.IsDeleted)
             return Blocked(RedisDeclarationError.ResourceDeleting);
 
         var loaded = await loadPlacements(
@@ -201,7 +201,7 @@ internal sealed class RedisDeclarationPlanner(
 
         var current = await resources.Find(session, RedisFilters.ById(context.TenantId, operation.ResourceId))
             .FirstOrDefaultAsync(ct);
-        if (current?.Lifecycle is DeletingRedisLifecycle)
+        if (current?.IsDeleted == true)
             return Blocked(RedisDeclarationError.ResourceDeleting);
 
         ResourceDeploymentPlanningSnapshot? placements = null;

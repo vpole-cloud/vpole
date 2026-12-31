@@ -61,6 +61,18 @@ public sealed class RedisServicesReadScopeContractTests(
             $"{Route}/{_names[resourceId]}",
             RedisServicesPermissions.Delete,
             TenantRole.Member),
+        new GuardedAction(
+            "restore",
+            "POST",
+            $"{Route}/{_names[resourceId]}/restore",
+            RedisServicesPermissions.Write,
+            TenantRole.Member),
+        new GuardedAction(
+            "erase",
+            "POST",
+            $"{Route}/{_names[resourceId]}/erase",
+            RedisServicesPermissions.Delete,
+            TenantRole.Member),
     ];
 
     // Another storage profile is rejected once the caller is authorized; it changes nothing.

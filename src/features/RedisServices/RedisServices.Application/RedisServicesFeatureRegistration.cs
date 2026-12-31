@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Hangfire;
 using Pole.ASP.Helpers;
 using Pole.Database;
 using Pole.Features.Core.Multitenancy;
@@ -19,6 +20,7 @@ using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.Search.Contracts;
 using Pole.Features.Telemetry.Contracts;
+using Pole.Retention;
 
 namespace Pole.Features.RedisServices.Application;
 
@@ -48,6 +50,9 @@ public static class RedisServicesFeatureRegistration
         services.AddScoped<RedisReferenceResolver>();
         services.AddScoped<RedisProvisioning>();
         services.AddScoped<RedisCommandTransaction>();
+        services.AddScoped<RedisRetentionJob>();
+        services.AddDeletedResourceRetention();
+        services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(new ResourceConnectionSourceCapability(RedisResourceDeployment.ResourceType));
         services.AddSingleton(RedisTelemetry.Resource);
         services.TryAddSingleton<RedisServiceCountQuota>();
@@ -63,6 +68,15 @@ public static class RedisServicesFeatureRegistration
                 .Create<RedisResourceDeploymentObserver, RedisResourceDeploymentChangeSource>(
                     RedisResourceDeployment.ResourceType));
         services.AddSingleton(RedisResourceDeploymentAdapterRegistration.Descriptor);
+        return services;
+    }
+
+    public static IServiceProvider ScheduleRedisRecurringJobs(this IServiceProvider services)
+    {
+        RecurringJob.AddOrUpdate<RedisRetentionJob>(
+            "redis-retention",
+            job => job.ProcessAsync(CancellationToken.None),
+            Cron.Minutely());
         return services;
     }
 }

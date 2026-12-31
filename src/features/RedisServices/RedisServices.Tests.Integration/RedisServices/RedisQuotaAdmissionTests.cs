@@ -96,7 +96,7 @@ public sealed class RedisQuotaAdmissionTests(
     }
 
     [Fact]
-    public async Task Storage_counts_until_the_deletion_and_refuses_what_does_not_fit()
+    public async Task Storage_counts_until_the_erasure_and_refuses_what_does_not_fit()
     {
         await SeedPolicyAsync(RedisTestData.TenantId, [new QuotaValue(StorageQuota.QuotaKey, 9)]);
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
@@ -112,7 +112,7 @@ public sealed class RedisQuotaAdmissionTests(
         Assert.Equal(5, await StorageAsync());
 
         _ = (await Mediator.Send(RedisTestData.DeleteRedis())).AssertSuccess();
-        Assert.Equal(0, await StorageAsync());
+        Assert.Equal(5, await StorageAsync());
 
         async Task<long> StorageAsync() => QuotaValues.GetValue(
             (await GetUsageAsync(RedisTestData.TenantId)).Values,

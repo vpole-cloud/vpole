@@ -54,6 +54,19 @@ public sealed class RedisServicesRoleMatrixTests(
                 "/api/v1/redis-services/role-matrix",
                 RedisServicesPermissions.Delete,
                 TenantRole.Member),
+            // The service is not deleted, so a permitted restore or erasure is refused and changes nothing.
+            new GuardedAction(
+                "restore Redis service",
+                "POST",
+                "/api/v1/redis-services/role-matrix/restore",
+                RedisServicesPermissions.Write,
+                TenantRole.Member),
+            new GuardedAction(
+                "erase Redis service",
+                "POST",
+                "/api/v1/redis-services/role-matrix/erase",
+                RedisServicesPermissions.Delete,
+                TenantRole.Member),
             new GuardedAction(
                 "read what deleting a Redis service removes",
                 "GET",

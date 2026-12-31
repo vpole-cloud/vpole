@@ -19,6 +19,12 @@ internal static class RedisAudit
     public const string Created = Namespace + ".created";
     public const string Updated = Namespace + ".updated";
     public const string DeletionRequested = Namespace + ".deletion-requested";
+    public const string Restored = Namespace + ".restored";
+    public const string ErasureRequested = Namespace + ".erasure-requested";
+    public const string Purged = Namespace + ".purged";
+
+    /// <summary>The job that erases deleted services.</summary>
+    public const string RetentionComponent = "pole/redis-retention";
 
     public const string StorageSizeField = "storage.sizeGb";
     public const string StorageProfileField = "storage.profile";
@@ -33,6 +39,9 @@ internal static class RedisAudit
             new TenantAuditAction(Created, AuditVisibility.ResourceReaders, ValueFields),
             new TenantAuditAction(Updated, AuditVisibility.ResourceReaders, ValueFields),
             new TenantAuditAction(DeletionRequested, AuditVisibility.ResourceReaders, []),
+            new TenantAuditAction(Restored, AuditVisibility.ResourceReaders, []),
+            new TenantAuditAction(ErasureRequested, AuditVisibility.ResourceReaders, []),
+            new TenantAuditAction(Purged, AuditVisibility.ResourceReaders, []),
         ]);
 
     /// <summary>A record whose actor the command's scope supplies through <see cref="IActorTransaction" />.</summary>
@@ -40,6 +49,14 @@ internal static class RedisAudit
         Redis redis,
         string actionId,
         IReadOnlyList<AuditChange>? changes = null) => new(actionId, [Subject(redis)], changes ?? []);
+
+    /// <summary>The data is gone. No user is involved at that moment.</summary>
+    public static AppendTenantAuditRecordRequest PurgedRecord(Redis redis) => new(
+        redis.TenantId,
+        Purged,
+        new AuditSystemActor(RetentionComponent),
+        [Subject(redis)],
+        []);
 
     private static AuditSubject Subject(Redis redis) => new(
         RedisResourceDeployment.ResourceType.Value,

@@ -3,6 +3,7 @@
 
 using Pole.ASP.Helpers;
 using Pole.Features.Audit.Contracts;
+using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.ResourceGroups.Contracts;
 
@@ -18,7 +19,7 @@ internal static class ResourceConnectionAudit
 {
     public const string Namespace = "pole/resource-connection";
     public const string Created = Namespace + ".created";
-    public const string DeletionRequested = Namespace + ".deletion-requested";
+    public const string DeletionRequested = ResourceConnectionAuditActions.DeletionRequested;
 
     public static TenantAuditActions Actions { get; } = new(
         Namespace,

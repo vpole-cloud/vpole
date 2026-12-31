@@ -33,7 +33,7 @@ public sealed class RedisSchemaValidationTests(
         [
             CreateRedis(new PreparedRedisLifecycle()),
             CreateRedis(new ActiveRedisLifecycle()),
-            CreateRedis(new DeletingRedisLifecycle(DateTime.UtcNow)),
+            CreateRedis(new DeletingRedisLifecycle(DateTime.UtcNow, DateTime.UtcNow.AddDays(7))),
         ]);
     }
 
@@ -57,7 +57,7 @@ public sealed class RedisSchemaValidationTests(
 
         await CreateContract()
             .AssertRejectsAsync(
-                CreateRedis(new DeletingRedisLifecycle(DateTime.UtcNow)),
+                CreateRedis(new DeletingRedisLifecycle(DateTime.UtcNow, DateTime.UtcNow.AddDays(7))),
                 document => document[nameof(Redis.Lifecycle)]
                     .AsBsonDocument
                     .Remove(nameof(DeletingRedisLifecycle.RequestedAtUtc)));

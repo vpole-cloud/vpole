@@ -16,7 +16,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         using var caseTiming = _timings.Measure("e2e.case");
         using var evidence = new TestPhaseJournal(
             nameof(ConfirmedRedisReplacementChangesNativeIdentityAndWaitsForReviewedCleanup)).Activate();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(12));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(18));
         var ct = timeout.Token;
         fixture.EnableGitOpsNamespaceCleanup();
         const string group = "gitops-replace-group";
@@ -81,6 +81,8 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         Assert.Contains("DataMayBeLost", warnings);
         Assert.Contains("IdentityWillChange", warnings);
         Assert.Contains("Downtime", warnings);
+        Assert.Contains("RedisReplacementWaitsForErasure", warnings);
+        Assert.Contains("RedisDataRetainedUntilDeletionDeadline", warnings);
         Assert.Contains("RedisPersistentVolumeClaimsDeleted", warnings);
         Assert.Contains("PersistentVolumeReclaimPolicyDeterminesDataRetention", warnings);
         var replacementRun = await ConfirmRedisReplacementAsync(source, preview, ct);

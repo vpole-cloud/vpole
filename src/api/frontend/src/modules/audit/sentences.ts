@@ -74,6 +74,10 @@ const templates: Record<string, Template> = {
   'pole/redis.created': 'created the Redis service[ {0}]',
   'pole/redis.updated': changed('the Redis service'),
   'pole/redis.deletion-requested': 'started the deletion of {0:the Redis service}',
+  'pole/redis.restored': 'restored {0:the Redis service}',
+  'pole/redis.erasure-requested':
+    'erased {0:the Redis service} before the end of its retention time',
+  'pole/redis.purged': 'permanently deleted the Redis service[ {0}]',
 
   'pole/seaweedfs.created': 'created the SeaweedFS instance[ {0}]',
   'pole/seaweedfs.updated': changed('the instance'),

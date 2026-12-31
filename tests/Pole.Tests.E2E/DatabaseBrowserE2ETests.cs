@@ -241,7 +241,7 @@ public sealed partial class DatabaseBrowserE2ETests(
         using var testEvidence = new TestPhaseJournal(
             nameof(User_can_provision_edit_and_delete_Redis_with_readable_single_target_placement)).Activate();
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
-        var resources = new TestResourceScope("Redis browser E2E", timings: _timings);
+        var resources = new TestResourceScope("Redis browser E2E", TimeSpan.FromMinutes(5), _timings);
         await resources.RunAsync(async () =>
         {
             var name = $"redis-{Guid.NewGuid():N}"[..18];
@@ -514,13 +514,17 @@ public sealed partial class DatabaseBrowserE2ETests(
     {
         using var timing = _timings.Measure("e2e.cleanup.DeleteDatabaseAsync");
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(token);
-        bounded.CancelAfter(TimeSpan.FromMinutes(1));
+        // The job that erases a deleted Redis runs every minute.
+        var limit = TimeSpan.FromMinutes(route == "redis-services" ? 3 : 1);
+        bounded.CancelAfter(limit);
         using var request = fixture.CreateAuthenticatedRequest(
             HttpMethod.Delete,
             $"/api/v1/{route}/{name}",
             fixture.Alpha,
             fixture.Alpha.DefaultTenantId);
         using var response = await fixture.Api.SendAsync(request, bounded.Token);
+        if (route == "redis-services")
+            await fixture.EraseRedisAsync(name, bounded.Token);
         if (!TestDeletion.IsComplete(response.StatusCode))
             await TestWait.UntilAsync(
                 async probeToken =>
@@ -533,7 +537,7 @@ public sealed partial class DatabaseBrowserE2ETests(
                     using var remaining = await fixture.Api.SendAsync(read, probeToken);
                     return TestDeletion.IsComplete(remaining.StatusCode);
                 },
-                TimeSpan.FromMinutes(1),
+                limit,
                 "The browser database did not finish deletion.",
                 bounded.Token,
                 pollInterval: TimeSpan.FromSeconds(1));

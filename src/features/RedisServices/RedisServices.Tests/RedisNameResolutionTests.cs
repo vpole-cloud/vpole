@@ -38,7 +38,10 @@ public sealed class RedisNameResolutionTests
     [Fact]
     public void Deleting_resource_name_is_not_resolved()
     {
-        var redis = Create("redis-1") with { Lifecycle = new DeletingRedisLifecycle(DateTime.UtcNow) };
+        var redis = Create("redis-1") with
+        {
+            Lifecycle = new DeletingRedisLifecycle(DateTime.UtcNow, DateTime.UtcNow.AddDays(7))
+        };
 
         var result = ResourceConnectionNameResolution.ResolveUniqueResourceId(
             [redis],

@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using FluentValidation;
+using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 using Pole.Actors;
 using Pole.Database;
@@ -16,6 +17,7 @@ using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Mediator;
+using Pole.Retention;
 
 namespace Pole.Features.RedisServices.Application.Commands;
 
@@ -26,9 +28,9 @@ public sealed record AcceptedRedisRemoval(
 );
 
 /// <summary>
-///     Starts the deletion of a service with its data and connections. A user confirms the connections with the value
-///     that <c>GET /redis-services/{name}/deletion</c> returns; Git with the versions in its approved plan. A service that
-///     is already being deleted stays as it is.
+///     Stops a service, suspends its connections and keeps its data until the deletion deadline. A user confirms the
+///     connections with the value that <c>GET /redis-services/{name}/deletion</c> returns; Git with the versions in its
+///     approved plan. A service that is already being deleted stays as it is.
 /// </summary>
 [RequiresTenantPermission(RedisServicesPermissions.Delete)]
 public sealed record DeleteRedis(
@@ -59,12 +61,23 @@ internal sealed class DeleteRedisHandler(
     LoadSinglePlacement loadSinglePlacement,
     LoadResourceDeletionConfirmation loadConfirmation,
     BeginRedisDeletion beginDeletion,
-    RequestResourceDeploymentDeletion deletePlacement,
+    RedisProvisioning provisioning,
     RedisCommandTransaction transaction,
+    IOptions<DeletedResourceSettings> settings,
     TimeProvider clock
 ) : IMediatorOutcomeHandler<DeleteRedis, RedisCommandOutcome>
 {
-    public async Task<RedisCommandOutcome> HandleAsync(DeleteRedis command, CancellationToken cancellationToken)
+    /// <summary>The reconciler moves a placement too, so only that conflict is repeated, with every check.</summary>
+    public Task<RedisCommandOutcome> HandleAsync(DeleteRedis command, CancellationToken cancellationToken) =>
+        ResourceDeploymentRevisionRetry.RunAsync(
+            ct => AttemptAsync(command, ct),
+            outcome => outcome.Value is RedisCommandError
+            {
+                Value: ResourceDeploymentMutationError { Value: ResourceDeploymentChanged },
+            },
+            cancellationToken);
+
+    private async Task<RedisCommandOutcome> AttemptAsync(DeleteRedis command, CancellationToken cancellationToken)
     {
         var expectedId = authorizedNames.IdOf(command, actors.Current) ?? command.Accepted?.RedisId ??
             throw new InvalidOperationException("An automation actor deletes only a service that it accepted.");
@@ -73,7 +86,7 @@ internal sealed class DeleteRedisHandler(
             return new RedisCommandError(new RedisNameNotFound(command.Name));
         if (command.ExpectedVersions?.Contains(new ResourceVersion(redis.Id, redis.Revision)) == false)
             return new RedisCommandError(new RedisRevisionChanged(redis.Id));
-        if (redis.Lifecycle is DeletingRedisLifecycle)
+        if (redis.IsDeleted)
             return await loadPlacement(
                 new LoadResourceDeploymentRequest(redis.TenantId, RedisResourceDeployment.ResourceType, redis.Id),
                 cancellationToken: cancellationToken) is { } deleting
@@ -89,11 +102,12 @@ internal sealed class DeleteRedisHandler(
         return await transaction.RunAsync(
             new RedisUsageChange(
                 redis,
-                new DeleteQuotaMutation<RedisQuotaInput>(
+                new UpdateQuotaMutation<RedisQuotaInput>(
                     RedisQuotaInput.Create(
                         placement.Compute.Requests.CpuMillis,
                         placement.Compute.Requests.MemoryMi,
-                        redis.Spec.Storage.SizeGb))),
+                        redis.Spec.Storage.SizeGb),
+                    RedisQuotaInput.Stopped(redis.Spec.Storage.SizeGb))),
             async (session, token) =>
             {
                 if (await reloadRedis(redis, session, token) is not { } current)
@@ -112,15 +126,11 @@ internal sealed class DeleteRedisHandler(
 
                 var deletion = new RedisDeletion(
                     current,
-                    current.BeginDeletion(clock.GetUtcNow().UtcDateTime),
+                    current.BeginDeletion(clock.GetUtcNow().UtcDateTime, settings.Value.Retention),
                     command.Accepted?.Connections);
                 return await beginDeletion(deletion, session, token) switch
                 {
-                    RedisDeletionStarted => await DeletePlacementAsync(
-                        deletion,
-                        placement.Compute.ComputeProfileId,
-                        session,
-                        token),
+                    RedisDeletionStarted => await StopAsync(deletion, RedisApplyTarget.Of(placement), session, token),
                     RedisSecretBindingRemovalRequired bindings => new RedisCommandError(bindings),
                     RedisGitOwnedConfiguration owned => new RedisCommandError(owned),
                     RedisDeletionConflict conflict => new RedisCommandError(conflict),
@@ -129,23 +139,35 @@ internal sealed class DeleteRedisHandler(
             cancellationToken);
     }
 
-    private async Task<RedisStepOutcome> DeletePlacementAsync(
+    /// <summary>A prepared service never ran, and applying its placement would only report a failure.</summary>
+    private async Task<RedisStepOutcome> StopAsync(
         RedisDeletion deletion,
-        string computeProfileId,
+        RedisApplyTarget target,
         IClientSessionHandle session,
-        CancellationToken cancellationToken) => await deletePlacement(
-            new ResourceDeploymentMutationRequest(
-                deletion.Current.TenantId,
-                RedisResourceDeployment.ResourceType,
-                deletion.Current.Id,
-                new ComputeProfileReference(computeProfileId)),
-            session,
-            cancellationToken) switch
-        {
-            PlacementSummaryDto placed => new PlacedRedis(
-                deletion.Replacement,
-                placed,
-                RedisAudit.Entry(deletion.Current, RedisAudit.DeletionRequested)),
-            ResourceDeploymentMutationError error => new RedisCommandError(error),
-        };
+        CancellationToken cancellationToken)
+    {
+        var deleted = deletion.Replacement;
+        if (deletion.Current.Lifecycle is PreparedRedisLifecycle)
+            return await loadPlacement(
+                new LoadResourceDeploymentRequest(deleted.TenantId, RedisResourceDeployment.ResourceType, deleted.Id),
+                cancellationToken: cancellationToken) is { } prepared
+                ? Placed(prepared)
+                : new RedisCommandError(new RedisDeletionResourceDeploymentMissing(deleted.Id));
+
+        return await provisioning.ApplyPlacementAsync(
+                deleted,
+                target,
+                replacementCompute: null,
+                session,
+                cancellationToken) switch
+            {
+                PlacementSummaryDto applied => Placed(applied),
+                RedisCommandError error => error,
+            };
+
+        PlacedRedis Placed(PlacementSummaryDto placement) => new(
+            deleted,
+            placement,
+            RedisAudit.Entry(deleted, RedisAudit.DeletionRequested));
+    }
 }

@@ -92,7 +92,8 @@ internal sealed class MongoBeginRedisDeletion(
                 TenantId: current.TenantId,
                 ResourceType: RedisResourceDeployment.ResourceType,
                 ResourceId: current.Id,
-                ReviewedConnections: request.ReviewedConnections),
+                ReviewedConnections: request.ReviewedConnections,
+                RestorableUntilUtc: ((DeletingRedisLifecycle)replacement.Lifecycle).DeletionDeadlineUtc),
             session: session,
             cancellationToken: cancellationToken);
         var cascadeConflict = cascade switch

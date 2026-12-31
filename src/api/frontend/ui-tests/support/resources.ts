@@ -509,6 +509,8 @@ export const redisService = (id: string, group: Group, changes: Record<string, u
   placement: placement(id, group),
   revision: 1,
   lifecycle: 'Active',
+  deletionRequestedAtUtc: null,
+  deletionDeadlineUtc: null,
   gitOps: null,
   ...changes,
 })

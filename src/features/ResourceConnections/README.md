@@ -212,8 +212,8 @@ generate cleanup reads; there is currently no garbage-collection policy.
 
 ### Suspended connections
 
-A deleted SeaweedFS instance can be restored for some days. Its connections are `Suspended` for that time, whoever deleted
-it, a user or Git. A suspended connection keeps its ID, name, ends and endpoint and stores which of its ends are deleted and
+A deleted SeaweedFS instance or Redis can be restored for some days. Its connections are `Suspended` for that time,
+whoever deleted it, a user or Git. A suspended connection keeps its ID, name, ends and endpoint and stores which of its ends are deleted and
 until when they can be restored. Its policies are removed as in a deletion, and a late write of an old generation opens
 nothing.
 
@@ -231,6 +231,9 @@ A restore needs only the right on the restored resource, because it brings back 
 names the lost connections whose two groups the caller may read and only counts the others. A lost connection has its own
 `pole/resource-connection.deletion-requested` audit record. A connection that Git removed together with the resource is
 deleted and not suspended, so a restore neither opens it nor names it as lost.
+
+A new connection from or to a deleted resource is refused with `resource-connections.deployment-deleting`. A deleted
+source keeps its placement, so `ResourceConnectionTopologyAdmission` asks the feature that owns it.
 
 The other end can be changed meanwhile, also its ports. Only a web service with variables of a suspended connection cannot:
 as with any connection that is not active, its change is refused until the restore, or until the variables are removed.
