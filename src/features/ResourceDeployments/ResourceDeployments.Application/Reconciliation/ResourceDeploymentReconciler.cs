@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Diagnostics;
+using System.Text.Json;
+using k8s;
 using k8s.Autorest;
 using Microsoft.Extensions.Logging;
 using Pole.Features.Core.Kubernetes;
@@ -142,20 +144,24 @@ public sealed class ResourceDeploymentReconciler(
                         KubernetesNamespace: claimed.ResolvedPlacement.KubernetesNamespace),
                     cancellationToken: cancellationToken);
             }
-            catch (Exception exception) when (exception is HttpRequestException ||
-                                              (exception is OperationCanceledException &&
-                                                  !cancellationToken.IsCancellationRequested))
+            catch (Exception exception) when (claimed.StoppedSinceSuccess &&
+                                              IsWithoutUsableAnswer(exception, cancellationToken))
             {
-                // Without a stored failure, the deployment would look like one that is being checked until its lease ends.
+                // Until the lease ends, the deployment would look like one that is only being checked, and its workload
+                // would serve again. For any other deployment exactly that is right, so there the exception escapes.
                 await PersistFailureAsync(
                     claimed,
                     generation,
                     operation,
-                    exception is HttpRequestException ? "KubernetesTransportFailed" : "KubernetesRequestTimedOut",
+                    exception switch
+                    {
+                        OperationCanceledException => "KubernetesRequestTimedOut",
+                        HttpRequestException or IOException => "KubernetesTransportFailed",
+                        _ => "KubernetesRequestFailed",
+                    },
                     KubernetesFailureMessage,
                     retryable: true,
-                    cancellationToken,
-                    KubernetesAnswer.IsMissing(exception));
+                    cancellationToken);
                 return;
             }
 
@@ -370,6 +376,10 @@ public sealed class ResourceDeploymentReconciler(
                 "KubernetesApiAddressUnavailable",
                 "vPole could not read the address of the Kubernetes API server, which internet access must keep closed."),
         };
+
+    private static bool IsWithoutUsableAnswer(Exception exception, CancellationToken cancellationToken) =>
+        exception is HttpRequestException or IOException or JsonException or KubernetesException ||
+        (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested);
 
     private async Task PersistAdapterInfrastructureFailureAsync(
         ResourceDeployment claimed,

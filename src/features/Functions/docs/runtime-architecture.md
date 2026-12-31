@@ -461,6 +461,10 @@ in [deployment targets](../../../../docs/deployment-targets.md#when-the-cluster-
 - **What counts as no answer.** `KubernetesAnswer.IsMissing` decides where the error is caught, not by the failure
   code, because one code can have both causes. An unknown error counts as an answer. If the check already saw a missing
   or different network policy or pod security level, it is a failure of these rules, whatever the last error was.
+- **What a lost first call does.** If the first Kubernetes call of a check ends without an HTTP status, a healthy
+  deployment stays `Reconciling` until its lease ends, so it serves normally and private access to it goes on. Only a
+  deployment that has already stopped its workload saves the failure (`StoppedSinceSuccess`), because otherwise the
+  workload would serve again until then.
 - **What Functions does with it.** `ResolveForServingAsync` returns a placement with `RunningPodsOnly`, and
   `ResolveForStartAsync` returns none, so no new revision starts.
 

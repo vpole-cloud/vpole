@@ -367,46 +367,45 @@ public sealed partial class FunctionServingDuringOutageTests(
         await AssertStoppedAsync();
     }
 
+    /// <summary>The checks of the cell never see the changed rule, because the whole cluster is silent by then.</summary>
     [Theory]
     [InlineData(Outage.Connection)]
     [InlineData(Outage.Timeout)]
     [InlineData(Outage.ServiceUnavailable)]
-    public async Task Function_stops_when_its_check_sees_a_changed_rule_of_the_cell_and_the_repair_gets_no_answer(
+    public async Task Function_stops_when_only_a_check_of_the_deployment_saw_a_changed_rule_of_the_cell(Outage outage)
+    {
+        await RequestCheckAsync();
+        await ChangePolicyAsync("pole-default-deny-ingress");
+        Break(outage, request => request.Is("update", "networkpolicies"));
+        await Record.ExceptionAsync(ReconcileAsync);
+
+        _api.Disconnect();
+        await FailCellAsync();
+        await RetryAsync();
+        await ReconcileAsync();
+
+        await AssertFailedAsync("RuntimeCellNotReady");
+        await AssertStoppedAsync();
+    }
+
+    /// <summary>The cell is still ready, and only an earlier check that ended without a result saw the change.</summary>
+    [Theory]
+    [InlineData(Outage.Connection)]
+    [InlineData(Outage.Timeout)]
+    public async Task Function_stops_when_an_interrupted_check_saw_a_changed_rule_and_the_next_gets_no_answer(
         Outage outage)
     {
         await RequestCheckAsync();
         await ChangePolicyAsync("pole-default-deny-ingress");
         Break(outage, request => request.Is("update", "networkpolicies"));
+        await Record.ExceptionAsync(ReconcileAsync);
+        Assert.IsType<ReconcilingResourceDeploymentState>((await DeploymentAsync()).State);
 
+        _api.Fail(_ => true, HttpStatusCode.ServiceUnavailable, int.MaxValue);
+        await RetryAsync();
         await ReconcileAsync();
 
-        Assert.IsType<FailedResourceDeploymentState>((await DeploymentAsync()).State);
-        await AssertStoppedAsync();
-    }
-
-    /// <summary>The checks of this function and of the cell never see the change: the cluster is silent by then.</summary>
-    [Theory]
-    [InlineData(Outage.Connection, true)]
-    [InlineData(Outage.Timeout, true)]
-    [InlineData(Outage.ServiceUnavailable, true)]
-    [InlineData(Outage.Connection, false)]
-    [InlineData(Outage.Timeout, false)]
-    [InlineData(Outage.ServiceUnavailable, false)]
-    public async Task Function_stops_when_a_check_of_another_deployment_saw_a_changed_rule_of_the_cell(
-        Outage outage,
-        bool cellFails)
-    {
-        await ChangePolicyAsync("pole-default-deny-ingress");
-        Break(outage, request => request.Is("update", "networkpolicies"));
-        await CheckOfAnotherDeploymentAsync();
-
-        Break(outage, _ => true);
-        if (cellFails)
-            await FailCellAsync();
-        await RequestCheckAsync();
-        await ReconcileAsync();
-
-        Assert.IsType<FailedResourceDeploymentState>((await DeploymentAsync()).State);
+        await AssertFailedAsync("IngressBaselineUnavailable");
         await AssertStoppedAsync();
     }
 
@@ -460,37 +459,91 @@ public sealed partial class FunctionServingDuringOutageTests(
         await AssertServesAsync();
     }
 
+    /// <summary>Everything that ends the first call of a check without an HTTP status.</summary>
+    public enum LostCall
+    {
+        Connection,
+        Timeout,
+        Certificate,
+        Unreadable,
+    }
+
     [Theory]
-    [InlineData(Outage.Connection)]
-    [InlineData(Outage.Timeout)]
-    [InlineData(Outage.ServiceUnavailable)]
-    public async Task Stopped_function_stays_stopped_when_the_first_call_of_the_next_check_gets_no_answer(Outage outage)
+    [InlineData(LostCall.Connection, "KubernetesTransportFailed")]
+    [InlineData(LostCall.Timeout, "KubernetesRequestTimedOut")]
+    [InlineData(LostCall.Certificate, "KubernetesTransportFailed")]
+    [InlineData(LostCall.Unreadable, "KubernetesRequestFailed")]
+    public async Task Stopped_function_stays_stopped_when_the_first_call_of_the_next_check_is_lost(
+        LostCall lost,
+        string code)
     {
         await RequestCheckAsync();
         _api.Fail(IsEgressPolicy, HttpStatusCode.Forbidden);
         await ReconcileAsync();
         await AssertStoppedAsync();
 
-        Break(outage, _ => true);
+        Lose(lost);
         await RetryAsync();
         await ReconcileAsync();
 
+        await AssertFailedAsync(code);
         await AssertStoppedAsync();
     }
 
+    /// <summary>
+    ///     A failure would end the private access sessions to the workload, which every resource type can have. So the
+    ///     check only stays unfinished, and the recovery job repeats it.
+    /// </summary>
     [Theory]
-    [InlineData(Outage.Connection)]
-    [InlineData(Outage.Timeout)]
-    [InlineData(Outage.ServiceUnavailable)]
-    public async Task Serving_function_uses_only_running_pods_when_the_first_call_of_a_check_gets_no_answer(
-        Outage outage)
+    [InlineData(LostCall.Connection)]
+    [InlineData(LostCall.Timeout)]
+    [InlineData(LostCall.Certificate)]
+    [InlineData(LostCall.Unreadable)]
+    public async Task Healthy_deployment_does_not_fail_when_the_first_call_of_a_check_is_lost(LostCall lost)
     {
         await RequestCheckAsync();
-        Break(outage, _ => true);
+        Lose(lost);
 
-        await ReconcileAsync();
+        Assert.NotNull(await Record.ExceptionAsync(ReconcileAsync));
 
-        await AssertServesAsync();
+        var deployment = await DeploymentAsync();
+        Assert.IsType<ReconcilingResourceDeploymentState>(deployment.State);
+        Assert.True(deployment.ServesAppliedGeneration);
+        Assert.False(Assert.IsType<FunctionResourcePlacement>(await ServingPlacementAsync()).RunningPodsOnly);
+    }
+
+    [Fact]
+    public async Task Deployment_that_was_never_applied_does_not_fail_when_the_first_call_of_a_check_is_lost()
+    {
+        await RequestCheckAsync();
+        await ChangeDeploymentAsync(deployment => deployment with
+        {
+            ObservedGeneration = 0, OnlyMissingAnswersSinceSuccess = false,
+        });
+        Lose(LostCall.Connection);
+
+        Assert.NotNull(await Record.ExceptionAsync(ReconcileAsync));
+
+        Assert.IsType<ReconcilingResourceDeploymentState>((await DeploymentAsync()).State);
+    }
+
+    private void Lose(LostCall lost)
+    {
+        switch (lost)
+        {
+            case LostCall.Connection:
+                Break(Outage.Connection, _ => true);
+                break;
+            case LostCall.Timeout:
+                Break(Outage.Timeout, _ => true);
+                break;
+            case LostCall.Certificate:
+                Refuse(Refusal.Certificate, _ => true);
+                break;
+            default:
+                Refuse(Refusal.Unreadable, _ => true);
+                break;
+        }
     }
 
     private static readonly HttpOperationException Overloaded = Refused(HttpStatusCode.ServiceUnavailable);
@@ -501,11 +554,9 @@ public sealed partial class FunctionServingDuringOutageTests(
     /// </summary>
     private static readonly (string Code, bool Serves, Func<FunctionServingDuringOutageTests, Task> Cause)[] Codes =
     [
-        ("KubernetesTransportFailed", true, test => test.BreakBaseline(Outage.Connection, call: 1)),
-        ("KubernetesTransportFailed", true, test => test.BreakBaseline(Outage.Connection, call: 2)),
-        ("KubernetesTransportFailed", false, test => test.RefuseCertificate()),
-        ("KubernetesRequestTimedOut", true, test => test.BreakBaseline(Outage.Timeout, call: 1)),
-        ("KubernetesRequestTimedOut", true, test => test.BreakBaseline(Outage.Timeout, call: 2)),
+        ("KubernetesTransportFailed", true, test => test.BreakSecondBaseline(Outage.Connection)),
+        ("KubernetesTransportFailed", false, test => test.Egress(() => throw UntrustedCertificate())),
+        ("KubernetesRequestTimedOut", true, test => test.BreakSecondBaseline(Outage.Timeout)),
         ("KubernetesRequestFailed", true, test => test.Egress(() => throw Overloaded)),
         ("KubernetesRequestFailed", false, test => test.Egress(() => throw Refused(HttpStatusCode.Forbidden))),
         ("IngressBaselineUnavailable", true, test => test.FailCreate("namespaces", HttpStatusCode.ServiceUnavailable)),
@@ -636,19 +687,18 @@ public sealed partial class FunctionServingDuringOutageTests(
         throw new DirectoryNotFoundException("Could not locate the repository root.");
     }
 
-    /// <summary>The reconciler asks for the baseline first, and the writers of the policies ask again.</summary>
-    private Task BreakBaseline(Outage outage, int call)
+    /// <summary>The first call of a check has no failure code when the connection is lost.</summary>
+    private Task BreakSecondBaseline(Outage outage)
     {
         var calls = 0;
-        Break(outage, request => request.Is("create", "namespaces") && ++calls >= call);
+        Break(outage, request => request.Is("create", "namespaces") && ++calls > 1);
         return Task.CompletedTask;
     }
 
-    private Task RefuseCertificate()
-    {
-        Refuse(Refusal.Certificate, _ => true);
-        return Task.CompletedTask;
-    }
+    private static HttpRequestException UntrustedCertificate() => new(
+        HttpRequestError.SecureConnectionError,
+        "The SSL connection could not be established.",
+        new AuthenticationException("The remote certificate was rejected."));
 
     private Task Egress(Func<ReconcileResourceEgressPolicyOutcome> outcome)
     {
@@ -699,12 +749,7 @@ public sealed partial class FunctionServingDuringOutageTests(
         switch (refusal)
         {
             case Refusal.Certificate:
-                _api.Break(
-                    match,
-                    () => new HttpRequestException(
-                        HttpRequestError.SecureConnectionError,
-                        "The SSL connection could not be established.",
-                        new AuthenticationException("The remote certificate was rejected.")));
+                _api.Break(match, UntrustedCertificate);
                 break;
             case Refusal.Unreadable:
                 _api.Respond(match, HttpStatusCode.OK, "<html></html>", int.MaxValue);
@@ -838,19 +883,11 @@ public sealed partial class FunctionServingDuringOutageTests(
         await CreateReconciliationProgress(due, ensureNamespace).HandleAsync(ReconciliationEvent(cell));
     }
 
-    private Task RetryAsync() => ChangeDeploymentAsync(deployment => deployment.Retry(DateTime.UtcNow));
-
-    /// <summary>Every deployment of the cell checks the rules of the cell first.</summary>
-    private async Task CheckOfAnotherDeploymentAsync()
-    {
-        var placement = (await DeploymentAsync()).ResolvedPlacement;
-        await Record.ExceptionAsync(() => RealBaseline()
-            .InvokeAsync(
-                Data.TenantId,
-                _created.Placement.RuntimeCellId,
-                placement.DeploymentTargetId,
-                placement.KubernetesNamespace));
-    }
+    /// <summary>Starts the next attempt after a failed one, or after one that ended without a result.</summary>
+    private Task RetryAsync() => ChangeDeploymentAsync(deployment =>
+        deployment.State is ReconcilingResourceDeploymentState
+            ? deployment.RecoverStaleClaim(DateTime.UtcNow)
+            : deployment.Retry(DateTime.UtcNow));
 
     private KubernetesEnsureRuntimeCellIngressBaseline RealBaseline() => new(
         CreateLifecyclePersistence(DateTime.UtcNow),

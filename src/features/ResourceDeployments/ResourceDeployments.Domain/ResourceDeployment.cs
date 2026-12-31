@@ -59,6 +59,12 @@ public sealed record ResourceDeployment(
             Operation: ResourceDeploymentOperation.Apply
         };
 
+    /// <summary>
+    ///     Whether the workload was applied once, and since the last success a check failed for something else than a
+    ///     missing answer. Only a success ends this.
+    /// </summary>
+    public bool StoppedSinceSuccess => ObservedGeneration > 0 && !OnlyMissingAnswersSinceSuccess;
+
     public ResourceDeployment RequestReconciliation(
         ResolvedResourcePlacement resolvedPlacement,
         bool runtimeCellReady,

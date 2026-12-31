@@ -464,7 +464,7 @@ vPole repeats the check. Whether a function that already serves goes on depends 
   not accepted, a disabled target, and a network policy or [pod security](workload-placement.md#pod-security) level that
   vPole found missing or changed and could not repair.
 
-While the cluster does not answer:
+While a function serves for this reason:
 
 - **No pod starts or stops.** A function without a ready pod answers 503 `function_placement_unavailable`, and its
   timers wait. After a restart of vPole this applies to every function, because vPole does not know the running pods
@@ -473,6 +473,15 @@ While the cluster does not answer:
   no more requests.
 - **Network policies stay as they are in the cluster.** If a tenant removes a permission, for example internet access,
   the running pods keep it until a check succeeds. vPole also does not see what others change in the policies.
+
+**A check can also end without a result.** This happens when its very first call to the cluster gets no connection, a
+timeout, a certificate that is not accepted or an unreadable answer. vPole then repeats the check after about five
+minutes. A function that was already stopped stays stopped. A healthy one is treated as healthy until then:
+
+- vPole may try to start pods for it. This normally fails while the cluster cannot be reached, and callers can get
+  another 503 code. If the cluster comes back, a pod can start before the next check.
+- vPole also checks the namespace of the function on its own. After three failed attempts, usually within a few minutes,
+  the next check of the function fails, and the rules above apply.
 
 There is no time limit, because vPole learns nothing new while it waits. When the cluster answers again, the next check
 decides. With the default pauses between attempts this can take up to about 30 minutes. When a check ends for this
@@ -487,7 +496,8 @@ runtime cell:
 If the cluster stops answering right after that, the function keeps serving until the cluster answers a check. Stopping
 after every check without a result would close the first gap, but it would also stop functions that must keep serving.
 
-Web services and databases serve without vPole, so a failed check does not stop them.
+Web services and databases serve without vPole, so a failed check does not stop them. Private access sessions to them end
+when their check fails, whatever the reason, but not when it only ends without a result.
 
 ## NetworkPolicy enforcement readiness
 
