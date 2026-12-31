@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useState } from 'react'
+import { useSettingsDraft } from '../../hooks/useSettingsDraft'
 import { useAppServices } from '../../shell/AppContext'
 import { createId } from '../../shell/resourceIds'
-import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import {
   Button,
   EmptyState,
@@ -17,6 +17,7 @@ import { Facts } from '../../ui/Facts'
 import { ChevronIcon } from '../../ui/icons'
 import { Menu } from '../../ui/Menu'
 import { PageHeader } from '../../ui/ResourcePage'
+import { ConflictQuestion } from '../../ui/Settings'
 import { DeleteComputeProfileDialog } from './DeleteComputeProfileDialog'
 import {
   choosesNodes,
@@ -24,14 +25,14 @@ import {
   describeDeleted,
   describeExtended,
   describeSize,
+  describeTypes,
   describeUsage,
   policyOf,
-  withoutStored,
 } from './model'
 import { computeProfiles } from './pages'
 import { PolicyCheck, ResourceTypeFields, TenantAccessText } from './PolicyFields'
 import { refusalText } from './refusals'
-import type { ComputeProfile, ComputeProfilePolicy } from './types'
+import type { ComputeProfile } from './types'
 import {
   useComputeProfile,
   useComputeProfileUsage,
@@ -190,18 +191,62 @@ function Usage({ id }: { id: string }) {
   )
 }
 
+type SettingName =
+  'displayName' | 'description' | 'allowedResourceTypes' | 'isEnabled' | 'isDefault'
+
+/** The types have no order, so another order is no change. */
+const joined = (types: readonly string[]) => [...types].sort().join(' ')
+
 function Settings({ profile }: { profile: ComputeProfile }) {
   const writes = useComputeProfileWrites()
   const defaultHint = useDefaultProfileHint()
-  // Only what the reader changed: a change that somebody else saves meanwhile appears in the other fields.
-  const [edited, setEdited] = useState<Partial<ComputeProfilePolicy>>({})
-  const changes = withoutStored(profile, edited)
-  const dirty = Object.keys(changes).length > 0
-  useUnsavedChanges(dirty, profile.displayName)
-  const shown = policyOf(profile, changes)
-  const change = (values: Partial<ComputeProfilePolicy>) => {
-    setEdited((current) => ({ ...current, ...values }))
+  const draft = useSettingsDraft<SettingName>({
+    resource: { name: profile.displayName, revision: profile.revision },
+    saved: {
+      displayName: profile.displayName,
+      description: profile.description,
+      allowedResourceTypes: joined(profile.allowedResourceTypes),
+      isEnabled: String(profile.isEnabled),
+      isDefault: String(profile.isDefault),
+    },
+    editable: true,
+  })
+  const { dirty } = draft
+  const shown = policyOf(profile, {
+    displayName: draft.valueOf('displayName'),
+    description: draft.valueOf('description'),
+    allowedResourceTypes:
+      draft.changed.allowedResourceTypes?.to.split(' ').filter(Boolean) ??
+      profile.allowedResourceTypes,
+    isEnabled: draft.valueOf('isEnabled') === 'true',
+    isDefault: draft.valueOf('isDefault') === 'true',
+  })
+  const change = (name: SettingName, value: string) => {
+    draft.change(name, value)
     writes.clearError()
+  }
+  const conflict = (
+    name: 'displayName' | 'description' | 'allowedResourceTypes',
+    label: string,
+  ) => {
+    if (!draft.conflicts.includes(name)) return null
+    const value =
+      name === 'allowedResourceTypes' ? describeTypes(profile.allowedResourceTypes) : profile[name]
+    return (
+      <ConflictQuestion
+        text={
+          value
+            ? `Somebody changed ${label} to “${value}” while you edited it.`
+            : `Somebody removed ${label} while you edited it.`
+        }
+        server="Use the new value"
+        mine="Keep mine"
+        onResolve={(keep) => {
+          draft.resolve(name, keep)
+          writes.clearError()
+        }}
+      />
+    )
   }
   const refusal = refusalText(writes.error)
   return (
@@ -210,6 +255,8 @@ function Settings({ profile }: { profile: ComputeProfile }) {
       onSubmit={(event) => {
         event.preventDefault()
         if (!dirty) return
+        if (draft.conflicts.length)
+          return event.currentTarget.querySelector<HTMLElement>('.setting-conflict button')?.focus()
         void writes.update(
           profile.id,
           {
@@ -218,7 +265,7 @@ function Settings({ profile }: { profile: ComputeProfile }) {
             description: shown.description.trim(),
             revision: profile.revision,
           },
-          () => setEdited({}),
+          draft.discard,
         )
       }}
     >
@@ -235,7 +282,7 @@ function Settings({ profile }: { profile: ComputeProfile }) {
                   maxLength={80}
                   required
                   autoComplete="off"
-                  onChange={(event) => change({ displayName: event.target.value })}
+                  onChange={(event) => change('displayName', event.target.value)}
                 />
               </Field>
               <Field label="Description" hint="People see it when they choose a size.">
@@ -243,14 +290,17 @@ function Settings({ profile }: { profile: ComputeProfile }) {
                   className="field__control"
                   value={shown.description}
                   maxLength={500}
-                  onChange={(event) => change({ description: event.target.value })}
+                  onChange={(event) => change('description', event.target.value)}
                 />
               </Field>
             </div>
+            {conflict('displayName', 'the name')}
+            {conflict('description', 'the description')}
             <ResourceTypeFields
               value={shown.allowedResourceTypes}
-              onChange={(allowedResourceTypes) => change({ allowedResourceTypes })}
+              onChange={(types) => change('allowedResourceTypes', joined(types))}
             />
+            {conflict('allowedResourceTypes', 'this choice')}
             <TenantAccessText access={profile.tenantAccess} />
             <PolicyCheck
               label="People can choose this profile"
@@ -261,7 +311,7 @@ function Settings({ profile }: { profile: ComputeProfile }) {
               }
               checked={shown.isEnabled}
               disabled={shown.isDefault}
-              onChange={(isEnabled) => change({ isEnabled })}
+              onChange={(isEnabled) => change('isEnabled', String(isEnabled))}
             />
             <PolicyCheck
               label="Default profile"
@@ -275,7 +325,7 @@ function Settings({ profile }: { profile: ComputeProfile }) {
               checked={shown.isDefault}
               // Turned off meanwhile, a profile that is already marked can still be unmarked.
               disabled={profile.isDefault || (!shown.isEnabled && !shown.isDefault)}
-              onChange={(isDefault) => change({ isDefault })}
+              onChange={(isDefault) => change('isDefault', String(isDefault))}
             />
           </div>
         </section>
@@ -294,7 +344,7 @@ function Settings({ profile }: { profile: ComputeProfile }) {
         <Button
           disabled={!dirty || writes.busy}
           onClick={() => {
-            setEdited({})
+            draft.discard()
             writes.clearError()
           }}
         >

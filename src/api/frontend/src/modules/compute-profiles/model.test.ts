@@ -18,7 +18,6 @@ import {
   policyOf,
   technicalNameFrom,
   technicalNameOf,
-  withoutStored,
 } from './model'
 
 const size = (cpu: [number, number], memory: [number, number]) => ({
@@ -93,16 +92,6 @@ describe('an update', () => {
     // The server refuses a body that names a fixed value.
     for (const fixed of Object.keys({ resources, architecture, extendedResources, technicalName }))
       expect(policy).not.toHaveProperty(fixed)
-  })
-
-  it('counts only what differs, and not the order of the types', () => {
-    expect(
-      withoutStored(computeProfile, {
-        displayName: 'Standard',
-        isEnabled: false,
-        allowedResourceTypes: [...computeProfile.allowedResourceTypes].reverse(),
-      }),
-    ).toEqual({ isEnabled: false })
   })
 })
 

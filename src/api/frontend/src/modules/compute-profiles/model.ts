@@ -158,21 +158,6 @@ export const policyOf = (
   ...changes,
 })
 
-/** Only the values that differ from the stored ones, so an answer of the server settles them. */
-export function withoutStored(
-  profile: ComputeProfile,
-  changes: Partial<ComputeProfilePolicy>,
-): Partial<ComputeProfilePolicy> {
-  const comparable = (value: unknown) =>
-    JSON.stringify(Array.isArray(value) ? [...(value as string[])].sort() : value)
-  return Object.fromEntries(
-    Object.entries(changes).filter(
-      ([name, value]) =>
-        comparable(value) !== comparable(profile[name as keyof ComputeProfilePolicy]),
-    ),
-  )
-}
-
 /** The form of a new profile. Numbers stay text while they are typed. */
 export interface NewProfileDraft {
   displayName: string
