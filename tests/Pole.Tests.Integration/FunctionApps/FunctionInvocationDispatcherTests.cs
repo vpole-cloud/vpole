@@ -247,8 +247,13 @@ public sealed class FunctionInvocationDispatcherTests(
         Assert.Single(admission.ReleaseRequests);
     }
 
-    [Fact]
-    public async Task Admission_rejection_with_one_user_attempt_defers_without_consuming_attempt_budget()
+    /// <remarks>The scale down of a serving revision may end long before its lease, so the run does not wait for that.</remarks>
+    [Theory]
+    [InlineData(FunctionAdmissionRejection.RevisionQuiescing, 1000)]
+    [InlineData(FunctionAdmissionRejection.ScaleDownUnfinished, 300_000)]
+    public async Task Admission_rejection_with_one_user_attempt_defers_without_consuming_attempt_budget(
+        FunctionAdmissionRejection rejection,
+        int retryAfterMilliseconds)
     {
         var subject = CreateSubject();
         var invocation = CreateInvocation(subject, retry: new FunctionRetryPolicy(1, []));
@@ -260,8 +265,8 @@ public sealed class FunctionInvocationDispatcherTests(
                 new FunctionAdmissionDecision(
                     FunctionAdmissionDecisionKind.Rejected,
                     null,
-                    FunctionAdmissionRejection.RevisionQuiescing,
-                    1000,
+                    rejection,
+                    retryAfterMilliseconds,
                     false)),
         };
 

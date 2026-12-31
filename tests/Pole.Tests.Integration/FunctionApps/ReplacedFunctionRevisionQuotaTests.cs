@@ -352,7 +352,13 @@ public sealed class ReplacedFunctionRevisionQuotaTests(
             CancellationToken cancellationToken = default)
         {
             var now = time.GetUtcNow();
-            var intent = new FunctionQuiescingIntent(request.OperationId, "q", ++_generation, now, now.AddMinutes(5));
+            var intent = new FunctionQuiescingIntent(
+                request.OperationId,
+                "q",
+                ++_generation,
+                now,
+                now.AddMinutes(5),
+                request.IsServing);
             _quiescing[key] = intent;
             return Task.FromResult(
                 new FunctionQuiescingDecision(
@@ -406,7 +412,8 @@ public sealed class ReplacedFunctionRevisionQuotaTests(
                 null,
                 _quiescing.GetValueOrDefault(key),
                 null,
-                null));
+                null,
+                TimeSpan.MaxValue));
 
         private Task<FunctionScalerOwnershipDecision> Grant(string operationId, string ownerId) => Task.FromResult(
             new FunctionScalerOwnershipDecision(

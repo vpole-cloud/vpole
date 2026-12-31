@@ -5,11 +5,7 @@ using System.Globalization;
 using System.Net;
 using k8s;
 using k8s.Models;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Orleans.Core.Internal;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Lifecycle;
 using Pole.Features.Functions.Domain;
@@ -19,7 +15,6 @@ using Pole.Features.Functions.Runtime.Endpoints;
 using Pole.Features.Functions.Runtime.Gateway;
 using Pole.Features.Functions.Runtime.Kubernetes;
 using Pole.Features.Functions.Runtime.Scaling;
-using Pole.Testing.Kubernetes;
 using Xunit;
 
 namespace Pole.Features.Functions.Tests;
@@ -29,8 +24,8 @@ namespace Pole.Features.Functions.Tests;
 ///     coordinator, activator, scaler and Kubernetes manager run against a Deployment in memory.
 /// </summary>
 public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests(
-    FunctionRevisionKubernetesManagerScaleFenceTests.Silo silo
-) : IClassFixture<FunctionRevisionKubernetesManagerScaleFenceTests.Silo>
+    FunctionCoordinatorSilo silo
+) : IClassFixture<FunctionCoordinatorSilo>
 {
     private const long Lost = 12;
 
@@ -352,7 +347,7 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests(
     );
 
     private sealed class Owner(
-        Silo silo,
+        FunctionCoordinatorSilo silo,
         FunctionRevisionCoordinationKey key
     )
     {
@@ -453,7 +448,9 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests(
                     Guid.NewGuid().ToString("N"),
                     await TokenAsync(),
                     observed,
-                    observedReplicas));
+                    observedReplicas,
+                    MinimumIdle: TimeSpan.Zero,
+                    IsServing: true));
 
         /// <summary>Lets the real scaler own the revision.</summary>
         public async Task ReleaseAsync()
@@ -481,11 +478,7 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests(
         /// <summary>Unloads the coordinator, so that only its stored state remains.</summary>
         public async Task ReloadAsync()
         {
-            var before = (await SnapshotAsync()).CoordinatorIncarnation;
-            await silo.Grain(Key).Cast<IGrainManagementExtension>().DeactivateOnIdle();
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            while ((await SnapshotAsync()).CoordinatorIncarnation == before)
-                await Task.Delay(20, timeout.Token);
+            await silo.ReloadAsync(Key);
             token = null;
         }
 
@@ -595,45 +588,5 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests(
             FunctionApp app,
             CancellationToken cancellationToken = default) =>
             Task.FromResult<FunctionResourcePlacementOutcome>(placement);
-    }
-
-    public sealed class Silo : IAsyncLifetime
-    {
-        // Without the grace period a coordinator may stop a revision right after it was loaded.
-        private readonly FunctionCoordinationOptions options = new() { RecoveryGraceSeconds = 0 };
-        private readonly ReservedSiloPorts ports = new();
-        private IHost? host;
-
-        public FunctionCoordinationClient Client => new(Grains, options, TimeProvider.System);
-
-        private IGrainFactory Grains => host!.Services.GetRequiredService<IGrainFactory>();
-
-        public async Task InitializeAsync()
-        {
-            var builder = Host.CreateApplicationBuilder();
-            builder.Logging.ClearProviders();
-            builder.UseOrleans(silo => silo
-                .UseLocalhostClustering(ports.Next(), ports.Next())
-                .AddMemoryGrainStorage(FunctionCoordinationStorage.ProviderName));
-            ports.UseIn(builder.Services);
-            builder.Services.AddSingleton(new FunctionGatewayOptions());
-            builder.Services.AddSingleton(options);
-            host = builder.Build();
-            await host.StartAsync();
-        }
-
-        public async Task DisposeAsync()
-        {
-            if (host is not null)
-            {
-                await host.StopAsync();
-                host.Dispose();
-            }
-
-            ports.Dispose();
-        }
-
-        public IFunctionRevisionCoordinatorGrain Grain(FunctionRevisionCoordinationKey key) =>
-            Grains.GetGrain<IFunctionRevisionCoordinatorGrain>(key.ToGrainKey());
     }
 }

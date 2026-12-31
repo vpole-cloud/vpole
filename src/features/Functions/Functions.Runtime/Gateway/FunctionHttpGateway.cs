@@ -43,6 +43,8 @@ public sealed class FunctionHttpGateway(
     TimeProvider timeProvider
 ) : IFunctionHttpGateway
 {
+    private static readonly TimeSpan ScaleDownCheckInterval = TimeSpan.FromMilliseconds(250);
+
     private static readonly HashSet<string> HopByHopHeaders = new(
         [
             "Connection",
@@ -110,7 +112,7 @@ public sealed class FunctionHttpGateway(
         var snapshot = await TryGetReadyEndpointsAsync(
             context,
             invocation,
-            admission.RequiresActivationFence,
+            admission,
             distributedAdmission,
             admissionLifetime.Token,
             cancellationToken);
@@ -322,18 +324,40 @@ public sealed class FunctionHttpGateway(
         FunctionHttpInvocation invocation,
         CancellationToken cancellationToken)
     {
+        var request = new FunctionAdmissionRequest(
+            $"http:{invocation.InvocationId}",
+            invocation.InvocationId,
+            invocation.Resolved.Route.HandlerName,
+            FunctionAdmissionTriggerKind.Http,
+            invocation.ReservedBytes);
+        var startLimit = TimeSpan.FromSeconds(invocation.Resolved.Revision.Spec.Scaling.ActivationTimeoutSeconds);
+        var startedAt = timeProvider.GetTimestamp();
+        TimeSpan? remainingStartTime = null;
         FunctionAdmissionDecision admissionDecision;
         try
         {
             admissionDecision = await admissionCoordinator.AcquireAsync(
                 invocation.CoordinationKey,
-                new FunctionAdmissionRequest(
-                    $"http:{invocation.InvocationId}",
-                    invocation.InvocationId,
-                    invocation.Resolved.Route.HandlerName,
-                    FunctionAdmissionTriggerKind.Http,
-                    invocation.ReservedBytes),
+                request,
                 cancellationToken);
+            // The end of a scale down is part of the cold start for the caller, so both share one limit.
+            while (admissionDecision.Rejection == FunctionAdmissionRejection.ScaleDownUnfinished)
+            {
+                remainingStartTime = startLimit - timeProvider.GetElapsedTime(startedAt);
+                if (remainingStartTime <= TimeSpan.Zero)
+                    break;
+                await Task.Delay(
+                    remainingStartTime < ScaleDownCheckInterval ? remainingStartTime.Value : ScaleDownCheckInterval,
+                    timeProvider,
+                    cancellationToken);
+                admissionDecision = await admissionCoordinator.AcquireAsync(
+                    invocation.CoordinationKey,
+                    request,
+                    cancellationToken);
+            }
+
+            if (remainingStartTime is not null)
+                remainingStartTime = startLimit - timeProvider.GetElapsedTime(startedAt);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -356,7 +380,8 @@ public sealed class FunctionHttpGateway(
             if (admissionDecision.RetryAfterMilliseconds > 0)
                 context.Response.Headers.RetryAfter = RetryAfterSeconds(admissionDecision.RetryAfterMilliseconds);
             var quiescing = admissionDecision.Kind == FunctionAdmissionDecisionKind.Rejected &&
-                admissionDecision.Rejection == FunctionAdmissionRejection.RevisionQuiescing;
+                admissionDecision.Rejection is FunctionAdmissionRejection.RevisionQuiescing
+                    or FunctionAdmissionRejection.ScaleDownUnfinished;
             var capacityExceeded = admissionDecision.Kind == FunctionAdmissionDecisionKind.Rejected &&
                 admissionDecision.Rejection is FunctionAdmissionRejection.RequestLimitExceeded
                     or FunctionAdmissionRejection.ByteLimitExceeded;
@@ -375,7 +400,8 @@ public sealed class FunctionHttpGateway(
 
         return new FunctionHttpAdmission(
             new FunctionAdmissionLease(admissionCoordinator, invocation.CoordinationKey, admissionToken, timeProvider),
-            admissionDecision.RequiresActivationFence);
+            admissionDecision.RequiresActivationFence,
+            remainingStartTime);
     }
 
     private async Task<FunctionRequestBodyResult> TryReadRequestBodyAsync(
@@ -458,7 +484,7 @@ public sealed class FunctionHttpGateway(
     private async Task<FunctionEndpointSnapshot?> TryGetReadyEndpointsAsync(
         HttpContext context,
         FunctionHttpInvocation invocation,
-        bool requiresActivationFence,
+        FunctionHttpAdmission admission,
         FunctionAdmissionLease distributedAdmission,
         CancellationToken admissionLifetime,
         CancellationToken cancellationToken)
@@ -483,24 +509,24 @@ public sealed class FunctionHttpGateway(
             placement);
         var service = new FunctionServiceKey(placement.DeploymentTargetId, subject.Namespace, subject.ServiceName);
         var snapshot = endpointRegistry.GetSnapshot(service);
-        if (snapshot.HasReadyEndpoints && !requiresActivationFence)
+        if (snapshot.HasReadyEndpoints && !admission.RequiresActivationFence)
             return snapshot;
 
+        // Without a wait before it, the activation applies the whole limit itself.
+        using var startLimit = admission.RemainingStartTime is { } remaining
+            ? new CancellationTokenSource(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, timeProvider)
+            : new CancellationTokenSource();
+        using var startLifetime = CancellationTokenSource.CreateLinkedTokenSource(admissionLifetime, startLimit.Token);
         try
         {
             var activation = await activator.EnsureActiveAsync(
                 subject,
-                admissionLifetime,
-                forceScaleFence: requiresActivationFence);
+                startLifetime.Token,
+                forceScaleFence: admission.RequiresActivationFence);
             if (activation is FunctionEndpointSnapshot activatedSnapshot)
                 return activatedSnapshot;
 
-            await WriteErrorAsync(
-                context,
-                StatusCodes.Status503ServiceUnavailable,
-                "activation_failed",
-                "The Function revision could not be activated.",
-                cancellationToken);
+            await WriteActivationFailedAsync(context, cancellationToken);
             return null;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -512,7 +538,20 @@ public sealed class FunctionHttpGateway(
             await WriteAdmissionLostAsync(context, cancellationToken);
             return null;
         }
+        catch (OperationCanceledException) when (startLimit.IsCancellationRequested)
+        {
+            await WriteActivationFailedAsync(context, cancellationToken);
+            return null;
+        }
     }
+
+    private static Task WriteActivationFailedAsync(HttpContext context, CancellationToken cancellationToken) =>
+        WriteErrorAsync(
+            context,
+            StatusCodes.Status503ServiceUnavailable,
+            "activation_failed",
+            "The Function revision could not be activated.",
+            cancellationToken);
 
     private async Task DispatchToAgentsAsync(
         HttpContext context,
@@ -1222,9 +1261,11 @@ public sealed class FunctionHttpGateway(
         FunctionMeterDimensions MeterDimensions
     );
 
+    /// <param name="RemainingStartTime">Set only when the call had to wait for the end of a scale down.</param>
     private sealed record FunctionHttpAdmission(
         FunctionAdmissionLease Lease,
-        bool RequiresActivationFence
+        bool RequiresActivationFence,
+        TimeSpan? RemainingStartTime
     );
 
     private readonly record struct FunctionRequestBodyResult(

@@ -26,6 +26,10 @@ public sealed class FunctionRevisionCoordinatorGrain(
     private int admissionRequests;
     private string coordinatorIncarnation = "";
     private FunctionRevisionCoordinationKey key = null!;
+
+    /// <summary>In memory only, so that a call costs no write.</summary>
+    private DateTimeOffset lastUsedAtUtc;
+
     private DateTimeOffset scaleDownBlockedUntilUtc;
     private FunctionScalerOwnershipToken? scalerOwnership;
 
@@ -51,10 +55,14 @@ public sealed class FunctionRevisionCoordinatorGrain(
                     persistentState.State.AdmissionFenceRequired)
                 : AdmissionRejected(FunctionAdmissionRejection.IdempotencyConflict);
 
-        if (GetActiveScaleDownBarrierExpiry(persistentState.State, now) is { } barrierExpiresAtUtc)
+        var barrierExpiresAtUtc = GetActiveScaleDownBarrierExpiry(persistentState.State, now);
+        var cancelsScaleDown = barrierExpiresAtUtc is not null && CanCancelScaleDown(persistentState.State);
+        if (barrierExpiresAtUtc is not null && !cancelsScaleDown)
             return AdmissionRejected(
-                FunctionAdmissionRejection.RevisionQuiescing,
-                RetryAfterMilliseconds(barrierExpiresAtUtc, now));
+                persistentState.State.QuiescingIntent is { IsServing: true }
+                    ? FunctionAdmissionRejection.ScaleDownUnfinished
+                    : FunctionAdmissionRejection.RevisionQuiescing,
+                RetryAfterMilliseconds(barrierExpiresAtUtc.Value, now));
 
         if (admissionRequests >= gatewayOptions.MaxPendingRequestsPerRevision)
             return AdmissionRejected(
@@ -65,6 +73,13 @@ public sealed class FunctionRevisionCoordinatorGrain(
             return AdmissionRejected(
                 FunctionAdmissionRejection.ByteLimitExceeded,
                 GetAdmissionRetryAfterMilliseconds(now));
+
+        if (cancelsScaleDown)
+            await PersistAsync(state =>
+            {
+                state.QuiescingIntent = null;
+                state.Generation = checked(state.Generation + 1);
+            });
 
         var clearedExpiredBarrier = HasExpiredScaleDownBarrier(persistentState.State, now);
         if (clearedExpiredBarrier)
@@ -82,6 +97,7 @@ public sealed class FunctionRevisionCoordinatorGrain(
             coordinatorIncarnation,
             now.AddSeconds(coordinationOptions.InitialAdmissionLeaseSeconds));
         admissions.Add(request.AdmissionId, new AdmissionLease(fingerprint, token));
+        lastUsedAtUtc = now;
         admissionRequests = checked(admissionRequests + 1);
         admissionBytes = checked(admissionBytes + request.ReservedBytes);
         handlerAdmissions[request.HandlerName] = checked(handlerAdmissions.GetValueOrDefault(request.HandlerName) + 1);
@@ -144,6 +160,7 @@ public sealed class FunctionRevisionCoordinatorGrain(
             return Task.FromResult(FunctionAdmissionReleaseDecision.Stale);
 
         RemoveAdmission(request.AdmissionId, admission);
+        lastUsedAtUtc = now;
         return Task.FromResult(FunctionAdmissionReleaseDecision.Released);
     }
 
@@ -345,6 +362,12 @@ public sealed class FunctionRevisionCoordinatorGrain(
                 FunctionQuiescingDecisionKind.ActiveAdmissions,
                 GetAdmissionRetryAfterMilliseconds(now));
 
+        // A call can come and go between the snapshot that the scaler has read and this request.
+        if (IdleFor(now) < request.MinimumIdle)
+            return QuiescingDecision(
+                FunctionQuiescingDecisionKind.RecentlyUsed,
+                RetryAfterMilliseconds(lastUsedAtUtc + request.MinimumIdle, now));
+
         var activation = persistentState.State.ActivationIntent;
         if (activation is not null && IsActive(activation, now))
             return QuiescingDecision(
@@ -360,6 +383,10 @@ public sealed class FunctionRevisionCoordinatorGrain(
         FunctionQuiescingIntent? quiescing = null;
         await PersistAsync(state =>
         {
+            // An expired stop can still have a write on its way. A call that cancels this new stop needs a newer write.
+            if (HasExpiredScaleDownBarrier(state, now))
+                state.AdmissionFenceRequired = true;
+
             // The epoch can reach the number on the Deployment and hide that this state was behind. The number itself
             // follows with the stop, from an observation behind the closed admissions.
             if (IsBehind(state, request.ObservedGeneration))
@@ -371,7 +398,8 @@ public sealed class FunctionRevisionCoordinatorGrain(
                 Guid.NewGuid().ToString("N"),
                 state.Generation,
                 now,
-                now.AddSeconds(coordinationOptions.ScaleTransitionLeaseSeconds));
+                now.AddSeconds(coordinationOptions.ScaleTransitionLeaseSeconds),
+                request.IsServing);
             state.QuiescingIntent = quiescing;
         });
         DelayDeactivation(TimeSpan.FromSeconds(coordinationOptions.ScaleTransitionLeaseSeconds));
@@ -570,7 +598,8 @@ public sealed class FunctionRevisionCoordinatorGrain(
                 persistentState.State.ActivationIntent,
                 persistentState.State.QuiescingIntent,
                 persistentState.State.PendingScaleIntent,
-                scalerOwnership));
+                scalerOwnership,
+                IdleFor(now)));
     }
 
     public override Task OnActivateAsync(CancellationToken cancellationToken)
@@ -581,7 +610,8 @@ public sealed class FunctionRevisionCoordinatorGrain(
 
         key = parsedKey!;
         coordinatorIncarnation = Guid.NewGuid().ToString("N");
-        scaleDownBlockedUntilUtc = timeProvider.GetUtcNow().AddSeconds(coordinationOptions.RecoveryGraceSeconds);
+        lastUsedAtUtc = timeProvider.GetUtcNow();
+        scaleDownBlockedUntilUtc = lastUsedAtUtc.AddSeconds(coordinationOptions.RecoveryGraceSeconds);
         if (persistentState.State.SchemaVersion > FunctionRevisionCoordinatorState.CurrentSchemaVersion)
             throw new InvalidOperationException(
                 $"Function revision coordination schema {persistentState.State.SchemaVersion} is newer than " +
@@ -619,8 +649,15 @@ public sealed class FunctionRevisionCoordinatorGrain(
     {
         foreach (var (admissionId, admission) in admissions.Where(pair => pair.Value.Token.ExpiresAtUtc <= now)
                      .ToArray())
+        {
             RemoveAdmission(admissionId, admission);
+            // The server that held it stopped answering at some time before that.
+            if (admission.Token.ExpiresAtUtc > lastUsedAtUtc)
+                lastUsedAtUtc = admission.Token.ExpiresAtUtc;
+        }
     }
+
+    private TimeSpan IdleFor(DateTimeOffset now) => admissionRequests != 0 ? TimeSpan.Zero : now - lastUsedAtUtc;
 
     private void RemoveAdmission(string admissionId, AdmissionLease admission)
     {
@@ -756,6 +793,15 @@ public sealed class FunctionRevisionCoordinatorGrain(
 
         return expiresAtUtc;
     }
+
+    /// <summary>
+    ///     Only while Kubernetes was told nothing: every write is stored here as an intent first. After that a pod that
+    ///     still looks ready may already be stopping.
+    /// </summary>
+    private static bool CanCancelScaleDown(FunctionRevisionCoordinatorState state) =>
+        state is { QuiescingIntent: { IsServing: true } quiescing, PendingScaleIntent: null } &&
+        !(state.LastScaleCompletion is { Outcome: FunctionCoordinationCompletionOutcome.Applied } written &&
+            written.Generation > quiescing.Epoch);
 
     private static bool HasExpiredScaleDownBarrier(FunctionRevisionCoordinatorState state, DateTimeOffset now) =>
         state.QuiescingIntent?.ExpiresAtUtc <= now || (state.PendingScaleIntent is { QuiescingEpoch: not null } scale &&

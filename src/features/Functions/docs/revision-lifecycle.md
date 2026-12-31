@@ -162,8 +162,8 @@ The scaler treats the active revision as serving and the previous revision as no
 draining revision receives no new HTTP admissions or newly reconciled timer schedule, but already
 materialized durable invocations remain pinned to their original revision.
 
-The scaler quiesces and scales a draining revision to zero as soon as its pods report no work and it has been idle
-for `scaleDownDelaySeconds`. The quota counts only the new revision, so this wait has an end: after the
+The scaler quiesces and scales a draining revision to zero as soon as its pods report no work and its last call ended
+`scaleDownDelaySeconds` ago. The quota counts only the new revision, so this wait has an end: after the
 [drain limit](runtime-architecture.md#drain-limit-of-a-replaced-revision), at most 5 minutes with the default
 settings, the pods are not asked any more. Then only requests before their start and timer runs keep the revision,
 and 24 hours after the replacement it starts no more timer attempts.
