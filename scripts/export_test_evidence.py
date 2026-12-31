@@ -12,6 +12,7 @@ import math
 from pathlib import Path
 import re
 import subprocess
+import time
 import uuid
 import xml.etree.ElementTree as ET
 
@@ -159,6 +160,60 @@ def api_exceptions():
 def api_failure_codes():
     """Only codes written as PascalCase literals of at least two words in tracked API source."""
     return frozenset(literal.strip('"') for literal in api_source(r'"[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*"'))
+
+
+def test_source(pattern):
+    """The last word of every match in tracked test source, which declares the names of tests."""
+    try:
+        found = subprocess.check_output(
+            ["git", "grep", "-hoE", pattern, "--", "tests/*.cs", "src/*Test*.cs"],
+            cwd=REPOSITORY_ROOT, stderr=subprocess.DEVNULL, timeout=30).decode().splitlines()
+        return frozenset(re.findall(r"[A-Za-z0-9_.]+", line)[-1] for line in found)
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        return frozenset()
+
+
+@lru_cache(maxsize=1)
+def test_names():
+    """Namespaces, classes and methods that tracked test source declares."""
+    return (test_source(r"^namespace [A-Za-z0-9_.]+"),
+            test_source(r"\bclass [A-Za-z_][A-Za-z0-9_]*"),
+            test_source(r"^ *public ([a-z]+ )*(Task|ValueTask|void) [A-Za-z_][A-Za-z0-9_]*"))
+
+
+def running_test(value):
+    """The name of a test whose every part the test source declares. A value of a theory never gets here."""
+    if not all(isinstance(value.get(key), str) for key in ("class", "method")):
+        return UNLISTED
+    namespaces, classes, methods = test_names()
+    namespace, _, name = value["class"].rpartition(".")
+    if namespace in namespaces and all(part in classes for part in name.split("+")) and value["method"] in methods:
+        return f"{namespace}.{name}.{value['method']}"
+    return UNLISTED
+
+
+def running_tests(directory, now_ms):
+    """RunningTestFiles keeps one file for each test that has started and not ended, also after a cancelled job."""
+    tests, problems = [], 0
+    for file in sorted(directory.glob("*.json"))[:64]:
+        try:
+            if file.stat().st_size > 8 * 1024:
+                problems += 1
+                continue
+            value = json.loads(file.read_text())
+            if not isinstance(value, dict):
+                raise ValueError("Invalid running test")
+            test = {"test": running_test(value)}
+            started = value.get("startedMs")
+            if type(started) is int and 0 <= now_ms - started < 24 * 60 * 60 * 1000:
+                test["seconds"] = (now_ms - started) // 1000
+            tests.append(test)
+        except FileNotFoundError:
+            # The tests of a cancelled job still run during the export, so this one has just ended.
+            continue
+        except (OSError, ValueError, RecursionError):
+            problems += 1
+    return sorted(tests, key=lambda item: -item.get("seconds", 0)), problems
 
 
 def listed(value, names):
@@ -489,8 +544,10 @@ def export_evidence(source, phases, destination, frontend_report=None):
             frontend_file = "frontend.json"
         except (OSError, ValueError, TypeError, OverflowError, RecursionError):
             problems += 1
+    running, unreadable = running_tests(phases / "running-tests", time.time_ns() // 1_000_000)
+    problems += unreadable
     result = {"reports": reports, "phase_files": exported_phases, "headroom": headroom, "failed_container_starts": failed_starts,
-              "export_errors": problems}
+              "running_tests": running, "export_errors": problems}
     if frontend_report is not None:
         result["frontend_report"] = frontend_file
     (destination / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
@@ -506,6 +563,8 @@ def main():
     args = parser.parse_args()
     result = export_evidence(args.input, args.phases_directory, args.output, args.frontend_report)
     print(f"Exported {len(result['reports'])} test reports and {result['phase_files']} phase journals; export errors: {result['export_errors']}.")
+    for item in result["running_tests"]:
+        print(f"Still running: {item['test']} ({item.get('seconds', 'unknown')} s)")
     if result["failed_container_starts"]:
         # A green job hides these attempts otherwise.
         print(f"::warning title=Failed container starts::{result['failed_container_starts']} attempts to start a shared test "

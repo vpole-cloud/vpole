@@ -420,6 +420,69 @@ secret-stack-canary</StackTrace></ErrorInfo></Output></UnitTestResult>
         self.assertNotIn("payload-canary", text)
         self.assertIn('outcome="NotExecuted"', text)
 
+    def running(self, name, value):
+        directory = self.phases / "running-tests"
+        directory.mkdir(exist_ok=True)
+        (directory / name).write_text(value if isinstance(value, str) else json.dumps(value))
+
+    def test_names_the_tests_that_were_running_with_their_seconds(self):
+        fixture = "Pole.Tests.Integration.Infrastructure.IntegrationFixtureContractTests"
+        method = "EveryMongoTestDeclaresItsCollectionAndPhysicalIsolationWhenGlobal"
+        relay = {"class": "Pole.Testing.Tests.TestTimingsTests",
+                 "method": "Concurrent_async_scopes_preserve_complete_records_and_instance_identity"}
+        now = int(evidence.time.time() * 1000)
+        self.running("1.json", {**relay, "startedMs": now - 5_000})
+        self.running("2.json", {"class": fixture, "method": method, "startedMs": now - 2_400_000})
+        result = evidence.export_evidence(self.raw, self.phases, self.output)
+        self.assertEqual([f"{fixture}.{method}", f"{relay['class']}.{relay['method']}"],
+                         [item["test"] for item in result["running_tests"]])
+        for expected, item in zip((2400, 5), result["running_tests"]):
+            self.assertAlmostEqual(expected, item["seconds"], delta=60)
+        self.assertEqual(0, result["export_errors"])
+        self.assertEqual(result, json.loads((self.output / "summary.json").read_text()))
+
+    def test_running_tests_export_only_names_that_the_test_source_declares(self):
+        name = {"class": "Pole.Testing.Tests.TestTimingsTests",
+                "method": "Concurrent_async_scopes_preserve_complete_records_and_instance_identity"}
+        now = int(evidence.time.time() * 1000)
+        for index, value in enumerate((
+                {**name, "class": "Pole.Testing.Tests.SecretCanary"},
+                {**name, "class": "Canary.Testing.Tests.TestTimingsTests"},
+                {**name, "class": "Pole.Testing.Tests.TestTimingsTests+Canary"},
+                {**name, "method": "canary"},
+                {**name, "method": name["method"] + "(password: canary)"},
+                {**name, "method": ["canary"]},
+                {"message": "Bearer canary"},
+                {**name, "arguments": "canary", "output": "cookie-canary", "startedMs": now})):
+            self.running(f"{index}.json", value)
+        self.running("invalid.json", "private-canary")
+        self.running("list.json", '["private-canary"]')
+        self.running("large.json", "canary" * 10_000)
+        exported = subprocess.run(
+            ["python3", str(Path(evidence.__file__)), "--input", str(self.raw), "--phases-directory", str(self.phases),
+             "--output", str(self.output)], text=True, capture_output=True, check=False)
+        summary = (self.output / "summary.json").read_text()
+        self.assertNotIn("canary", (summary + exported.stdout + exported.stderr).lower())
+        result = json.loads(summary)
+        self.assertEqual(["test", "seconds"], list(next(item for item in result["running_tests"] if item["test"] != "unlisted")))
+        self.assertEqual([f"{name['class']}.{name['method']}", *["unlisted"] * 7],
+                         sorted(item["test"] for item in result["running_tests"]))
+        self.assertEqual(3, result["export_errors"])
+
+    def test_running_test_with_an_impossible_start_has_no_seconds(self):
+        now = int(evidence.time.time() * 1000)
+        for started in (None, True, "canary", -1, now + 3_600_000, 10**400):
+            self.running("1.json", {"startedMs": started})
+            self.assertEqual(([{"test": "unlisted"}], 0),
+                             evidence.running_tests(self.phases / "running-tests", now))
+
+    def test_running_test_that_ends_during_the_export_is_no_error(self):
+        directory = self.phases / "running-tests"
+        directory.mkdir()
+        (directory / "1.json").symlink_to(directory / "ended")
+        self.assertEqual(([], 0), evidence.running_tests(directory, 0))
+        self.assertEqual(([], 0), evidence.running_tests(self.phases / "missing", 0))
+
     def test_headroom_contains_only_capacity_and_boolean_node_conditions(self):
         (self.raw / "headroom-before-backend-18.json").write_text(json.dumps({
             "phase": "before-backend-18", "disk_free": 123, "memory": {"MemAvailable": 456, "token": "private-canary"},

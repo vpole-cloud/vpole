@@ -649,6 +649,14 @@ the published failure artifact. Headroom snapshots record free disk/memory and
 sanitized node conditions before infrastructure stages and on failure; image-GC warnings remain a
 separate infrastructure investigation until linked to a test failure by evidence.
 
+A cancelled job has no TRX report, because the runner writes it at the end. So the test framework of
+`Pole.Tests.Integration` keeps one small file for each running test (`RunningTestFiles`) and deletes it when the test
+ends. The export writes the tests that are left to `running_tests` of `summary.json` and to the job log, with the seconds
+since their start. One test with many minutes hangs; several with a few seconds mean that the job was slow. The files
+hold the class, the method and the start, never the values of a theory, and the script exports a name only when tracked
+test source declares its parts; otherwise it shows `unlisted`. No name at all means that no test ran at that moment, for
+example because a fixture was starting.
+
 ## Notes
 
 - Most test projects do not boot Aspire; only the focused E2E project starts the full service graph.

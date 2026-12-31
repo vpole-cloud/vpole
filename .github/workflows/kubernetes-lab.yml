@@ -133,7 +133,7 @@ jobs:
     if: needs.selection.outputs.behavioral == 'true'
     name: Backend (${{ matrix.name }})
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ matrix.lab && 90 || 60 }}
+    timeout-minutes: ${{ (matrix.lab || matrix.lane == 'integration') && 90 || 60 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.selection.outputs.backend_matrix) }}

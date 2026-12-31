@@ -22,7 +22,10 @@ public sealed class KubernetesLabCiContractTests
             StringComparison.Ordinal);
         Assert.Contains("GATE_PROFILE: ${{ matrix.profile }}", workflow, StringComparison.Ordinal);
         Assert.Contains("--profile \"$GATE_PROFILE\" --lane \"$GATE_LANE\"", workflow, StringComparison.Ordinal);
-        Assert.Contains("timeout-minutes: ${{ matrix.lab && 90 || 60 }}", workflow, StringComparison.Ordinal);
+        Assert.Contains(
+            "timeout-minutes: ${{ (matrix.lab || matrix.lane == 'integration') && 90 || 60 }}",
+            workflow,
+            StringComparison.Ordinal);
         Assert.Contains("Reclaim runner disk space", workflow, StringComparison.Ordinal);
         Assert.Contains("/usr/local/lib/android", workflow, StringComparison.Ordinal);
         Assert.Contains(
