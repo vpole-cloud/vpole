@@ -1750,6 +1750,25 @@ describe('a service that was made through the API', () => {
     })
   })
 
+  it('does not copy a command that a field cannot show to the other checks', async () => {
+    const script = {
+      ...probe('/ready', '8080', 5),
+      http: undefined,
+      command: ['sh', '-c', 'if true\nthen exit 0\nfi'],
+    }
+    const probes = { ...spec.probes, readiness: script }
+    records.set(service.id, { ...service, activeRevision: 2, spec: { ...spec, probes } })
+    await reread()
+    await openAdvanced()
+    const separate = [...container.querySelectorAll('label')]
+      .find((label) => label.textContent!.includes('Different checks'))!
+      .querySelector('input')!
+    expect([separate.checked, separate.disabled]).toEqual([true, true])
+    expect(visibleText()).toContain('The readiness command cannot be used for all checks here')
+    await fill(setting('Tag'), 'new-tag')
+    expect((await saved()).probes).toEqual(probes)
+  })
+
   it('gives no port to a service without one', async () => {
     const config = { ...spec.config, portMappings: [] }
     records.set(service.id, { ...service, activeRevision: 2, spec: { ...spec, config } })

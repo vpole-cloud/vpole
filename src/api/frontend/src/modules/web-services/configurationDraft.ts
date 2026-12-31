@@ -164,12 +164,14 @@ export function hasOneHealthCheck(settings: Settings) {
   return others.every((check) => check === first)
 }
 
-/** The three checks as the readiness check is. */
-export const oneCheckForAll = (settings: Settings): Partial<Settings> =>
+/** The three checks as the readiness check is. A command that lines cannot show would change on the way, so it stays. */
+export const oneCheckForAll = (settings: Settings, { probes }: WebServiceSpec): Partial<Settings> =>
   Object.fromEntries(
-    (['Kind', 'Path', 'Port', 'Command'] as const).flatMap((part) =>
-      probeNames.map((probe) => [`${probe}${part}`, settings[`readiness${part}`]]),
-    ),
+    (['Kind', 'Path', 'Port', 'Command'] as const)
+      .filter((part) => part !== 'Command' || fitsLines(probes.readiness?.command))
+      .flatMap((part) =>
+        probeNames.map((probe) => [`${probe}${part}`, settings[`readiness${part}`]]),
+      ),
   )
 
 /** The checks in a few words, for a summary. */

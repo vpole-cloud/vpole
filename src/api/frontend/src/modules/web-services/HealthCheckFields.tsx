@@ -57,7 +57,11 @@ export function HealthCheckFields({
   fields: CheckFields
 }) {
   const [apart, setApart] = useState(false)
-  const separate = apart || !hasOneHealthCheck(settings)
+  const differ = !hasOneHealthCheck(settings)
+  const separate = apart || differ
+  // As lines of a field, such a command would become another one in the other checks.
+  const cannotCopy =
+    differ && settings.readinessKind === 'command' && !fitsLines(spec.probes.readiness?.command)
   const shown = probeNames.filter((probe) => settings[`${probe}Kind`] !== 'none')
   const otherPort = shown
     .filter((probe) => settings[`${probe}Kind`] !== 'command')
@@ -79,7 +83,7 @@ export function HealthCheckFields({
         {kind === 'command' &&
           (onlyApi ? (
             <p className="health-check__wide">
-              An argument of this command has several lines. Only the API changes it.
+              An argument of this command is empty or has several lines. Only the API changes it.
             </p>
           ) : (
             text(separate ? `${label} command` : 'Command', named('Command'), {
@@ -98,13 +102,20 @@ export function HealthCheckFields({
           <input
             type="checkbox"
             checked={separate}
+            disabled={cannotCopy}
             onChange={(event) => {
               setApart(event.target.checked)
-              if (!event.target.checked) onChange(oneCheckForAll(settings))
+              if (!event.target.checked) onChange(oneCheckForAll(settings, spec))
             }}
           />
           Different checks for startup, liveness and readiness
         </label>
+      )}
+      {canEdit && cannotCopy && (
+        <p className="health-check__wide">
+          The readiness command cannot be used for all checks here, because an argument is empty or
+          has several lines. Only the API can do that.
+        </p>
       )}
       {separate
         ? probeNames.map((probe) => check(checks[probe].label, [probe], checks[probe].hint))
