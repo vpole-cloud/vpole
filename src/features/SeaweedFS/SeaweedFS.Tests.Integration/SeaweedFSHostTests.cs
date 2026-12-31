@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Audit.Domain;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.SeaweedFS.Application;
@@ -178,11 +179,14 @@ public sealed class SeaweedFSHostTests(
         using var closed = await client.GetAsync(instance);
         var deleting = await ReadInstanceAsync(closed);
         Assert.Equal((SeaweedFSLifecycleState.Deleting, 7L), (deleting.Lifecycle, deleting.Revision));
+        // Its placement still uses the compute profile, and only its owner knows that it is deleted.
+        Assert.Equal([deleting.Id], await FindDeletedAsync(deleting.Id));
         using var restored = await SeaweedFSTestCase.RestoreAsync(client, "seaweedfs-main");
         Assert.Equal(HttpStatusCode.Accepted, restored.StatusCode);
         using var read = await client.GetAsync(instance);
         var current = await ReadInstanceAsync(read);
         Assert.Equal((SeaweedFSLifecycleState.Active, 8L), (current.Lifecycle, current.Revision));
+        Assert.Empty(await FindDeletedAsync(deleting.Id));
         Assert.Equal(["blue"], current.Tags);
         using var list = await client.GetAsync(Route + "?search=seaweed&pageSize=5");
         Assert.Single((await SeaweedFSTestCase.ReadAsync<ListSeaweedFSOutcome>(list, HttpStatusCode.OK)).Items);
@@ -258,6 +262,15 @@ public sealed class SeaweedFSHostTests(
             _ => null
         };
         return request;
+    }
+
+    private async Task<IReadOnlyCollection<string>> FindDeletedAsync(string serviceId)
+    {
+        using var scope = Case.Host.Services.CreateScope();
+        var finder = Assert.Single(
+            scope.ServiceProvider.GetServices<IDeletedResourceFinder>(),
+            finder => finder.ResourceType == SeaweedFSResourceDeployment.ResourceType);
+        return await finder.FindAsync([serviceId, ObjectId.GenerateNewId().ToString()]);
     }
 
     private static Task<SeaweedFSServiceDto> ReadInstanceAsync(HttpResponseMessage response) =>

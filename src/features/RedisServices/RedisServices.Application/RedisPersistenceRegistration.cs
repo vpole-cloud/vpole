@@ -10,6 +10,7 @@ using Pole.Features.RedisServices.Application.Lifecycle;
 using Pole.Features.RedisServices.Application.Services;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceConnections.Contracts;
+using Pole.Features.ResourceDeployments.Contracts;
 
 namespace Pole.Features.RedisServices.Application;
 
@@ -23,6 +24,7 @@ public static class RedisPersistenceRegistration
             serviceProvider.GetRequiredService<IMongoDatabase>().GetCollection<Redis>(RedisCollectionName));
         services.AddScoped<IResourceConnectionDestinationCapability, MongoLoadRedisConnectionEndpoints>();
         services.AddScoped<IResourceConnectionDestinationNameCapability, MongoLoadRedisConnectionEndpoints>();
+        services.AddScoped<IDeletedResourceFinder, MongoFindDeletedRedis>();
         services.AddScoped<RedisDeclarationPlanner>();
         services.AddScoped<RedisDeclarationReferences>();
         services.AddScoped<RedisDeclarationExecution>();

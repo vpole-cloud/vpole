@@ -17,6 +17,7 @@ using Pole.Features.RedisServices.Application.Lifecycle;
 using Pole.Features.RedisServices.Application.Services;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.RedisServices.Tests.Integration.Infrastructure;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.Mediator;
@@ -61,6 +62,7 @@ public sealed class RedisRetentionTests(
             item => item.Id == cell.Id,
             cell.MarkReady(cell.DesiredGeneration, DateTime.UtcNow));
         var running = await DeploymentAsync();
+        Assert.Equal(new(Resources: 1, Tenants: 1, DeletedResources: 0), await ComputeUsageAsync(running));
         var requested = await DbContext.CountOutboxMessagesAsync(
             "pole.resource-deployments/v1/resource-deployment-reconciliation-requested");
 
@@ -73,6 +75,7 @@ public sealed class RedisRetentionTests(
         Assert.Equal(running.Id, stopping.Id);
         Assert.Equal(ResourceDeploymentOperation.Apply, stopping.DesiredOperation);
         Assert.True(stopping.DesiredGeneration > running.DesiredGeneration);
+        Assert.Equal(new(Resources: 1, Tenants: 1, DeletedResources: 1), await ComputeUsageAsync(stopping));
         Assert.Equal(
             requested + 1,
             await DbContext.CountOutboxMessagesAsync(
@@ -270,6 +273,13 @@ public sealed class RedisRetentionTests(
     {
         var id = (await RedisAsync()).Id;
         return await DbContext.ResourceDeployments.Find(deployment => deployment.ResourceId == id).SingleAsync();
+    }
+
+    private async Task<ComputeProfileUsage> ComputeUsageAsync(ResourceDeployment deployment)
+    {
+        using var scope = Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<CountComputeProfileUsage>()(
+            deployment.ResolvedPlacement.Compute.ComputeProfileId);
     }
 
     private async Task RunJobAsync()

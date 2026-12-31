@@ -137,6 +137,9 @@ internal static class ResourceDeploymentPersistenceRegistration
         AddCapability<MongoEnsureProfileUnreferenced, EnsureStorageProfileUnreferenced>(
             services,
             implementation => implementation.StorageAsync);
+        AddCapability<MongoCountComputeProfileUsage, CountComputeProfileUsage>(
+            services,
+            implementation => implementation.InvokeAsync);
         AddCapability<MongoEnsureProfileTargetsUnreferenced, EnsureComputeProfileTargetsUnreferenced>(
             services,
             implementation => implementation.ComputeAsync);
