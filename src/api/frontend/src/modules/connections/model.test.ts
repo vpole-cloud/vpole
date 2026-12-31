@@ -137,3 +137,21 @@ it('names a connection after both ends', () => {
   expect(names.every((name) => name.length <= 30)).toBe(true)
   expect(connectionNameOf('1', '2')).toBe('connection')
 })
+
+it.each([
+  [null, 'The resource is restored. vPole opens the connection again by itself.'],
+  [
+    { sourceRestorableUntilUtc: null, destinationRestorableUntilUtc: null },
+    'The resource is restored. vPole opens the connection again by itself.',
+  ],
+  [
+    {
+      sourceRestorableUntilUtc: '2027-01-09T10:00:00Z',
+      destinationRestorableUntilUtc: '2027-01-06T10:00:00Z',
+    },
+    'until 6 January 2027',
+  ],
+])('says until when a suspended connection can come back: %j', (suspension, text) => {
+  const suspended = connection({ networks: [network({ status: 'Suspended', suspension })] })
+  expect(connectionState(suspended, { noun: 'service' }).detail).toContain(text)
+})

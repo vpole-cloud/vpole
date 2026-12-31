@@ -112,7 +112,9 @@ export function DisconnectQuestion({
         ))}
       {others.length > 0 && canConfigure && (
         <>
-          <p>It also removes these, which name something that is not there any more:</p>
+          <p>
+            It also removes these, which name something that is suspended or not there any more:
+          </p>
           <Names variables={others} />
         </>
       )}

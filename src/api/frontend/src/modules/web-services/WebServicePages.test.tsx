@@ -723,11 +723,23 @@ describe('Overview', () => {
       name,
       resourceGroupId: group.id,
     })
-    const connection = { failureCode: null, status: 'Applied' } as const
+    const connection = { failureCode: null, status: 'Applied', suspension: null } as const
     server.connections = [
       { ...connection, id: '1', name: 'one', source: own, destination: other('pg', 'orders-db') },
       { ...connection, id: '2', name: 'two', source: own, destination: other('gone', null) },
       { ...connection, id: '3', name: 'three', source: other('x', 'caller'), destination: own },
+      {
+        ...connection,
+        id: '4',
+        name: 'four',
+        source: own,
+        destination: other('retired', 'retired-db'),
+        status: 'Suspended',
+        suspension: {
+          sourceRestorableUntilUtc: null,
+          destinationRestorableUntilUtc: '2027-01-06T10:00:00Z',
+        },
+      },
     ]
     server.connections[1].status = 'Failed'
     server.service.spec.config.secretEnvironmentReferences = {
@@ -735,7 +747,9 @@ describe('Overview', () => {
       TWO: { secretId: 'secret', secret: 'shared', key: 'two' },
     }
     await open(overview())
-    expect(panel('Uses')).toMatch(/orders-db.*Connected.*gone.*Not connected.*Values of 1 secret$/)
+    expect(panel('Uses')).toMatch(
+      /orders-db.*Connected.*gone.*Not connected.*retired-db.*is deleted.*until 6 January 2027.*Suspended.*Values of 1 secret$/,
+    )
     expect(panel('Uses')).not.toContain('caller')
     expect(link('Connect a resource')?.getAttribute('href')).toBe(
       `/web-services/${server.service.id}/connections`,

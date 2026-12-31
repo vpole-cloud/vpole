@@ -6,6 +6,7 @@ import { eraseSeaweedFS, fetchResourceGroup, getSeaweedFS, restoreSeaweedFS } fr
 import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useScopedQuery } from '../../data/useScopedQuery'
+import type { LostConnections } from '../../data/resourceDeletion'
 import { useNow } from '../../hooks/useNow'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useVisibleRefresh } from '../../hooks/useVisibleRefresh'
@@ -14,6 +15,8 @@ import { useAppServices } from '../../shell/AppContext'
 import type { ResourcePlacement } from '../../types'
 import { Button, EmptyState, Notice } from '../../ui/components'
 import { EraseQuestion } from '../../ui/deletion/KeptResource'
+import { LostConnectionsNotice } from '../../ui/DeletionConnections'
+import { useLostConnections } from '../../ui/useLostConnections'
 import { DeploymentDetails } from '../../ui/DeploymentDetails'
 import { Disclosure } from '../../ui/Disclosure'
 import { Facts, type Fact } from '../../ui/Facts'
@@ -47,6 +50,15 @@ import { SeaweedFSCredentials } from './SeaweedFSCredentials'
 import { SeaweedFSDeletionDialog } from './SeaweedFSDeletionDialog'
 import { seaweedFSType, type SeaweedFSInstance } from './types'
 import { WaitingForDeletion } from './WaitingForDeletion'
+
+type EndRetention = (
+  ...sent: Parameters<typeof restoreSeaweedFS>
+) => Promise<LostConnections | null>
+const restore: EndRetention = async (...sent) => (await restoreSeaweedFS(...sent)).lostConnections
+const erase: EndRetention = async (...sent) => {
+  await eraseSeaweedFS(...sent)
+  return null
+}
 
 export function SeaweedFSPage({
   id,
@@ -179,6 +191,7 @@ function Instance({
   const [deleting, setDeleting] = useState(false)
   /** The version that the question about an erasure is about. */
   const [erasing, setErasing] = useState<SeaweedFSInstance | null>(null)
+  const { lost, remember, forget } = useLostConnections(instance)
   const [configured, setConfigured] = useState(section === 'configuration')
   const [bucketDirty, setBucketDirty] = useState(false)
   const addingBucket = section === 'buckets' && item === newBucket
@@ -213,13 +226,14 @@ function Instance({
   // An instance that Git removed can be erased too: the removal waits for exactly that.
   const canErase = can.delete && lifecycle === 'Deleting'
   if (erasing && !canErase) setErasing(null)
-  const endRetention = (command: typeof restoreSeaweedFS, version: SeaweedFSInstance) => {
+  const endRetention = (command: typeof restore, version: SeaweedFSInstance) => {
     mutation.clearError()
     void mutation
       .run(
         (signal) => command({ ...api, token: origin.credential() }, version, signal),
-        async () => {
+        async (notRestored) => {
           setErasing(null)
+          remember(notRestored, version.revision)
           await afterWrite()
         },
       )
@@ -321,12 +335,13 @@ function Instance({
           {lifecycle === 'Prepared' && (
             <Notice>Configuration is pending. No workload is running yet.</Notice>
           )}
+          {lost && <LostConnectionsNotice lost={lost} onHide={forget} />}
           <WaitingForDeletion
             what="instance"
             item={instance}
             busy={mutation.busy}
-            comesBack="the same files, buckets, keys and address, but not its connections"
-            onRestore={canRestore ? () => endRetention(restoreSeaweedFS, instance) : undefined}
+            comesBack="the same files, buckets, keys and address, and opens its connections again"
+            onRestore={canRestore ? () => endRetention(restore, instance) : undefined}
             onErase={
               canErase
                 ? () => {
@@ -496,14 +511,14 @@ function Instance({
         <EraseQuestion
           name={erasing.name}
           keptUntilUtc={erasing.deletionDeadlineUtc}
-          erasedWithIt="All its buckets are erased with it, also those that were deleted earlier."
+          erasedWithIt="All its buckets are erased with it, also those that were deleted earlier. Its connections are deleted."
           busy={mutation.busy}
           failure={failure}
           onCancel={() => {
             mutation.clearError()
             setErasing(null)
           }}
-          onConfirm={() => endRetention(eraseSeaweedFS, erasing)}
+          onConfirm={() => endRetention(erase, erasing)}
         />
       )}
     </ResourcePage>

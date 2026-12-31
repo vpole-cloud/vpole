@@ -31,7 +31,7 @@ const refusals: Record<string, string> = {
   'web-services.update.concurrent-change': 'The service was changed at the same moment. Try again.',
 }
 const missingParts: Record<string, string> = {
-  ConnectionUnavailable: 'a variable names a connection that no longer exists',
+  ConnectionUnavailable: 'a variable names a connection that is suspended or no longer exists',
   EndpointFieldUnavailable: 'a resource no longer offers a value that a variable uses',
   EndpointChanged: 'the address of a resource changes at the moment',
   SecretBindingUnavailable: 'a variable names a secret that the service may not use',

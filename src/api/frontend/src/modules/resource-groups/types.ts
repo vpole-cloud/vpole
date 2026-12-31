@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { GitOpsStatus } from '../../data/gitOps'
+import type { ConnectionSuspension } from '../../data/resourceDeletion'
 export interface ResourceGroup {
   gitOps?: GitOpsStatus | null
   id: string
@@ -53,4 +54,5 @@ export interface GroupConnectionDto {
   destination: ConnectedResource
   status: 'Pending' | 'Applied' | 'Failed' | 'Suspended' | 'Deleting'
   failureCode: string | null
+  suspension: ConnectionSuspension | null
 }

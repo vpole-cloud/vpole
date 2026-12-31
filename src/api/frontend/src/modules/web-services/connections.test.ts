@@ -116,6 +116,9 @@ it('replaces only the variables of one connection', () => {
 
 it('says where the variables of a service that Git owns are removed', () => {
   expect(brokenConsequence({ gitOps: null }, 1)).toMatch(/^Until it is removed, vPole refuses/)
+  expect(brokenConsequence({ gitOps: null }, 1, true)).toMatch(
+    /^Until then, or until it is removed, vPole refuses/,
+  )
   expect(brokenConsequence({ gitOps: {} as NonNullable<WebService['gitOps']> }, 2)).toMatch(
     /^Until they are removed in Git, Git cannot apply/,
   )

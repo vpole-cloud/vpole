@@ -9,6 +9,7 @@ import { useAppServices } from '../shell/AppContext'
 import { fetchGroupConnections } from '../modules/resource-groups/api'
 import type { GroupConnectionDto } from '../modules/resource-groups/types'
 import { Button, Notice, StatusBadge } from './components'
+import { suspensionText } from './deletion/deletionTexts'
 
 const states = {
   Applied: { tone: 'done', label: 'Connected' },
@@ -72,7 +73,7 @@ export function UsedResources({
       )}
       {(used.length > 0 || secrets > 0) && (
         <ul className="used-resources">
-          {used.map(({ id, destination, status }) => {
+          {used.map(({ id, destination, status, suspension }) => {
             const { resourceType, resourceId, name } = destination
             const registered = resourceTypes.find((item) => item.id === resourceType)
             const { tone, label } = states[status]
@@ -87,6 +88,9 @@ export function UsedResources({
                     (name ?? resourceId)
                   )}
                   <p className="field__hint">{registered?.label ?? resourceType}</p>
+                  {status === 'Suspended' && (
+                    <p className="field__hint">{suspensionText(suspension)}</p>
+                  )}
                 </div>
                 <StatusBadge tone={tone}>{label}</StatusBadge>
               </li>

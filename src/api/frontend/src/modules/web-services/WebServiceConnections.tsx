@@ -10,7 +10,7 @@ import {
   type SourceVariables,
 } from '../connections/ConnectResource'
 import { ConnectionsSection, Names, UnavailableVariables } from '../connections/ConnectionsSection'
-import type { ConnectedResource } from '../connections/model'
+import { suspendedVariables, type ConnectedResource } from '../connections/model'
 import { removableParts } from '../connections/removable'
 import { useConnectionReads } from '../connections/useConnectionReads'
 import {
@@ -63,6 +63,8 @@ export function WebServiceConnections({
   const [forgetting, setForgetting] = useState<'broken' | 'unknown' | null>(null)
   const writes = useConnectionWrites(service, { allowed: canConfigure, seesAll }, onChanged)
   const { connections = [], broken = [], unknown = [] } = known ?? {}
+  const suspended = suspendedVariables(broken, connections)
+  const gone = broken.filter((variable) => !suspended.includes(variable))
   const disconnecting = asked && (connections.find(({ id }) => id === asked.id) ?? asked)
   // The server checks all variables together, so an unknown one cannot go while a broken one stays.
   const forgotten = forgetting === 'broken' ? broken : [...broken, ...unknown]
@@ -82,13 +84,23 @@ export function WebServiceConnections({
         onDirtyChange={onDirtyChange}
         notices={
           <>
-            {broken.length > 0 && (
+            {gone.length > 0 && (
               <UnavailableVariables
-                variables={broken}
+                variables={gone}
                 onRemove={canConfigure ? () => setForgetting('broken') : undefined}
               >
-                {broken.length === 1 ? 'This variable names' : 'These variables name'} a connection
-                or a secret that is not there any more. {brokenConsequence(service, broken.length)}
+                {gone.length === 1 ? 'This variable names' : 'These variables name'} a connection or
+                a secret that is not there any more. {brokenConsequence(service, gone.length)}
+              </UnavailableVariables>
+            )}
+            {suspended.length > 0 && (
+              <UnavailableVariables
+                variables={suspended}
+                onRemove={canConfigure ? () => setForgetting('broken') : undefined}
+              >
+                {suspended.length === 1 ? 'This variable uses' : 'These variables use'} a suspended
+                connection. Restore its resource to keep {suspended.length === 1 ? 'it' : 'them'}.{' '}
+                {brokenConsequence(service, suspended.length, true)}
               </UnavailableVariables>
             )}
             {unknown.length > 0 && (

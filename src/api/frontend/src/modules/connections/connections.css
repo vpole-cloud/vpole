@@ -4,6 +4,9 @@
   padding: 0;
   list-style: none;
 }
+.ui-notice + .used-connections__list {
+  margin-top: var(--space-4);
+}
 .used-connections__list > li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;

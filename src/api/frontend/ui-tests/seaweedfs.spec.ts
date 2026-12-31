@@ -385,11 +385,11 @@ test('an instance is changed, deleted, restored and erased by its name, at the v
   await expect(page.getByRole('button', { name: 'Discard' })).toHaveCount(0)
   const dialog = page.getByRole('dialog')
   await openDeletion(page)
-  await expect(dialog.getByText('A restore does not bring connections back.')).toBeVisible()
+  await expect(dialog.getByText('A restore opens them again.')).toBeVisible()
   await dialog.getByRole('button', { name: 'Delete SeaweedFS' }).click()
   await expect(dialog).toHaveCount(0)
   await page.goto(workspace(retired))
-  await expect(page.getByText('but not its connections')).toBeVisible()
+  await expect(page.getByText('opens its connections again')).toBeVisible()
   await page.getByRole('button', { name: 'Restore instance' }).click()
   await expect.poll(() => api.requestsTo('POST', named(retired, '/restore')).length).toBe(1)
   await page.getByRole('button', { name: 'Erase now' }).click()
@@ -409,6 +409,50 @@ test('an instance is changed, deleted, restored and erased by its name, at the v
   expect(deletion.headers['if-match']).toBe(`"${media.id}.${media.revision}"`)
   for (const request of [change, deletion, restore, erasure])
     expect(tenantOf(request.headers)).toBe(alpha.id)
+})
+
+test('a restore names the connections that did not come back', async ({ page, api }) => {
+  const retired = instance('retired-store', {
+    lifecycle: 'Deleting',
+    deletionRequestedAtUtc: deletedAt,
+    deletionDeadlineUtc: retainedUntil,
+  })
+  world(api, [retired])
+  const end = (resourceType: string, resourceId: string, name: string) => ({
+    resourceType,
+    resourceId,
+    name,
+  })
+  api.on('POST', named(retired, '/restore'), () => {
+    world(api, [instance('retired-store')])
+    return {
+      status: 202,
+      body: {
+        id: retired.id,
+        placement: retired.placement,
+        lostConnections: {
+          visible: [
+            {
+              id: 'connection-uploads',
+              name: 'uploads',
+              source: end('pole/web-service', 'svc-shop', 'shop'),
+              destination: end('pole/seaweedfs', retired.id, retired.name),
+            },
+          ],
+          hiddenCount: 2,
+        },
+      },
+    }
+  })
+  await page.goto(workspace(retired))
+  await page.getByRole('button', { name: 'Restore instance' }).click()
+  const main = page.getByRole('main')
+  await expect(main).toContainText('It is restored without these connections')
+  await expect(main).toContainText('uploads · shop → retired-store')
+  await expect(main).toContainText('and 2 connections in groups you cannot see.')
+  await expectFitsViewport(page)
+  await page.getByRole('button', { name: 'Hide' }).click()
+  await expect(main).not.toContainText('It is restored without')
 })
 
 test('a Git-owned instance keeps bucket operations but not its desired configuration', async ({

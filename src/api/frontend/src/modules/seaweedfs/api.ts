@@ -8,7 +8,7 @@ import {
   sendJson,
   sendWithoutResponse,
 } from '../../api/transport'
-import type { ResourceDeletionConnections } from '../../data/resourceDeletion'
+import type { LostConnections, ResourceDeletionConnections } from '../../data/resourceDeletion'
 import type { PaginatedResponse, ResourcePlacement } from '../../types'
 import type { SeaweedFSBucket, SeaweedFSInput, SeaweedFSInstance, SeaweedFSMode } from './types'
 
@@ -214,11 +214,14 @@ export function updateSeaweedFSTags(
 }
 
 export function restoreSeaweedFS(api: SeaweedFSApi, instance: ReadSeaweedFS, signal: AbortSignal) {
-  return sendWithoutResponse(`${instancePath(api, instance.name)}/restore`, {
-    method: 'POST',
-    headers: { ...buildHeaders(api.token, api.tenantId), ...ifUnchanged(instance) },
-    signal,
-  })
+  return sendJson<{ lostConnections: LostConnections }>(
+    `${instancePath(api, instance.name)}/restore`,
+    {
+      method: 'POST',
+      headers: { ...buildHeaders(api.token, api.tenantId), ...ifUnchanged(instance) },
+      signal,
+    },
+  )
 }
 
 /** Ends the time to restore, so the instance and all its buckets are erased now. */

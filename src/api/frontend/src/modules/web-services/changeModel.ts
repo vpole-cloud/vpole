@@ -201,7 +201,7 @@ export function unansweredProbe(observed: Observed | null, probe: ProbeConfig | 
  */
 const rolloutFailures: Record<string, string> = {
   ConnectionConfigurationUnavailable:
-    'A variable names a connection that is not there any more. Look at Connections.',
+    'A variable names a connection that is suspended or not there any more. Look at Connections.',
   SecretConfigurationUnavailable:
     'A variable names a secret or a key that the service may not use any more. Look at Connections.',
   RegistryCredentialMismatch:
