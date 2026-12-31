@@ -124,18 +124,68 @@ public sealed class PostgresBackupCatalogTests
     }
 
     [Theory]
+    [InlineData("http://objects.test:9000", 2)]
+    // The host name shows the region, so the first request is signed for it.
+    [InlineData("http://s3.eu-central-1.objects.test:9000", 1)]
+    public async Task Region_that_the_storage_names_is_used(string endpoint, int requests)
+    {
+        await using var storage = new StorageStub(request => request.Contains("/eu-central-1/s3/")
+            ? StorageStub.Page()
+            : StorageStub.WrongRegion("<Region>eu-central-1</Region>"));
+        var subject = Subject(Listed([$"{StorageAddress}/32"]), Resolver(StorageAddress), DialTo(storage));
+
+        var outcome = await subject.ReadAsync(Request(endpoint), CancellationToken.None);
+
+        Assert.IsType<BackupCatalogContents>(outcome.Value);
+        Assert.Equal(requests, storage.Connections);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("<Region/>")]
+    [InlineData("<Region>us-east-1</Region>")]
+    [InlineData("<Region>EU central</Region>")]
+    [InlineData("<Region>eu-central-1/s3</Region>")]
+    [InlineData("<Region>eu-central-1\n</Region>")]
+    [InlineData("<Region>&region;</Region>")]
+    [InlineData("<Region>-eu-central-1</Region>")]
+    [InlineData("<Region>eu-central-1-</Region>")]
+    [InlineData("<Region>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</Region>")]
+    [InlineData("<Region>eu-central-1</Region>", "AccessDenied")]
+    public async Task Region_that_cannot_be_used_causes_no_second_request(
+        string region,
+        string code = "AuthorizationHeaderMalformed")
+    {
+        await using var storage = new StorageStub(_ => StorageStub.WrongRegion(region, code));
+        var subject = Subject(Listed([$"{StorageAddress}/32"]), Resolver(StorageAddress), DialTo(storage));
+
+        var outcome = await subject.ReadAsync(Request(), CancellationToken.None);
+
+        Assert.IsType<BackupCatalogUnavailable>(outcome.Value);
+        Assert.Equal(1, storage.Connections);
+    }
+
+    [Fact]
+    public async Task Storage_that_names_another_region_again_gets_no_third_request()
+    {
+        await using var storage = new StorageStub(request => StorageStub.WrongRegion(
+            request.Contains("/eu-central-1/s3/") ? "<Region>eu-west-1</Region>" : "<Region>eu-central-1</Region>"));
+        var subject = Subject(Listed([$"{StorageAddress}/32"]), Resolver(StorageAddress), DialTo(storage));
+
+        var outcome = await subject.ReadAsync(Request(), CancellationToken.None);
+
+        Assert.IsType<BackupCatalogUnavailable>(outcome.Value);
+        Assert.Equal(2, storage.Connections);
+    }
+
+    [Theory]
     [InlineData(StorageAddress, true)]
     [InlineData("127.0.0.1", false)]
     public async Task Retry_with_another_region_is_checked_too(string retryAddress, bool allowed)
     {
-        // The storage SDK keeps the body of an error only when it cannot parse it, as with two attributes of one name.
         await using var storage = new StorageStub(request => request.Contains("/eu-central-1/s3/")
             ? StorageStub.Page()
-            : StorageStub.Answer(
-                "400 Bad Request",
-                "<Error><Code>AuthorizationHeaderMalformed</Code><Region>eu-central-1</Region>" +
-                "<Detail xmlns:a=\"urn:a\" xmlns:b=\"urn:b\" a:id=\"1\" b:id=\"2\">x</Detail></Error>",
-                "Content-Type: application/xml\r\n"));
+            : StorageStub.WrongRegion("<Region>eu-central-1</Region>"));
         var subject = Subject(
             Listed([$"{StorageAddress}/32"]),
             (_, _) => Task.FromResult<IPAddress[]>(
@@ -472,6 +522,11 @@ public sealed class PostgresBackupCatalogTests
         public static string List(string content) => Answer(
             "200 OK",
             $"<ListBucketResult>{content}</ListBucketResult>",
+            "Content-Type: application/xml\r\n");
+
+        public static string WrongRegion(string region, string code = "AuthorizationHeaderMalformed") => Answer(
+            "400 Bad Request",
+            $"<Error><Code>{code}</Code>{region}</Error>",
             "Content-Type: application/xml\r\n");
 
         public static string Page(params string[] folders) => List(

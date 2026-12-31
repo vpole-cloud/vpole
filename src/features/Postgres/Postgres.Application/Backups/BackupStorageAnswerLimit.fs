@@ -6,8 +6,10 @@ namespace Pole.Features.Postgres.Application.Backups
 open System
 open System.IO
 open System.Net.Http
+open System.Text.RegularExpressions
 open System.Threading
 open System.Xml
+open System.Xml.Linq
 
 /// Lets an XML reader take only a limited number of bytes for one step, because it keeps a whole tag in memory.
 type private XmlStepStream(body: byte array, maximumStep: int64) =
@@ -24,6 +26,8 @@ type private XmlStepStream(body: byte array, maximumStep: int64) =
 /// needs much more memory and time for deep or long elements than for the same bytes of a normal answer.
 type BackupStorageAnswerLimit(inner: HttpMessageHandler) =
     inherit DelegatingHandler(inner)
+
+    let mutable signingRegion: string option = None
 
     // A page has at most 1000 folders, and a key has at most 1024 bytes.
     static let maximumBytes = 2 * 1024 * 1024
@@ -72,6 +76,33 @@ type BackupStorageAnswerLimit(inner: HttpMessageHandler) =
         response.IsSuccessStatusCode
         && request.RequestUri.AbsolutePath.EndsWith("/backup.info", StringComparison.Ordinal)
 
+    // The storage chose this text, and it goes into the signature of the next request. The SDK throws for a region that
+    // cannot be a part of a host name.
+    static let isRegionName (value: string) = Regex.IsMatch(value, @"\A[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\z")
+
+    // An error of S3 has less than 1 KB, and a document in memory needs many times the size of its text.
+    static let maximumErrorBytes = 8192
+
+    /// The region of an error that says that the request was signed for another one.
+    static let namedRegion (response: HttpResponseMessage) (body: byte array) =
+        if response.IsSuccessStatusCode || body.Length = 0 || body.Length > maximumErrorBytes then
+            None
+        else
+            try
+                use bytes = new MemoryStream(body)
+                use xml = XmlReader.Create(bytes, XmlReaderSettings(DtdProcessing = DtdProcessing.Prohibit))
+                let error = XDocument.Load(xml).Root
+                let valueOf name =
+                    error.Elements()
+                    |> Seq.tryFind (fun element -> element.Name.LocalName = name)
+                    |> Option.map _.Value
+                if valueOf "Code" = Some "AuthorizationHeaderMalformed" then
+                    valueOf "Region" |> Option.filter isRegionName
+                else
+                    None
+            with :? XmlException ->
+                None
+
     static let readChecked (request: HttpRequestMessage) (response: HttpResponseMessage) ct =
         task {
             try
@@ -84,12 +115,17 @@ type BackupStorageAnswerLimit(inner: HttpMessageHandler) =
             | :? XmlException as error -> return raise (InvalidDataException("BackupStorageAnswerNotXml", error))
         }
 
+    /// The region that the storage named in its last answer, when it refused the signature for another one.
+    member _.SigningRegion = signingRegion
+
     member private _.Forward(request, ct) = base.SendAsync(request, ct)
 
     override this.SendAsync(request, ct) =
         task {
+            signingRegion <- None
             use! response = this.Forward(request, ct)
             let! body = readChecked request response ct
+            signingRegion <- namedRegion response body
             let answer =
                 new HttpResponseMessage(
                     response.StatusCode,

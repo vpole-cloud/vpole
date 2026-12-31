@@ -111,21 +111,7 @@ module BarmanCatalog =
             return entries |> Seq.sortByDescending _.CompletedAt |> Seq.toArray :> IReadOnlyList<_>
         }
 
-    let private signingRegionHint (ex: AmazonS3Exception) =
-        if ex.ErrorCode <> "AuthorizationHeaderMalformed" || String.IsNullOrEmpty ex.ResponseBody || ex.ResponseBody.Length > 8192 then None
-        else
-            try
-                let settings = System.Xml.XmlReaderSettings(DtdProcessing = System.Xml.DtdProcessing.Prohibit, MaxCharactersInDocument = 8192L)
-                use input = new StringReader(ex.ResponseBody)
-                use reader = System.Xml.XmlReader.Create(input, settings)
-                let response = System.Xml.Linq.XDocument.Load(reader)
-                response.Root.Elements()
-                |> Seq.tryFind (fun e -> e.Name.LocalName = "Region")
-                |> Option.map _.Value
-                |> Option.filter (fun value -> System.Text.RegularExpressions.Regex.IsMatch(value, "^[a-z0-9-]{1,64}$"))
-            with :? System.Xml.XmlException -> None
-
-    let read (http: HttpClient) (request: ListBackupCatalogRequest) (ct: CancellationToken) =
+    let read (http: HttpClient) (answers: BackupStorageAnswerLimit) (request: ListBackupCatalogRequest) (ct: CancellationToken) =
         task {
             use deadline = CancellationTokenSource.CreateLinkedTokenSource(ct)
             deadline.CancelAfter(TimeSpan.FromSeconds(30.))
@@ -148,7 +134,7 @@ module BarmanCatalog =
                         try
                             return! readRegion region
                         with :? AmazonS3Exception as ex ->
-                            match signingRegionHint ex with
+                            match answers.SigningRegion with
                             | Some hint when hint <> region ->
                                 // Re-sign for the advertised bucket region against the same authorized endpoint.
                                 return! readRegion hint

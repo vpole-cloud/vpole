@@ -39,6 +39,7 @@ type PostgresBackupCatalog
                     DeploymentTargetNetworkDestinationsDto.BackupStorageName
                 )
             let connection = BackupStorageConnection.createHandler resolve dial listed refused
-            use http = new HttpClient(new BackupStorageAnswerLimit(connection))
-            return! BarmanCatalog.read http request ct
+            let answers = new BackupStorageAnswerLimit(connection)
+            use http = new HttpClient(answers)
+            return! BarmanCatalog.read http answers request ct
         }
