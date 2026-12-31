@@ -11,7 +11,8 @@ import { RelativeTime } from '../../ui/RelativeTime'
 import { BackupConfirmation } from './BackupConfirmation'
 import { sameArchive, stillHolds } from './confirmations'
 import { CopiesTable } from './CopiesTable'
-import { policyType, setupHref } from './pages'
+import { NoBackups } from './MissingConfiguration'
+import { policyType } from './pages'
 import { backupPermissions } from './permissions'
 import type { ProtectedDatabase } from './protection'
 import { describeSchedule, formatMoment } from './texts'
@@ -27,7 +28,7 @@ export function DatabaseOverview({
   archives: Protection['archives']
 }) {
   const { tenant, navigation } = useAppServices()
-  const { policy, current, retired, name } = database
+  const { policy, current, retired } = database
   const destinations = useDestinations()
   const { catalog, copies } = useCopies(current)
   const readCopies = catalog.refresh
@@ -61,17 +62,7 @@ export function DatabaseOverview({
         }
       />
     )
-  if (!policy && !retired.length)
-    return (
-      <EmptyState title={`${name} has no backups`}>
-        <p>If the database or its data is lost, nothing can bring it back.</p>
-        {canWrite && (
-          <a className="button button--primary" href={setupHref(navigation, database.id)}>
-            Set up backups
-          </a>
-        )}
-      </EmptyState>
-    )
+  if (!policy && !retired.length) return <NoBackups database={database} />
   return (
     <>
       {incomplete && <EmptyState title="Loading the copies of these backups…" />}

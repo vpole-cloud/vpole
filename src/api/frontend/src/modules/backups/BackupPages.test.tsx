@@ -657,7 +657,8 @@ it('leaves only a copy now for backups that Git manages, and explains why', asyn
   expect(controls('Change')).toHaveLength(0)
   expect(text()).toContain('Git')
   await click('Configuration')
-  expect(text()).toContain('The configuration of these backups is read-only.')
+  expect(text()).toContain('The configuration of these backups is read-only here.')
+  expect(text()).toContain('Git manages it, so change it in the Git source.')
 })
 
 it('offers each action only with its permission in the group of the database', async () => {
@@ -960,6 +961,110 @@ it('leaves the original profiles to the server when they cannot be read', async 
 })
 
 // --- Setup and configuration --------------------------------------------------------------------
+
+const stopAll = () => {
+  server.policies = []
+  server.archives[0].active = false
+}
+it.each<[string, TenantRole, string, () => void, string, number]>([
+  ['were never set up', 'Owner', 'staging-id', () => {}, 'Staging DB has no backups', 1],
+  ['were never set up', 'Viewer', 'staging-id', () => {}, 'Staging DB has no backups', 0],
+  [
+    'were never set up for a database that is being deleted',
+    'Owner',
+    'staging-id',
+    () => (server.clusters[1].lifecycle = 'Deleting'),
+    'Staging DB has no backups',
+    0,
+  ],
+  // The link is in the header of the page.
+  ['were stopped', 'Owner', 'orders-id', stopAll, 'The backups of orders are stopped.', 1],
+  ['were stopped', 'Viewer', 'orders-id', stopAll, 'The backups of orders are stopped.', 0],
+  [
+    'belong to a deleted database',
+    'Owner',
+    'orders-id',
+    () => {
+      stopAll()
+      server.clusters.shift()
+    },
+    'This database was deleted, so its backups have no configuration.',
+    0,
+  ],
+  [
+    'were stopped and the databases cannot be read',
+    'Owner',
+    'orders-id',
+    () => {
+      stopAll()
+      answers['GET /api/v1/postgres'] = () => problem('Databases unavailable')
+    },
+    'The backups of orders are stopped.',
+    0,
+  ],
+  [
+    'are being stopped',
+    'Owner',
+    'orders-id',
+    () => (server.policies[0].deleting = true),
+    'vPole is stopping these backups, so they can no longer be changed.',
+    0,
+  ],
+  [
+    'are closed to the reader',
+    'Viewer',
+    'orders-id',
+    () => {},
+    'Your access does not let you change these backups.',
+    0,
+  ],
+])(
+  'says why there is no form when the backups %s, to an %s',
+  async (_, role, id, arrange, reason, links) => {
+    arrange()
+    await open(`/backups/${id}/configuration`, role)
+    expect(text()).toContain(reason)
+    expect(text()).not.toContain('read-only')
+    expect(controls('Set up backups')).toHaveLength(links)
+    if (links)
+      expect(control('Set up backups').getAttribute('href')).toBe(`/backups/new?database=${id}`)
+  },
+)
+
+it('claims nothing about the configuration before the access of the reader is known', async () => {
+  const usual = withTenantAccess(requests.fetch)
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+    isAccessRequest(input) ? new Promise(() => {}) : usual(input, init),
+  )
+  for (const id of ['orders-id', 'staging-id']) {
+    await open(`/backups/${id}/configuration`)
+    expect(text()).toContain('Checking your access…')
+    expect(text()).not.toMatch(/Your access does not|has no backups|read-only/)
+  }
+})
+
+it('says that the reader may not see the backups instead of that there are none', async () => {
+  const viewer = groupAccessFor('alpha', { group: 'Viewer' })
+  const ids = viewer.resourceGroups.groups.group.filter((item) => item !== 'pole/backups.read')
+  overrideTenantAccess('alpha', { ...viewer, resourceGroups: { all: [], groups: { group: ids } } })
+  await open('/backups/staging-id/configuration')
+  expect(text()).toContain('Your access does not show the backups of this database.')
+  expect(text()).not.toContain('has no backups')
+})
+
+it.each(['policies', 'archives'])('claims nothing before the %s are read', async (list) => {
+  stopAll()
+  const read = deferred<Response>()
+  answers[`GET /${list}`] = () => read.promise
+  await open('/backups/orders-id/configuration')
+  expect(text()).toContain('Loading backups…')
+  expect(text()).not.toMatch(/has no backups|are stopped/)
+  await act(async () =>
+    read.resolve(await jsonResponse(list === 'policies' ? [] : server.archives)),
+  )
+  await settle()
+  expect(text()).toContain('The backups of orders are stopped.')
+})
 
 it('sets up backups for a database and opens its page', async () => {
   await open('/backups/new?database=staging-id')

@@ -7,6 +7,7 @@ import { Button, Notice } from '../ui/components'
 import { guideViewId } from './articles'
 import { useAppServices } from './AppContext'
 import type { AppRegistry } from './contracts'
+import { viewAvailable } from './viewAccess'
 
 export function SearchPalette({
   registry,
@@ -39,6 +40,7 @@ export function SearchPalette({
   const views = registry.views.filter(
     (view) =>
       (view.access !== 'tenant' || services.tenant.active) &&
+      viewAvailable(view, services) &&
       view.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
   )
   const typed = query.trim().toLocaleLowerCase()

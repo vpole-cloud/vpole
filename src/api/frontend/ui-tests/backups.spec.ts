@@ -229,6 +229,29 @@ test('stopping backups is asked first, and Escape cancels it', async ({ page, ap
   expect(request.headers['if-match']).toBe('"nightly.1"')
 })
 
+for (const [reader, tenant, links] of [
+  ['an owner', alpha, 1],
+  ['a viewer', { ...beta, isDefault: true }, 0],
+] as const)
+  test(`the configuration of a database without backups says so to ${reader}`, async ({
+    page,
+    api,
+  }) => {
+    memberOf(api, tenant)
+    world(api)
+    const main = page.getByRole('main')
+
+    await page.goto('/backups/pg-staging/configuration')
+
+    await expect(main.getByText('staging has no backups')).toBeVisible()
+    await expect(main).not.toContainText('read-only')
+    const setup = main.getByRole('link', { name: 'Set up backups' })
+    await expect(setup).toHaveCount(links)
+    if (!links) return
+    await setup.click()
+    await expect(page.getByLabel('Database', { exact: true })).toHaveValue('pg-staging')
+  })
+
 test('restoring asks for another profile when the original one is gone', async ({ page, api }) => {
   memberOf(api, alpha)
   const archive = backupArchive('archive-orders', {
@@ -397,6 +420,7 @@ test.describe('every Backups page fits desktop and phone', () => {
     database: { url: '/backups/pg-orders', heading: name },
     restore: { url: '/backups/pg-orders/restore', heading: name },
     configuration: { url: '/backups/pg-orders/configuration', heading: name },
+    'no configuration': { url: '/backups/pg-staging/configuration', heading: 'staging' },
     'history of a database': { url: '/backups/pg-orders/history', heading: name },
     storages: { url: '/backups/storage', heading: 'Backup storage' },
     storage: { url: '/backups/storage/dest-s3', heading: long.name },
