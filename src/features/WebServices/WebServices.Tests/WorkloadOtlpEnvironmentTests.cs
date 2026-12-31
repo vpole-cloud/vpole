@@ -76,7 +76,9 @@ public sealed class WorkloadOtlpEnvironmentTests
     {
         var own = new Dictionary<string, string> { ["OTEL_EXPORTER_OTLP_ENDPOINT"] = Http };
 
-        var environment = Otlp.AddTo(new WorkloadTelemetryIdentity("shop", "t1", "g1", "r1", "d1").ToEnvironment(own, []), own);
+        var environment = Otlp.AddTo(
+            new WorkloadTelemetryIdentity("shop", "t1", "g1", "r1", "d1").ToEnvironment(own, []),
+            own);
 
         Assert.DoesNotContain(environment, variable => variable.Name == "OTEL_EXPORTER_OTLP_HEADERS");
         var attributes = environment.Single(variable => variable.Name == "OTEL_RESOURCE_ATTRIBUTES").Value.Split(',');

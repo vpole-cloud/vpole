@@ -330,7 +330,10 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         var uidsOfA = podsOfA.Concat(withoutProof).Select(pod => pod.Metadata.Uid).ToHashSet(StringComparer.Ordinal);
         string[] sentOverOtlp = ["logs/forged", "metrics/forged", "traces/forged"];
         string[] gathered =
-            ["logs/stdout", "logs/by_user", "metrics/scraped", "metrics/container.cpu.time", "metrics/container.memory.working_set"];
+        [
+            "logs/stdout", "logs/by_user", "metrics/scraped", "metrics/container.cpu.time",
+            "metrics/container.memory.working_set"
+        ];
         await WaitForAsync(
             Fact.EverySignalArrived,
             state => podsOfA.All(pod => sentOverOtlp.All(kind => state.Count("a", pod.Metadata.Uid, kind) >= 20)) &&
