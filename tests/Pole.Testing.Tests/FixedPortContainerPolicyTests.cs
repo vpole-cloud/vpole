@@ -139,41 +139,4 @@ public sealed class FixedPortContainerPolicyTests : IDisposable
     {
         StartFailure = new DockerApiException(HttpStatusCode.InternalServerError, response),
     };
-
-    private sealed class FakeContainer
-    {
-        public FakeContainer()
-        {
-            Object = DispatchProxy.Create<IContainer, ContainerProxy>();
-            ((ContainerProxy)Object).Owner = this;
-        }
-
-        public IContainer Object { get; }
-        public Exception? StartFailure { get; init; }
-        public Exception? DisposeFailure { get; set; }
-        public int Disposals { get; set; }
-    }
-
-    /// <summary>IContainer is large; the helper only starts and disposes it.</summary>
-    public class ContainerProxy : DispatchProxy
-    {
-        internal object Owner { get; set; } = null!;
-
-        protected override object Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            var owner = (FakeContainer)Owner;
-            switch (targetMethod?.Name)
-            {
-                case nameof(IContainer.StartAsync):
-                    return owner.StartFailure is null ? Task.CompletedTask : Task.FromException(owner.StartFailure);
-                case nameof(IAsyncDisposable.DisposeAsync):
-                    owner.Disposals++;
-                    return owner.DisposeFailure is null
-                        ? ValueTask.CompletedTask
-                        : ValueTask.FromException(owner.DisposeFailure);
-                default:
-                    throw new NotSupportedException(targetMethod?.Name);
-            }
-        }
-    }
 }

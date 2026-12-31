@@ -117,7 +117,8 @@ public sealed class RedisNativeObservationKubernetesTests(
             await Task.Delay(1000, deadline.Token);
         }
 
-        Assert.True(ready?.Observation is ObservedWorkload { Ready: true });
+        if (ready?.Observation is not ObservedWorkload { Ready: true })
+            throw await CreateTimeoutExceptionAsync("The observer did not report Redis as ready.");
         var instance = Assert.Single(Assert.IsType<AvailableWorkloadDiagnostics>(ready!.Diagnostics).Instances);
         var pod = await client.CoreV1.ReadNamespacedPodAsync(
             instance.Name,

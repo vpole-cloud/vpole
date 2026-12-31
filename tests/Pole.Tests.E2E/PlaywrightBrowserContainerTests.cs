@@ -14,13 +14,16 @@ public sealed class PlaywrightBrowserContainerTests
     public async Task Start_waits_until_published_endpoint_accepts_browser_connections()
     {
         using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-        await using var container = new PlaywrightBrowserContainer(TestRunIdentity.Create());
-        await container.StartAsync(cancellation.Token);
+        var identity = TestRunIdentity.Create();
+        await using var start = new SharedContainerStart(
+            "standalone browser container start",
+            () => PlaywrightBrowserContainer.Build(identity));
+        var endpoint = PlaywrightBrowserContainer.WebSocketEndpoint(await start.GetAsync(cancellation.Token));
         using var playwright = await Playwright.CreateAsync();
         const string address = "http://browser-isolation.pole.test/";
         var firstRoutes = 0;
 
-        await using (var browser = await playwright.Chromium.ConnectAsync(container.WebSocketEndpoint))
+        await using (var browser = await playwright.Chromium.ConnectAsync(endpoint))
         await using (var context = await browser.NewContextAsync())
         {
             var page = await context.NewPageAsync();
@@ -42,7 +45,7 @@ public sealed class PlaywrightBrowserContainerTests
         }
 
         // A new remote connection and context must not inherit authentication, storage or routes.
-        await using (var browser = await playwright.Chromium.ConnectAsync(container.WebSocketEndpoint))
+        await using (var browser = await playwright.Chromium.ConnectAsync(endpoint))
         await using (var context = await browser.NewContextAsync())
         {
             Assert.Empty(await context.CookiesAsync());

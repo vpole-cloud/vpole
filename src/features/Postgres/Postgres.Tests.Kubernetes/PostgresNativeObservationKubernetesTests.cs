@@ -186,9 +186,10 @@ public sealed class PostgresNativeObservationKubernetesTests(
                         output.WriteLine("Condition: {0}/{1}/observedGeneration={2}", type, state, generation);
                     }
             }
+
+            throw await CreateTimeoutExceptionAsync("The observer did not report PostgreSQL as ready.");
         }
 
-        Assert.True(ready?.Observation is ObservedWorkload { Ready: true });
         var instance = Assert.Single(Assert.IsType<AvailableWorkloadDiagnostics>(ready!.Diagnostics).Instances);
         var pod = await client.CoreV1.ReadNamespacedPodAsync(
             instance.Name,

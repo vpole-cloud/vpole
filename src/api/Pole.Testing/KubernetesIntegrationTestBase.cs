@@ -93,6 +93,7 @@ public abstract class KubernetesIntegrationTestBase(
     {
         var diagnostics = new StringBuilder();
         diagnostics.AppendLine($"Target: {Target.Key}; namespace: {NamespaceName}");
+        var podStates = PodStartStates.Unavailable;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         try
         {
@@ -102,6 +103,7 @@ public abstract class KubernetesIntegrationTestBase(
             diagnostics.AppendLine($"Namespace phase: {namespaceResource.Status?.Phase ?? "unknown"}");
 
             var pods = await Kubernetes.CoreV1.ListNamespacedPodAsync(NamespaceName, cancellationToken: timeout.Token);
+            podStates = PodStartStates.Describe(pods.Items, []);
             foreach (var pod in pods.Items.Take(12))
             {
                 var containers = pod.Status?.ContainerStatuses ?? [];
@@ -133,6 +135,7 @@ public abstract class KubernetesIntegrationTestBase(
             var events = await Kubernetes.CoreV1.ListNamespacedEventAsync(
                 NamespaceName,
                 cancellationToken: timeout.Token);
+            podStates = PodStartStates.Describe(pods.Items, events.Items.Select(item => item.Message));
             foreach (var item in events.Items.TakeLast(20))
                 diagnostics.AppendLine(
                     $"Event {item.Type}/{item.Reason}: {item.InvolvedObject.Kind}/{item.InvolvedObject.Name}: " +
@@ -146,7 +149,10 @@ public abstract class KubernetesIntegrationTestBase(
         var safeDiagnostics = SanitizeDiagnostic(diagnostics.ToString());
         if (safeDiagnostics.Length > 8_000)
             safeDiagnostics = safeDiagnostics[..8_000] + "<truncated>";
-        return new TimeoutException($"{message}{Environment.NewLine}{safeDiagnostics}", innerException);
+        // CI publishes only this last line, so nothing may cut or follow it.
+        return new TimeoutException(
+            $"{message}{Environment.NewLine}{safeDiagnostics.TrimEnd()}{Environment.NewLine}{podStates}",
+            innerException);
     }
 
     public static string SanitizeDiagnostic(string value)
