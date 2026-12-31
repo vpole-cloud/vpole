@@ -15,6 +15,7 @@ import { withoutTelemetry } from '../../test/telemetryFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { webService } from '../../test/fixtures'
 import { resourceNameRule } from '../../data/resourceName'
+import { momentText } from '../../ui/deletion/deletionTexts'
 import { seaweedFSModule } from './SeaweedFSModule'
 import { NewSeaweedFSPage } from './NewSeaweedFSPage'
 import { SeaweedFSListPage } from './SeaweedFSListPage'
@@ -161,8 +162,7 @@ beforeEach(() => {
     if (path.endsWith('/seaweedfs/') && init?.method === 'POST') return command(init, url)
     if (path.endsWith('/seaweedfs/'))
       return json({ items: [instance], pageNumber: 1, pageSize: 20, totalCount: 1 })
-    if (path.endsWith('/seaweedfs/media') || path.endsWith('/seaweedfs/media/restore'))
-      return command(init, url)
+    if (/\/seaweedfs\/media(\/restore|\/erase)?$/.test(path)) return command(init, url)
     if (path.endsWith('/seaweedfs/media/deletion')) return json(deletion)
     if (path.endsWith('/seaweedfs/instance'))
       return json({ ...instance, ...instanceOverride, gitOps: ownedBy })
@@ -362,6 +362,7 @@ it('shows no state of the pods for an instance that waits for its deletion', asy
   instanceOverride = {
     placement: deployed,
     lifecycle: 'Deleting',
+    deletionRequestedAtUtc: deletedAt,
     deletionDeadlineUtc: new Date(Date.now() + 60_000).toISOString(),
   }
   await render('Owner', '/seaweedfs/instance')
@@ -386,19 +387,30 @@ it('links the PostgreSQL cluster with the metadata also when the reader may not 
   expect(container.textContent).toContain('3 × 5 GiB')
 })
 
-it('keeps the page of a deleted bucket with its deadline and offers to restore it', async () => {
+const deletedAt = '2026-01-02T03:04:00Z'
+
+it('keeps the page of a deleted bucket with its deadline and offers to restore or erase it', async () => {
   const deadline = new Date(Date.now() + 60_000).toISOString()
-  buckets = [{ ...assets, lifecycle: 'Deleting', deletionDeadlineUtc: deadline }]
+  buckets = [
+    {
+      ...assets,
+      lifecycle: 'Deleting',
+      deletionRequestedAtUtc: deletedAt,
+      deletionDeadlineUtc: deadline,
+    },
+  ]
   await render('Owner', bucketPage)
-  expect(container.textContent).toContain(new Date(deadline).toLocaleString())
+  expect(container.textContent).toContain(`Kept until ${momentText(deadline)}, 1 day left`)
+  expect(container.textContent).toContain(`assets was deleted on ${momentText(deletedAt)}.`)
   expect(button('Restore bucket')).toBeDefined()
+  expect(button('Erase now')).toBeDefined()
   expect(button('Show credentials')).toBeUndefined()
   expect(button('Delete bucket')).toBeUndefined()
 
-  // Who may not change the instance is told, instead of a button that the server refuses.
   await render('Viewer')
-  expect(container.textContent).toContain(new Date(deadline).toLocaleString())
+  expect(container.textContent).toContain(`Kept until ${momentText(deadline)}, 1 day left`)
   expect(button('Restore bucket')).toBeUndefined()
+  expect(button('Erase now')).toBeUndefined()
 })
 
 it('says within the instance that a bucket is unknown', async () => {
@@ -605,21 +617,25 @@ it('keeps a Git-owned instance read-only while bucket operations stay available'
   expect(button('Show credentials')).toBeDefined()
 })
 
-it('offers restore only before the stored deletion deadline', async () => {
+it('offers a restore and an erasure only before the stored deletion deadline', async () => {
   instanceOverride = {
     lifecycle: 'Deleting',
+    deletionRequestedAtUtc: deletedAt,
     deletionDeadlineUtc: new Date(Date.now() + 60_000).toISOString(),
   }
   await render('Owner')
   expect(button('Restore instance')).toBeDefined()
+  expect(button('Erase now')).toBeDefined()
   instanceOverride = {
     lifecycle: 'Deleting',
+    deletionRequestedAtUtc: deletedAt,
     deletionDeadlineUtc: new Date(Date.now() - 1).toISOString(),
   }
   await act(async () => root.unmount())
   root = createRoot(container)
   await render('Owner')
   expect(button('Restore instance')).toBeUndefined()
+  expect(button('Erase now')).toBeUndefined()
   expect(container.querySelector('.resource-status .status')?.textContent).toBe('Deleting')
 })
 it('retries a failed deployment only for a user who may', async () => {
@@ -675,6 +691,7 @@ it.each([
 ])('says what helps after the last attempt when the instance is %s', async (lifecycle, help) => {
   instanceOverride = {
     lifecycle,
+    deletionRequestedAtUtc: lifecycle === 'Deleting' ? deletedAt : null,
     deletionDeadlineUtc: lifecycle === 'Deleting' ? '2099-01-01T00:00:00Z' : null,
     placement: {
       ...deployed,
@@ -818,29 +835,98 @@ it.each([
   },
 )
 
-it('restores the version that the page showed and says when somebody else changed it', async () => {
-  const deleting = {
-    lifecycle: 'Deleting',
-    deletionDeadlineUtc: new Date(Date.now() + 60_000).toISOString(),
-  }
-  instanceOverride = deleting
-  const sent: (string | null)[] = []
-  command = (init) => {
-    sent.push(new Headers(init?.headers).get('If-Match'))
-    if (sent.length > 1) return json({ id: 'instance', placement: null })
-    instanceOverride = { ...deleting, revision: 2 }
-    return outdated()
+it.each([
+  ['restores', async () => click('Restore instance')],
+  [
+    'erases',
+    async () => {
+      await click('Erase now')
+      expect(dialogText()).toContain('All its buckets are erased with it')
+      await click('Erase for good', document)
+    },
+  ],
+])(
+  '%s the version that the page showed and says when somebody else changed it',
+  async (_, endRetention) => {
+    const deleting = {
+      lifecycle: 'Deleting',
+      deletionRequestedAtUtc: deletedAt,
+      deletionDeadlineUtc: new Date(Date.now() + 60_000).toISOString(),
+    }
+    instanceOverride = deleting
+    const sent: (string | null)[] = []
+    command = (init) => {
+      sent.push(new Headers(init?.headers).get('If-Match'))
+      if (sent.length > 1) return json({ id: 'instance', placement: null })
+      instanceOverride = { ...deleting, revision: 2 }
+      return outdated()
+    }
+    await render('Owner')
+    expect(container.textContent).toContain('but not its connections')
+    await endRetention()
+    expect(container.textContent).toContain('The instance changed after this page loaded it')
+    expect(document.querySelector('dialog')).toBeNull()
+
+    await endRetention()
+    expect(sent).toEqual(['"instance.1"', '"instance.2"'])
+  },
+)
+
+it('says at once that the time to restore is over after an erasure', async () => {
+  const deleting = { lifecycle: 'Deleting', deletionRequestedAtUtc: deletedAt }
+  instanceOverride = { ...deleting, deletionDeadlineUtc: '2099-01-01T00:00:00Z' }
+  command = () => {
+    instanceOverride = {
+      ...deleting,
+      revision: 2,
+      deletionDeadlineUtc: new Date().toISOString(),
+    }
+    return json({ id: 'instance', placement: null })
   }
   await render('Owner')
-  await click('Restore instance')
-  expect(container.textContent).toContain('Its connections do not come back')
-  await click('Restore instance', document)
-  expect(container.textContent).toContain('The instance changed after this page loaded it')
-  expect(document.querySelector('[role="dialog"]')).toBeNull()
+  await click('Erase now')
+  await click('Erase for good', document)
+  expect(document.querySelector('dialog')).toBeNull()
+  expect(container.textContent).toContain('The time to restore this instance is over.')
+  expect(container.querySelector('.resource-status .status')?.textContent).toBe('Deleting')
+})
 
-  await click('Restore instance')
-  await click('Restore instance', document)
-  expect(sent).toEqual(['"instance.1"', '"instance.2"'])
+it('offers nothing any more when the time to restore ends while the page is open', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  try {
+    instanceOverride = {
+      lifecycle: 'Deleting',
+      deletionRequestedAtUtc: deletedAt,
+      deletionDeadlineUtc: new Date(Date.now() + 60_000).toISOString(),
+    }
+    await render('Owner')
+    expect(button('Restore instance')).toBeDefined()
+    await act(async () => void vi.advanceTimersByTime(70_000))
+    expect(container.textContent).toContain('The time to restore this instance is over.')
+    expect(button('Restore instance')).toBeUndefined()
+    expect(button('Erase now')).toBeUndefined()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('lets a user erase an instance that Git removed, but not restore it', async () => {
+  instanceOverride = {
+    lifecycle: 'Deleting',
+    deletionRequestedAtUtc: deletedAt,
+    deletionDeadlineUtc: '2099-01-01T00:00:00Z',
+  }
+  ownedBy = {
+    sourceId: 'source',
+    sourceUrl: 'https://github.com/example/infra',
+    blocker: null,
+    pendingRemoval: true,
+    configurationApplied: true,
+  }
+  await render('Owner')
+  expect(button('Restore instance')).toBeUndefined()
+  expect(container.textContent).not.toContain('A restore brings back')
+  expect(button('Erase now')).toBeDefined()
 })
 
 const connection = (name: string) => ({

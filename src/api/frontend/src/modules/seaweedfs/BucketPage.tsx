@@ -9,6 +9,7 @@ import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import { Button, ConfirmationDialog, EmptyState, Notice, StatusBadge } from '../../ui/components'
 import { CopyFact } from '../../ui/CopyButton'
+import { EraseQuestion } from '../../ui/deletion/KeptResource'
 import { lifecycleLabel } from './deletion'
 import { KeyButton, KeyFacts, KeyNote } from './KeyValues'
 import { isOutdated } from './outdated'
@@ -25,9 +26,10 @@ export interface BucketAccess {
   credentialsRotate: boolean
 }
 
-type Operation = 'rotate' | 'delete' | 'restore'
+type Operation = 'rotate' | 'delete' | 'restore' | 'erase'
 
-const questions: Record<Operation, { title: string; confirm: string; text: string }> = {
+/** A restore destroys nothing, so it needs no question. `EraseQuestion` asks about an erasure. */
+const questions: Record<'rotate' | 'delete', { title: string; confirm: string; text: string }> = {
   rotate: {
     title: 'Rotate the key of',
     confirm: 'Rotate key',
@@ -38,11 +40,13 @@ const questions: Record<Operation, { title: string; confirm: string; text: strin
     confirm: 'Delete bucket',
     text: 'Nobody can reach the files after that. Their data is kept until the scheduled time, and the bucket can be restored until then.',
   },
-  restore: {
-    title: 'Restore',
-    confirm: 'Restore bucket',
-    text: 'The files can be reached again when the change is deployed.',
-  },
+}
+
+interface Question {
+  operation: 'rotate' | 'delete' | 'erase'
+  revision: number
+  /** The date that the question about an erasure names. */
+  keptUntilUtc: string | null
 }
 
 /** One bucket of an instance. A deleted one keeps its page for as long as it can be restored. */
@@ -132,17 +136,17 @@ function Bucket({
   const revealed = useRevealedKey(instance.id, bucket)
   const mutation = useScopedMutation(`${origin.identity}:${bucket.id}`)
   /** The version that the question is about, so that a newer one is never changed by mistake. */
-  const [asked, setAsked] = useState<{ operation: Operation; revision: number } | null>(null)
+  const [asked, setAsked] = useState<Question | null>(null)
   const active = bucket.lifecycle === 'Active'
-  const now = useNow(!active)
+  const now = useNow(!active, bucket.revision)
   const operable = instance.lifecycle === 'Active'
-  const ask = (operation: Operation) => {
+  const ask = (operation: Question['operation']) => {
     mutation.clearError()
-    setAsked({ operation, revision: bucket.revision })
+    setAsked({ operation, revision: bucket.revision, keptUntilUtc: bucket.deletionDeadlineUtc })
   }
   const outdated = isOutdated(mutation.error)
   const failure = mutation.error instanceof Error ? mutation.error.message : null
-  const confirm = ({ operation, revision }: { operation: Operation; revision: number }) => {
+  const run = ({ operation, revision }: { operation: Operation; revision: number }) => {
     const context = { ...api, token: origin.credential() }
     revealed.hide()
     void mutation
@@ -170,6 +174,15 @@ function Bucket({
         await onRefresh()
       })
   }
+  const answers = (question: Question) => ({
+    busy: mutation.busy,
+    failure,
+    onCancel: () => {
+      mutation.clearError()
+      setAsked(null)
+    },
+    onConfirm: () => run(question),
+  })
   const address = instance.placement && s3Address(instance.placement)
   const reveals = active && operable && can.credentialsRead
   return (
@@ -192,7 +205,11 @@ function Bucket({
           what="bucket"
           item={bucket}
           busy={mutation.busy}
-          onRestore={can.write ? () => ask('restore') : undefined}
+          comesBack="the same files and keys"
+          onRestore={
+            can.write ? () => run({ operation: 'restore', revision: bucket.revision }) : undefined
+          }
+          onErase={can.delete ? () => ask('erase') : undefined}
         />
       )}
       {failure && !asked && (
@@ -237,17 +254,14 @@ function Bucket({
           )}
         </section>
       )}
-      {asked && (
+      {asked?.operation === 'erase' && asked.keptUntilUtc && (
+        <EraseQuestion name={bucket.name} keptUntilUtc={asked.keptUntilUtc} {...answers(asked)} />
+      )}
+      {asked && asked.operation !== 'erase' && (
         <ConfirmationDialog
           title={`${questions[asked.operation].title} ${bucket.name}?`}
           confirmLabel={questions[asked.operation].confirm}
-          busy={mutation.busy}
-          failure={failure}
-          onCancel={() => {
-            mutation.clearError()
-            setAsked(null)
-          }}
-          onConfirm={() => confirm(asked)}
+          {...answers(asked)}
         >
           {questions[asked.operation].text}
         </ConfirmationDialog>

@@ -78,8 +78,21 @@ public sealed partial class DatabaseBrowserE2ETests
             {
                 await Button(action).ClickAsync();
                 var dialog = page.GetByRole(AriaRole.Dialog);
+                await Send(
+                    dialog.GetByRole(AriaRole.Button, new() { Name = confirmation, Exact = true }),
+                    action,
+                    method,
+                    suffix);
+            }
+
+            async Task Send(
+                ILocator button,
+                string action,
+                string method,
+                string suffix)
+            {
                 var result = await page.RunAndWaitForResponseAsync(
-                    () => dialog.GetByRole(AriaRole.Button, new() { Name = confirmation, Exact = true }).ClickAsync(),
+                    () => button.ClickAsync(),
                     r => r.Request.Method == method &&
                         new Uri(r.Url).AbsolutePath.Contains($"/{id}/buckets/", StringComparison.Ordinal) &&
                         new Uri(r.Url).AbsolutePath.EndsWith(suffix, StringComparison.Ordinal));
@@ -138,7 +151,8 @@ public sealed partial class DatabaseBrowserE2ETests
                 "Rotated S3 key remained accepted.",
                 ct);
             await Confirm("Delete bucket", "Delete bucket", "DELETE", "");
-            await Confirm("Restore bucket", "Restore bucket", "POST", "/restore");
+            // A restore loses nothing, so it asks no question.
+            await Send(Button("Restore bucket"), "Restore bucket", "POST", "/restore");
             await WaitForSeaweedFSAsync(id, ct);
             using (var result = await rotated.GetObjectAsync("app-objects", key, ct))
             using (var reader = new StreamReader(result.ResponseStream))

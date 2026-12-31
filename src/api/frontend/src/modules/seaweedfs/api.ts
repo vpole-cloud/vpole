@@ -58,7 +58,7 @@ export function createSeaweedFS(api: SeaweedFSApi, input: SeaweedFSInput, signal
   )
 }
 
-/** Reads and buckets take the instance's ID, its change, deletion and restore its name. */
+/** Reads and buckets take the instance's ID, its change, deletion, restore and erasure its name. */
 function instancePath(api: SeaweedFSApi, idOrName: string) {
   return `${api.baseUrl}/api/v1/seaweedfs/${encodeURIComponent(idOrName)}`
 }
@@ -109,7 +109,7 @@ export function updateSeaweedFSBucketLifecycle(
   api: SeaweedFSApi,
   id: string,
   bucketId: string,
-  operation: 'delete' | 'restore',
+  operation: 'delete' | 'restore' | 'erase',
   expectedRevision: number,
   signal: AbortSignal,
 ) {
@@ -122,7 +122,7 @@ export function updateSeaweedFSBucketLifecycle(
       signal,
     })
   }
-  return sendWithoutResponse(`${base}/restore`, {
+  return sendWithoutResponse(`${base}/${operation}`, {
     method: 'POST',
     headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify({ expectedRevision }),
@@ -215,6 +215,15 @@ export function updateSeaweedFSTags(
 
 export function restoreSeaweedFS(api: SeaweedFSApi, instance: ReadSeaweedFS, signal: AbortSignal) {
   return sendWithoutResponse(`${instancePath(api, instance.name)}/restore`, {
+    method: 'POST',
+    headers: { ...buildHeaders(api.token, api.tenantId), ...ifUnchanged(instance) },
+    signal,
+  })
+}
+
+/** Ends the time to restore, so the instance and all its buckets are erased now. */
+export function eraseSeaweedFS(api: SeaweedFSApi, instance: ReadSeaweedFS, signal: AbortSignal) {
+  return sendWithoutResponse(`${instancePath(api, instance.name)}/erase`, {
     method: 'POST',
     headers: { ...buildHeaders(api.token, api.tenantId), ...ifUnchanged(instance) },
     signal,

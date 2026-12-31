@@ -27,6 +27,7 @@ import { ada, alpha, memberOf, page as pageOf } from './support/world'
 const group = resourceGroup('group-data', { name: 'customer-data-'.repeat(3) + 'group' })
 // Restore is offered only before the stored deadline.
 const retainedUntil = '2099-01-01T00:00:00Z'
+const deletedAt = '2098-12-25T00:00:00Z'
 
 const instance = (id: string, changes: Record<string, unknown> = {}) =>
   seaweedFSInstance(id, group, changes)
@@ -36,11 +37,12 @@ const assets = seaweedFSBucket(media, 'assets-' + 'thumbnails-'.repeat(3) + 'buc
 const archive = seaweedFSBucket(media, 'archive', {
   revision: 2,
   lifecycle: 'Deleting',
+  deletionRequestedAtUtc: deletedAt,
   deletionDeadlineUtc: retainedUntil,
 })
 
 const path = (item: SeaweedFSInstance, suffix = '') => `/api/v1/seaweedfs/${item.id}${suffix}`
-/** Its change, deletion and restore. */
+/** Its change, deletion, restore and erasure. */
 const named = (item: SeaweedFSInstance, suffix = '') => `/api/v1/seaweedfs/${item.name}${suffix}`
 const workspace = (item: SeaweedFSInstance) => `/seaweedfs/${item.id}`
 const bucketPage = (item: SeaweedFSInstance, bucket: SeaweedFSBucket) =>
@@ -114,6 +116,7 @@ test.describe('every SeaweedFS screen fits desktop and phone', () => {
   const deleting = instance('retired-store', {
     revision: 3,
     lifecycle: 'Deleting',
+    deletionRequestedAtUtc: deletedAt,
     deletionDeadlineUtc: retainedUntil,
   })
 
@@ -201,6 +204,14 @@ test.describe('every SeaweedFS screen fits desktop and phone', () => {
         await expect(page.getByText('and 3 connections in groups you cannot see.')).toBeVisible()
       },
     },
+    'the question before an erasure': {
+      url: workspace(deleting),
+      heading: `Erase ${deleting.name} now?`,
+      open: (page) => page.getByRole('button', { name: 'Erase now' }).click(),
+      ready: async (page) => {
+        await expect(page.getByRole('button', { name: 'Erase for good' })).toBeVisible()
+      },
+    },
     'an instance retained after deletion': {
       url: workspace(deleting),
       heading: deleting.name,
@@ -285,7 +296,7 @@ test('credential reveal follows the credentials permission, which a member lacks
   expect(api.requestsTo('GET', path(media, '/credentials'))).toEqual([])
 })
 
-test('bucket deletion, restore and key rotation send the revision the console showed', async ({
+test('bucket deletion, restore, erasure and key rotation send the revision the console showed', async ({
   page,
   api,
 }) => {
@@ -294,14 +305,17 @@ test('bucket deletion, restore and key rotation send the revision the console sh
     ...assets,
     revision: 2,
     lifecycle: 'Deleting',
+    deletionRequestedAtUtc: deletedAt,
     deletionDeadlineUtc: retainedUntil,
   })
   api.json('POST', path(media, `/buckets/${archive.id}/restore`), {
     ...archive,
     revision: 3,
     lifecycle: 'Active',
+    deletionRequestedAtUtc: null,
     deletionDeadlineUtc: null,
   })
+  api.json('POST', path(media, `/buckets/${archive.id}/erase`), { ...archive, revision: 3 })
   api.json('POST', path(media, `/buckets/${assets.id}/rotate-credentials`), {
     ...assets,
     revision: 2,
@@ -316,8 +330,15 @@ test('bucket deletion, restore and key rotation send the revision the console sh
   await dialog.getByRole('button', { name: 'Delete bucket' }).click()
   await expect(dialog).toHaveCount(0)
   await page.goto(bucketPage(media, archive))
+  // The list keeps the bucket as it was, so the page still offers both.
   await page.getByRole('button', { name: 'Restore bucket' }).click()
-  await dialog.getByRole('button', { name: 'Restore bucket' }).click()
+  await expect
+    .poll(() => api.requestsTo('POST', path(media, `/buckets/${archive.id}/restore`)).length)
+    .toBe(1)
+  await page.getByRole('button', { name: 'Erase now' }).click()
+  await expect(dialog.getByText('Nobody can undo this.')).toBeVisible()
+  await expect(dialog.getByText('All its buckets')).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Erase for good' }).click()
   await expect(dialog).toHaveCount(0)
 
   const [rotation] = api.requestsTo('POST', path(media, `/buckets/${assets.id}/rotate-credentials`))
@@ -326,17 +347,20 @@ test('bucket deletion, restore and key rotation send the revision the console sh
   expect(deletion.query.get('expectedRevision')).toBe('1')
   const [restore] = api.requestsTo('POST', path(media, `/buckets/${archive.id}/restore`))
   expect(restore.body).toEqual({ expectedRevision: 2 })
-  for (const request of [rotation, deletion, restore])
+  const [erasure] = api.requestsTo('POST', path(media, `/buckets/${archive.id}/erase`))
+  expect(erasure.body).toEqual({ expectedRevision: 2 })
+  for (const request of [rotation, deletion, restore, erasure])
     expect(tenantOf(request.headers)).toBe(alpha.id)
 })
 
-test('an instance is changed, deleted and restored by its name, at the version the console showed', async ({
+test('an instance is changed, deleted, restored and erased by its name, at the version the console showed', async ({
   page,
   api,
 }) => {
   const retired = instance('retired-store', {
     revision: 3,
     lifecycle: 'Deleting',
+    deletionRequestedAtUtc: deletedAt,
     deletionDeadlineUtc: retainedUntil,
   })
   world(api, [media, retired])
@@ -344,6 +368,7 @@ test('an instance is changed, deleted and restored by its name, at the version t
     ['PUT', media, ''],
     ['DELETE', media, ''],
     ['POST', retired, '/restore'],
+    ['POST', retired, '/erase'],
   ] as const)
     api.on(method, named(item, suffix), () => ({
       status: 202,
@@ -360,9 +385,12 @@ test('an instance is changed, deleted and restored by its name, at the version t
   await dialog.getByRole('button', { name: 'Delete SeaweedFS' }).click()
   await expect(dialog).toHaveCount(0)
   await page.goto(workspace(retired))
+  await expect(page.getByText('but not its connections')).toBeVisible()
   await page.getByRole('button', { name: 'Restore instance' }).click()
-  await expect(dialog.getByText('Its connections do not come back')).toBeVisible()
-  await dialog.getByRole('button', { name: 'Restore instance' }).click()
+  await expect.poll(() => api.requestsTo('POST', named(retired, '/restore')).length).toBe(1)
+  await page.getByRole('button', { name: 'Erase now' }).click()
+  await expect(dialog.getByText('All its buckets are erased with it')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Erase for good' }).click()
   await expect(dialog).toHaveCount(0)
 
   const [change] = api.requestsTo('PUT', named(media))
@@ -370,10 +398,12 @@ test('an instance is changed, deleted and restored by its name, at the version t
   expect(change.headers['if-match']).toBe(`"${media.id}.${media.revision}"`)
   const [restore] = api.requestsTo('POST', named(retired, '/restore'))
   expect(restore.headers['if-match']).toBe(`"${retired.id}.3"`)
+  const [erasure] = api.requestsTo('POST', named(retired, '/erase'))
+  expect(erasure.headers['if-match']).toBe(`"${retired.id}.3"`)
   const [deletion] = api.requestsTo('DELETE', named(media))
   expect(deletion.query.get('confirmedConnections')).toBe('reviewed')
   expect(deletion.headers['if-match']).toBe(`"${media.id}.${media.revision}"`)
-  for (const request of [change, deletion, restore])
+  for (const request of [change, deletion, restore, erasure])
     expect(tenantOf(request.headers)).toBe(alpha.id)
 })
 
@@ -489,9 +519,10 @@ test('a realtime change refreshes the open instance once provisioning finishes',
 const retired = instance('retired', {
   revision: 3,
   lifecycle: 'Deleting',
+  deletionRequestedAtUtc: deletedAt,
   deletionDeadlineUtc: retainedUntil,
 })
-for (const [action, item, url, method, address, button] of [
+for (const [action, item, url, method, address, button, confirm = button] of [
   [
     'key rotation',
     media,
@@ -509,20 +540,22 @@ for (const [action, item, url, method, address, button] of [
     'Delete bucket',
   ],
   [
-    'bucket restore',
+    'bucket erasure',
     media,
     bucketPage(media, archive),
     'POST',
-    path(media, `/buckets/${archive.id}/restore`),
-    'Restore bucket',
+    path(media, `/buckets/${archive.id}/erase`),
+    'Erase now',
+    'Erase for good',
   ],
   [
-    'instance restore',
+    'instance erasure',
     retired,
     workspace(retired),
     'POST',
-    named(retired, '/restore'),
-    'Restore instance',
+    named(retired, '/erase'),
+    'Erase now',
+    'Erase for good',
   ],
 ] as const)
   test(`a refused ${action} is explained in the question`, async ({ page, api }) => {
@@ -531,10 +564,21 @@ for (const [action, item, url, method, address, button] of [
     await page.goto(url)
     await expectReasonInQuestion(page, {
       open: () => page.getByRole('button', { name: button }).click(),
-      confirm: button,
+      confirm,
       reason: 'Another change of the store still runs.',
     })
   })
+
+test('a refused restore is explained on the page', async ({ page, api }) => {
+  world(api, [retired])
+  api.on('POST', named(retired, '/restore'), refused('Another change of the store still runs.'))
+  await page.goto(workspace(retired))
+  await page.getByRole('button', { name: 'Restore instance' }).click()
+  await expect(
+    page.getByRole('main').getByText('Another change of the store still runs.'),
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Restore instance' })).toBeEnabled()
+})
 
 test('a question does not repeat why an earlier action was refused', async ({ page, api }) => {
   world(api, [media], { [media.id]: [assets] })
