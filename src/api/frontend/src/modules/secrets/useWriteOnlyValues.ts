@@ -8,9 +8,19 @@ export interface ValueRow {
   key: string
   value: string
   confirmed?: boolean
+  /** Whether the value is readable. A row starts hidden, and forgetting its value hides it again. */
+  shown?: boolean
 }
 /** Why entered values were forgotten: the form was left, or the window was without the focus for too long. */
 export type ClearReason = 'left' | 'away'
+
+/**
+ * A text as it is saved. One line that ends with a break is what a terminal copies, and the break is no part of
+ * it. A text with several lines, such as a certificate, stays as it is.
+ */
+export const savedValue = (value: string) => value.replace(/^([^\n]*)\n+$/, '$1')
+export const savedValues = (rows: readonly ValueRow[]) =>
+  Object.fromEntries(rows.map(({ key, value }) => [key, savedValue(value)]))
 
 export function validateValues(rows: ValueRow[]): string {
   if (rows.some((row) => !row.confirmed))
@@ -36,12 +46,15 @@ export function useWriteOnlyValues(keys: readonly string[] = []) {
     () => ({ rows: emptyRows(keys), cleared: null }),
   )
   const setRows = useCallback((rows: ValueRow[]) => setState((state) => ({ ...state, rows })), [])
-  /** Forgets the values, keeps the key names and remembers why they were lost. */
+  /** Forgets and hides the values, keeps the key names and remembers why values were lost. */
   const clear = useCallback(
     (reason: ClearReason) =>
       setState((state) =>
-        state.rows.some(isFilled)
-          ? { rows: state.rows.map(({ key }) => ({ key, value: '' })), cleared: reason }
+        state.rows.some((row) => isFilled(row) || row.shown)
+          ? {
+              rows: state.rows.map(({ key }) => ({ key, value: '' })),
+              cleared: state.rows.some(isFilled) ? reason : state.cleared,
+            }
           : state,
       ),
     [],

@@ -33,7 +33,10 @@ public sealed record TelemetrySources(
 /// <summary>Which containers write logs that belong to the resource.</summary>
 public closed record TelemetryLogSource;
 
-/// <summary>Every container, for a type whose container names differ per resource.</summary>
+/// <summary>
+///     Every container of the user, for a type whose container names differ per resource. The agent leaves out the
+///     container that vPole adds.
+/// </summary>
 public sealed record EveryContainerLogs : TelemetryLogSource;
 
 public sealed record NamedContainerLogs(

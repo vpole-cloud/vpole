@@ -421,7 +421,7 @@ it('shows the state of each signal that somebody sends', async () => {
   await open('/telemetry/main')
   expect(rows()).toEqual([
     ['Logs', 'Delivering', 'less than a minute ago'],
-    ['Traces', 'No data yet', 'Never'],
+    ['Traces', 'No data yet', 'Nothing yet with these settings'],
   ])
   expect(main().querySelector('.ui-notice--error')).toBeNull()
   const card = main().querySelector('[aria-label="Used by"]')!
@@ -491,7 +491,7 @@ it('says how to use a destination that nobody uses', async () => {
   await open('/telemetry/main')
   expect(text()).toContain('Who should send data here?')
   expect(control('Make it the default of Applications')?.getAttribute('href')).toBe(
-    '/resource-groups/apps/telemetry',
+    '/resource-groups/apps/telemetry?destination=main',
   )
   expect(control('Choose it on the page of the service')?.getAttribute('href')).toBe(
     '/web-services',
@@ -852,6 +852,15 @@ const openSecretDialog = async () => {
   await fill('Name', 'fresh-secret')
   await fill('Value', 'Bearer something')
 }
+
+it('shows the value of a new header on demand, in one line', async () => {
+  await openSecretDialog()
+  expect(field('Value').type).toBe('password')
+  await click('Show value')
+  expect(field('Value')).toMatchObject({ type: 'text', value: 'Bearer something' })
+  await click('Hide value')
+  expect(field('Value').type).toBe('password')
+})
 
 it('creates a secret without leaving the form, and selects it', async () => {
   await openSecretDialog()

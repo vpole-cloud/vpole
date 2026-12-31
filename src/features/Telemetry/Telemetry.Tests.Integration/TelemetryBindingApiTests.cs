@@ -3,6 +3,8 @@
 
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
@@ -15,6 +17,7 @@ using Pole.Features.Telemetry.Application.Consumers;
 using Pole.Features.Telemetry.Application.Destinations;
 using Pole.Features.Telemetry.Contracts;
 using Pole.Features.Telemetry.Domain;
+using Pole.Features.Telemetry.Runtime;
 using Pole.Testing;
 using Pole.Workloads;
 using Xunit;
@@ -417,6 +420,50 @@ public sealed class TelemetryBindingApiTests(
             0,
             await mongo.Database.GetCollection<BsonDocument>("TelemetryGroupDefaults").CountDocumentsAsync(_ => true));
         Assert.Equal(5, (await EffectiveEventsAsync()).Count);
+    }
+
+    /// <summary>The console sends a pasted certificate with its line breaks. Without them no part of it is usable.</summary>
+    [Fact]
+    public async Task A_bundle_of_certificates_reaches_the_exporter_with_its_lines()
+    {
+        await using var host = await setup.StartAsync();
+        using var client = Client(host);
+        var placement = await PlacementAsync(client);
+        var bundle = $"{CertificatePem("CN=root")}\n{CertificatePem("CN=intermediate")}\n";
+        var destination = await DestinationAsync(
+            client,
+            placement,
+            "certificate",
+            Settings(
+                null,
+                tls: new
+                {
+                    mode = "CustomCa",
+                    certificate = new { secretId = await SecretAsync(client, "authority", bundle), key = "ca" },
+                }));
+
+        await using var scope = host.Services.CreateAsyncScope();
+        var read = scope.ServiceProvider.GetRequiredService<ReadTelemetryDestinationCredentials>();
+        var stored = Assert.IsType<TelemetryDestinationCredentials>(
+                (await read(new(TestPlatformDefaults.TenantId, destination))).Value)
+            .CertificateAuthority;
+
+        Assert.Equal(bundle, stored);
+        var used = new X509Certificate2Collection();
+        used.ImportFromPem(TelemetryCredentialRules.NormalizeCertificateAuthority(stored));
+        Assert.Equal(["CN=root", "CN=intermediate"], used.Select(certificate => certificate.Subject));
+        Assert.Null(
+            TelemetryCredentialRules.NormalizeCertificateAuthority(bundle.Replace("\n", "", StringComparison.Ordinal)));
+        return;
+
+        static string CertificatePem(string subject)
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var certificate = new CertificateRequest(subject, key, HashAlgorithmName.SHA256).CreateSelfSigned(
+                DateTimeOffset.UtcNow.AddDays(-1),
+                DateTimeOffset.UtcNow.AddDays(1));
+            return certificate.ExportCertificatePem();
+        }
     }
 
     [Fact]

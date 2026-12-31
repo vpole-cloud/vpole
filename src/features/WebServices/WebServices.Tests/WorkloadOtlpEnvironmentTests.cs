@@ -70,6 +70,21 @@ public sealed class WorkloadOtlpEnvironmentTests
         Assert.Same(referenced, Otlp.AddTo(referenced, new Dictionary<string, string>()));
     }
 
+    /// <summary>The console and the Guide name this value for a service with its own endpoint.</summary>
+    [Fact]
+    public void The_identity_has_the_value_of_the_header_also_with_an_own_endpoint()
+    {
+        var own = new Dictionary<string, string> { ["OTEL_EXPORTER_OTLP_ENDPOINT"] = Http };
+
+        var environment = Otlp.AddTo(
+            new WorkloadTelemetryIdentity("shop", "t1", "g1", "r1", "d1").ToEnvironment(own, []),
+            own);
+
+        Assert.DoesNotContain(environment, variable => variable.Name == "OTEL_EXPORTER_OTLP_HEADERS");
+        var attributes = environment.Single(variable => variable.Name == "OTEL_RESOURCE_ATTRIBUTES").Value.Split(',');
+        Assert.Contains($"vpole.resource_deployment.id={Header.Split('=')[1]}", attributes);
+    }
+
     [Fact]
     public void Settings_of_one_signal_get_the_header_unless_it_has_an_own_endpoint()
     {

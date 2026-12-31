@@ -199,7 +199,9 @@ const kept = (page: Page) =>
   page.evaluate(
     () =>
       document.documentElement.outerHTML +
-      [...document.querySelectorAll('input')].map((input) => input.value).join() +
+      [...document.querySelectorAll<HTMLInputElement>('input, textarea')]
+        .map((input) => input.value)
+        .join() +
       JSON.stringify({ ...localStorage, ...sessionStorage }) +
       location,
   )
@@ -290,6 +292,58 @@ test('entered values are confirmed before leaving and gone after another section
     'aria-current',
     'page',
   )
+})
+
+test('a pasted certificate keeps its lines, hidden and shown, with the keyboard alone', async ({
+  page,
+  api,
+}) => {
+  const certificate = (body: string) =>
+    `-----BEGIN CERTIFICATE-----\n${body}\n-----END CERTIFICATE-----\n`
+  const bundle = certificate('not-a-real-root') + certificate('not-a-real-intermediate')
+  world(api)
+  const main = page.getByRole('main')
+  const value = main.getByLabel('Value 1', { exact: true })
+  const press = (key: string) => page.keyboard.press(key)
+  await page.goto('/secrets/new')
+  await main.getByLabel('Name', { exact: true }).fill('authority')
+  await main.getByRole('textbox', { name: 'Key 1' }).fill('ca')
+
+  // The clipboard gets its text from the shown field.
+  await main.getByRole('button', { name: 'Show value 1' }).focus()
+  await press('Enter')
+  await expect(main.getByRole('button', { name: 'Hide value 1' })).toBeFocused()
+  await value.fill(bundle)
+  await press('ControlOrMeta+a')
+  await press('ControlOrMeta+x')
+  await expect(value).toHaveValue('')
+  await press('Tab')
+  await press('Enter')
+  await expect(main.getByRole('button', { name: 'Show value 1' })).toBeFocused()
+
+  await press('Shift+Tab')
+  await expect(value).toBeFocused()
+  await press('ControlOrMeta+v')
+  await expect(value).toHaveAccessibleDescription(/^6 lines\./)
+  expect(await kept(page)).not.toContain('not-a-real')
+  // A key changes nothing, and the same value in its place is still a whole one.
+  await page.keyboard.type('x')
+  await press('ControlOrMeta+v')
+  await expect(value).toHaveAccessibleDescription(/^6 lines\./)
+  await press('Tab')
+  await press('Enter')
+  await expect(value).toHaveValue(bundle)
+  await expectFitsViewport(page)
+  await page.setViewportSize(mobile)
+  await expectFitsViewport(page)
+  await press('Enter')
+  await press('Shift+Tab')
+  await press('Enter')
+
+  await expect(page).toHaveURL('/secrets/secret-db')
+  const [{ body }] = api.requestsTo('POST', '/api/v1/secrets')
+  expect(body).toMatchObject({ name: 'authority', values: { ca: bundle } })
+  expect(await kept(page)).not.toContain('not-a-real')
 })
 
 test('values copied one by one from another window stay, but not longer than five minutes', async ({

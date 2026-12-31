@@ -68,6 +68,14 @@ vPole accepts this data only with the header `x-vpole-deployment`, which tells i
 `OTEL_EXPORTER_OTLP_HEADERS` already has it. An application that sets OTLP headers in its code replaces the variable, so it
 has to send this header too.
 
+If the service has its own `OTEL_EXPORTER_OTLP_ENDPOINT`, vPole does not set `OTEL_EXPORTER_OTLP_HEADERS`. With the address
+of another collector this is right: your data goes there, and the header is not needed. With the address of the
+collector of vPole the header is missing. Then do one of these:
+
+- Remove your variable. vPole sets the address and the header.
+- Keep it and add the header yourself. Its value is the ID after `vpole.resource_deployment.id=` in
+  `OTEL_RESOURCE_ATTRIBUTES`. vPole sets this variable unless the service has its own.
+
 Without the header the data is dropped, and the application gets no error. The **Overview** section of the service then says
 **vPole drops data of this application**.
 

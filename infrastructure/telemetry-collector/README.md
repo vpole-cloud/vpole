@@ -75,6 +75,22 @@ GET /api/v1/platform/telemetry/collector
 | `ExporterNotReady`          | Look at the pods in `vpole-telemetry-export` and at the log of vPole. While a pod is being replaced, this is normal for some seconds                                                                                                                          |
 | `DestinationsLeftOut`       | `exporter.leftOut` counts destinations without data by reason. For `NoCapacity`, see [storage](#exporter), the rest is up to the tenants                                                                                                                      |
 
+## Upgrade
+
+Upgrade the chart together with vPole, with the values of the installation:
+
+```sh
+helm upgrade vpole-telemetry infrastructure/telemetry-collector --namespace vpole-telemetry \
+    --reset-then-reuse-values
+```
+
+Until then the installation check reports `ChartVersionDiffers`, and the collector goes on with the old chart. The agents and
+the receivers are replaced, see [what can get lost](#what-can-get-lost).
+
+| Version | Change                                                                                                                                   |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.3.0   | The destinations of web services no longer get the lines of `vpole-wait-for-the-network-policy`. With an older chart they still get them |
+
 ## Exporter
 
 vPole creates everything in the namespace of the exporter. Its settings are in the section `Telemetry:Exporter` of vPole:
@@ -197,3 +213,6 @@ comes from.
 [`files/sources.json`](files/sources.json) lists the containers and metrics ports of each resource type. It repeats what the
 features of vPole declare, and a test compares the two. Other containers with the labels of a resource, such as the internal
 PostgreSQL cluster of a SeaweedFS service, have neither their logs nor their metrics collected. Their CPU and memory count.
+
+A web service sends the logs of every container, except the init container `vpole-wait-for-the-network-policy` that vPole
+[adds](../../docs/deployment-targets.md#the-start-of-a-pod). The agent does not read its files.

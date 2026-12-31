@@ -200,7 +200,7 @@ test('a destination and its secret are created with the keyboard, without leavin
   const dialog = page.getByRole('dialog', { name: 'New secret' })
   await expect(dialog.getByLabel('Name', { exact: true })).toBeFocused()
   await page.keyboard.type('new-token')
-  await dialog.getByLabel('Value').focus()
+  await dialog.getByLabel('Value', { exact: true }).focus()
   await page.keyboard.type('Bearer something')
   await page.keyboard.press('Enter')
   await expect(dialog).toBeHidden()
@@ -229,12 +229,12 @@ test('Escape closes only the dialog, forgets the value and returns the focus', a
   world(api)
   await page.goto('/telemetry/otlp-main/configuration')
   const dialog = await openSecretDialog(page)
-  await dialog.getByLabel('Value').fill('Bearer something')
+  await dialog.getByLabel('Value', { exact: true }).fill('Bearer something')
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('button', { name: 'New secret' })).toBeFocused()
   await openSecretDialog(page)
-  await expect(dialog.getByLabel('Value')).toHaveValue('')
+  await expect(dialog.getByLabel('Value', { exact: true })).toHaveValue('')
 })
 
 test('Back under an open dialog closes it, so the page can still be used', async ({
@@ -246,7 +246,7 @@ test('Back under an open dialog closes it, so the page can still be used', async
   const sections = page.getByTestId('section-links')
   await sections.getByRole('link', { name: 'Configuration' }).click()
   const dialog = await openSecretDialog(page)
-  await dialog.getByLabel('Value').fill('Bearer something')
+  await dialog.getByLabel('Value', { exact: true }).fill('Bearer something')
   await page.goBack()
   await expect(page).toHaveURL('/telemetry/otlp-main')
   // A hidden modal dialog would take this click.
@@ -255,7 +255,7 @@ test('Back under an open dialog closes it, so the page can still be used', async
   await sections.getByRole('link', { name: 'Configuration' }).click()
   await expect(dialog).toBeHidden()
   await openSecretDialog(page)
-  await expect(dialog.getByLabel('Value')).toHaveValue('')
+  await expect(dialog.getByLabel('Value', { exact: true })).toHaveValue('')
 })
 
 test('a destination that nobody uses is deleted, and the list says so', async ({ page, api }) => {

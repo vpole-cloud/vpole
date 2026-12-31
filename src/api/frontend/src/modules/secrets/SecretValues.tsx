@@ -12,6 +12,7 @@ import { useSecretScope } from './queries'
 import { SecretKeys } from './SecretOverview'
 import { SecretValueFields } from './SecretValueFields'
 import {
+  savedValues,
   useClearOnLeave,
   useWriteOnlyValues,
   validateValues,
@@ -214,7 +215,7 @@ function ReplaceValues({
                   supplySecretValues(
                     api.baseUrl,
                     { id: secret.id, name: secret.name, revision: base.revision },
-                    Object.fromEntries(values.rows.map((row) => [row.key, row.value])),
+                    savedValues(values.rows),
                     origin.credential(),
                     api.tenantId,
                     signal,

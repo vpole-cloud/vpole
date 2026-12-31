@@ -17,6 +17,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Configurations;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.Telemetry.Contracts;
 using Pole.Features.Telemetry.Domain;
 using Pole.Features.Telemetry.Runtime;
@@ -615,6 +616,72 @@ public sealed class TelemetryExporterImageTests
                 "agent.yaml"));
         Assert.Contains($"{TelemetryCollectorInspection.ChartVersionKey}: ", agent, StringComparison.Ordinal);
         Assert.Contains($"{TelemetryCollectorInspection.NamespacePrefixKey}: ", agent, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     A web service sends the logs of every container, because its container has no fixed name. The one that vPole adds
+    ///     to its pods writes nothing for the user. This runs the part of the agent that reads the log files.
+    /// </summary>
+    [Fact]
+    public async Task The_agent_reads_every_container_except_the_one_that_vPole_adds()
+    {
+        const string prefix = "test-pole";
+        const string ofUser = "a line of the user";
+        const string ofVPole = "a line of vPole";
+        const string receiver = "  file_log:\n";
+        const string next = "  kubelet_stats:\n";
+        var template = await File.ReadAllTextAsync(
+            Path.Combine(
+                RepositoryPaths.FindRoot(),
+                "infrastructure",
+                "telemetry-collector",
+                "templates",
+                "agent-config.yaml"));
+        var start = template.IndexOf(receiver, StringComparison.Ordinal);
+        var files = template[start..template.IndexOf(next, start, StringComparison.Ordinal)]
+            .Replace("{{ .Values.namespacePrefix }}", prefix, StringComparison.Ordinal)
+            // The positions of the agent. This container starts once.
+            .Replace("    storage: file_storage\n", "", StringComparison.Ordinal);
+        Assert.DoesNotContain("{{", files, StringComparison.Ordinal);
+        var configuration = $$"""
+                              receivers:
+                              {{files}}
+                              exporters:
+                                debug: { verbosity: detailed }
+                              service:
+                                telemetry: { metrics: { level: none } }
+                                pipelines:
+                                  logs: { receivers: [file_log], exporters: [debug] }
+                              """;
+        var pod = $"/var/log/pods/{prefix}-t-abcdefgh-is-{Id(1)}_shop-1_{Guid.NewGuid()}";
+        ContainerRuntimeBootstrap.ConfigureFromLabStateIfAvailable();
+        await using var agent = new ContainerBuilder(TelemetryExporterSettings.DefaultImage)
+            .WithTestOwnership(TestRunIdentity.Create())
+            .WithCreateParameterModifier(parameters => parameters.User = "0")
+            .WithCommand("--config=/agent.yaml")
+            .WithResourceMapping(Encoding.UTF8.GetBytes(configuration), FilePath.Of("/agent.yaml"))
+            .WithResourceMapping(Line(ofVPole), FilePath.Of($"{pod}/{NetworkPolicyWait.WorkloadContainer}/0.log"))
+            .WithResourceMapping(Line(ofUser), FilePath.Of($"{pod}/shop/0.log"))
+            .Build();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var ct = timeout.Token;
+        await agent.StartAsync(ct);
+
+        while (!(await ReadAsync()).Contains(ofUser, StringComparison.Ordinal))
+            await Task.Delay(200, ct);
+        // The agent looks for files five times a second, so by now it has seen both.
+        await Task.Delay(1_000, ct);
+        Assert.DoesNotContain(ofVPole, await ReadAsync(), StringComparison.Ordinal);
+        return;
+
+        async Task<string> ReadAsync()
+        {
+            var (output, errors) = await agent.GetLogsAsync(timestampsEnabled: false, ct: ct);
+            return output + errors;
+        }
+
+        static byte[] Line(string text) =>
+            Encoding.UTF8.GetBytes($"{DateTime.UtcNow:yyyy-MM-ddTHH:mm:ss.fffffff}Z stdout F {text}\n");
     }
 
     private static IEnumerable<TelemetryExporterDestination> Destinations()

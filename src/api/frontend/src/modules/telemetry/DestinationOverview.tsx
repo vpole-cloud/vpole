@@ -12,7 +12,7 @@ import { systemAuthority } from './ConnectionFields'
 import { protocolNames } from './connection'
 import { deliveryMeaning, FailureReason, StateBadge } from './DeliveryState'
 import { DestinationUsers } from './DestinationUsers'
-import { telemetrySection } from './pages'
+import { requestedDestination, telemetrySection } from './pages'
 import { telemetryPermissions } from './permissions'
 import { SecretName } from './SecretName'
 import './telemetry.css'
@@ -82,6 +82,7 @@ export function DestinationOverview({
                       resourceTypeId: 'pole/resource-group',
                       resourceId: destination.resourceGroupId,
                       section: telemetrySection,
+                      query: { [requestedDestination]: destination.id },
                     })}
                   >
                     Make it the default of {groupName(destination.resourceGroupId) ?? 'its group'}
@@ -263,7 +264,8 @@ function DeliveryBySignal({
 
 function LastAccepted({ at }: { at: string | null }) {
   const now = useNow()
-  if (!at) return 'Never'
+  // The state begins again with other settings, so an earlier delivery is not known here.
+  if (!at) return 'Nothing yet with these settings'
   return (
     <time dateTime={at} title={new Date(at).toLocaleString()}>
       {now - Date.parse(at) < 60_000 ? 'less than a minute ago' : clockTime(at, now)}

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Button, Field, FieldAction, Notice } from '../../ui/components'
+import { SecretValueField } from './SecretValueField'
 import type { ClearReason, ValueRow } from './useWriteOnlyValues'
 
 /** The keys and values of a Secret, to be entered completely. */
@@ -18,7 +19,7 @@ export function SecretValueFields({
   cleared: ClearReason | null
   /** The keys are declared elsewhere; only their values can be entered. */
   fixedKeys?: boolean
-  /** The form is for exactly one key, and an empty value makes no sense there. */
+  /** The form is for exactly one key and one line, and an empty value makes no sense there. */
   single?: boolean
   valueHint?: string
 }) {
@@ -50,24 +51,14 @@ export function SecretValueFields({
               />
             </Field>
           )}
-          <Field
+          <SecretValueField
+            row={row}
             label={fixedKeys ? row.key : single ? 'Value' : `Value ${index + 1}`}
+            name={fixedKeys ? `value of ${row.key}` : single ? 'value' : `value ${index + 1}`}
             hint={valueHint}
-            required
-          >
-            <input
-              className="field__control"
-              type="password"
-              autoComplete="new-password"
-              value={row.value}
-              onChange={(event) => change(index, { value: event.target.value, confirmed: true })}
-            />
-            {!single && (
-              <Button variant="link" onClick={() => change(index, { value: '', confirmed: true })}>
-                {row.confirmed && !row.value ? 'Empty value selected' : 'Use empty value'}
-              </Button>
-            )}
-          </Field>
+            oneLine={single}
+            onChange={(changes) => change(index, changes)}
+          />
           {!fixedKeys && !single && (
             <FieldAction>
               <Button
