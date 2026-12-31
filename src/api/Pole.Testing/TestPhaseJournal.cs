@@ -16,6 +16,7 @@ public enum TestPhase
     StreamEnded, StreamFailed, Cleanup, Completed, Failed, Truncated, BodyCompleted,
     ProblemReceived, ContainerPortTaken, ContainerStarted,
     ContainerWaiting, ContainerStarting, ContainerStartFailed, ContainerExited, ContainerStateUnknown,
+    ContainerAttemptFailed,
     RealmImported, ServerListening, DiscoveryAnswered,
 }
 
@@ -77,7 +78,9 @@ public sealed class TestPhaseJournal
         long? observationVersion = null,
         string? code = null,
         int? attempt = null,
-        int? exitCode = null)
+        int? exitCode = null,
+        string? step = null,
+        string? cause = null)
     {
         lock (_lock)
         {
@@ -100,6 +103,8 @@ public sealed class TestPhaseJournal
                     code,
                     attempt,
                     exitCode,
+                    step,
+                    cause,
                 });
             try
             {

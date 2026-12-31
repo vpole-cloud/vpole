@@ -25,7 +25,7 @@ PHASES = {
     "StreamEnded", "StreamFailed", "Cleanup", "Completed", "Failed", "Truncated",
     "BodyCompleted", "ProblemReceived", "ContainerPortTaken", "ContainerStarted",
     "ContainerWaiting", "ContainerStarting", "ContainerStartFailed", "ContainerExited", "ContainerStateUnknown",
-    "RealmImported", "ServerListening", "DiscoveryAnswered",
+    "RealmImported", "ServerListening", "DiscoveryAnswered", "ContainerAttemptFailed",
 }
 HASH_FIELDS = ("scenario", "resource", "instance", "container")
 INTEGER_FIELDS = ("elapsedMs", "request", "revision", "generation", "observationVersion", "omitted", "attempt", "exitCode")
@@ -48,10 +48,15 @@ MONGO_START = re.compile(
     rf"(?:Resource states unavailable\.|{RESOURCE_STATE}(?:; {RESOURCE_STATE}){{0,31}}) "
     rf"(?P<errors>{MONGO_ERROR}(?:; {MONGO_ERROR}){{0,7}})"
     r"(?:\r?\n---- .*)?", re.DOTALL)
-# The pull errors that PlaywrightBrowserContainer.IsTransientImagePullFailure retries.
+# ContainerStartFailure describes a failed attempt with these words. The next two expressions are the same as there.
+START_STEPS = {"runtime-version", "helper-image", "helper-create", "helper-start", "helper-answer",
+               "image-lookup", "image-pull", "create", "start", "answer", "unlisted"}
+START_CAUSES = {"pull-limit", "port-in-use", "image-pull", "image-registry", "unlisted"}
+PULL_LIMIT = re.compile("toomanyrequests|429 Too Many Requests|pull rate limit", re.IGNORECASE)
 IMAGE_PULL = re.compile("TLS handshake timeout|i/o timeout|connection reset|unexpected EOF", re.IGNORECASE)
-# The registry of that container's image. Its name in an error with another text means that the list above is incomplete.
-IMAGE_REGISTRY = "mcr.microsoft.com"
+# The registries of the browser image and of the cleanup helper of Testcontainers. Their name in an error with another
+# text means that the list above is incomplete.
+IMAGE_REGISTRY = re.compile(r"mcr\.microsoft\.com|docker\.io")
 # The last lines of a failure that ApiErrors.AppendTo wrote. xUnit repeats inner failures after a line of dashes.
 API_ERROR = (r"API error: level=(fail|crit), logger=([A-Za-z0-9_]{1,128}), "
              r"exceptions=([A-Za-z0-9_+]{1,400}), at=(none|[^\s:]{1,300}:[0-9]{1,7})")
@@ -64,6 +69,20 @@ REPLICA = re.compile(
     r"exit=(none|-1|[0-9]{1,3}), ")
 REPLICA_STATES = {"Starting", "Running", "FailedToStart", "RuntimeUnhealthy", "Waiting", "NotStarted", "Building",
                   "Stopping", "Exited", "Finished", "Terminated", "Unknown", "Other"}
+# The last line of a failure that PodStartStates.Describe wrote.
+POD_CONTAINER = r"(init|main):(waiting|running|terminated|unknown):([A-Za-z]{1,64}):([A-Za-z]{1,64})"
+POD_STATE = (r"phase=([A-Za-z]{1,64}), reason=([A-Za-z]{1,64}), scheduling=([A-Za-z]{1,64}), "
+             rf"containers=(none|{POD_CONTAINER}(?:\+{POD_CONTAINER}){{0,7}})")
+POD_STATES = re.compile(rf"\r?\nPod states: (?:(?P<unavailable>unavailable)|(?P<limit>pull-limit; )?"
+                        rf"(?P<pods>none|{POD_STATE}(?:; {POD_STATE}){{0,11}}))(?=\s*\Z|\r?\n-{{4,}} )")
+POD_PHASES = {"Pending", "Running", "Succeeded", "Failed", "Unknown"}
+POD_REASONS = {"Evicted"}
+SCHEDULING_REASONS = {"Unschedulable", "SchedulingGated"}
+WAITING_REASONS = {"ContainerCreating", "PodInitializing", "ErrImagePull", "ImagePullBackOff", "ErrImageNeverPull",
+                   "InvalidImageName", "ImageInspectError", "RegistryUnavailable", "CreateContainerConfigError",
+                   "CreateContainerError", "RunContainerError", "CrashLoopBackOff"}
+TERMINATED_REASONS = {"OOMKilled", "Error", "Completed", "ContainerCannotRun", "StartError", "DeadlineExceeded",
+                      "ContainerStatusUnknown"}
 # Shown for a value that was present but that the source does not prove.
 UNLISTED = "unlisted"
 
@@ -164,6 +183,26 @@ def api_failure(code, errors):
     return result
 
 
+def pod_states(match):
+    """Every word is proven again: the message can contain text of the cluster that looks like this line."""
+    if match["unavailable"]:
+        return "unavailable"
+
+    def proven(**values):
+        return {name: listed(value, names) for name, (value, names) in values.items() if value != "none"}
+
+    states = []
+    for phase, reason, scheduling, containers, *_ in re.findall(POD_STATE, match["pods"]):
+        states.append({
+            **proven(phase=(phase, POD_PHASES), reason=(reason, POD_REASONS), scheduling=(scheduling, SCHEDULING_REASONS)),
+            "containers": [
+                {"init": kind == "init", "state": state,
+                 **proven(reason=(why, WAITING_REASONS if state == "waiting" else TERMINATED_REASONS),
+                          last=(last, TERMINATED_REASONS))}
+                for kind, state, why, last in re.findall(POD_CONTAINER, containers)]})
+    return {**({"cause": "pull-limit"} if match["limit"] else {}), "states": states}
+
+
 def safe_failure(message, stack):
     category = "unknown"
     # Map known prefixes to fixed labels. Never include exception text or arbitrary type names.
@@ -200,13 +239,18 @@ def safe_failure(message, stack):
         category = "container.port-in-use"
     failure = {"category": category, "locations": locations}
     if category == "container.api":
-        if IMAGE_PULL.search(message):
+        if PULL_LIMIT.search(message):
+            failure["cause"] = "pull-limit"
+        elif IMAGE_PULL.search(message):
             failure["cause"] = "image-pull"
-        elif IMAGE_REGISTRY in message:
+        elif IMAGE_REGISTRY.search(message):
             failure["cause"] = "image-registry"
     api = list(API_FAILURE.finditer(message or ""))
     if api:
         failure["api"] = api_failure(api[-1][1], api[-1][2])
+    pods = list(POD_STATES.finditer(message or ""))
+    if pods:
+        failure["pods"] = pod_states(pods[-1])
     replica = REPLICA.findall(message or "")
     if replica:
         state, code = replica[-1]
@@ -291,6 +335,9 @@ def safe_phase(value):
     code = value.get("code")
     if isinstance(code, str) and code in error_codes():
         result["code"] = code
+    for key, names in (("step", START_STEPS), ("cause", START_CAUSES)):
+        if key in value and value[key] is not None:
+            result[key] = value[key] if isinstance(value[key], str) and value[key] in names else UNLISTED
     return result
 
 
@@ -406,6 +453,7 @@ def export_evidence(source, phases, destination, frontend_report=None):
         except (ET.ParseError, OSError, ValueError):
             problems += 1
     exported_phases = 0
+    failed_starts = 0
     for journal in sorted(phases.rglob("*.jsonl"))[:512]:
         try:
             if journal.stat().st_size > 1024 * 1024:
@@ -419,6 +467,7 @@ def export_evidence(source, phases, destination, frontend_report=None):
             target = destination / (digest(str(journal.relative_to(phases))) + ".jsonl")
             target.write_text("".join(json.dumps(item) + "\n" for item in records))
             exported_phases += 1
+            failed_starts += sum(item["phase"] == "ContainerAttemptFailed" for item in records)
         except (OSError, ValueError, TypeError, RecursionError):
             problems += 1
     headroom = []
@@ -440,7 +489,8 @@ def export_evidence(source, phases, destination, frontend_report=None):
             frontend_file = "frontend.json"
         except (OSError, ValueError, TypeError, OverflowError, RecursionError):
             problems += 1
-    result = {"reports": reports, "phase_files": exported_phases, "headroom": headroom, "export_errors": problems}
+    result = {"reports": reports, "phase_files": exported_phases, "headroom": headroom, "failed_container_starts": failed_starts,
+              "export_errors": problems}
     if frontend_report is not None:
         result["frontend_report"] = frontend_file
     (destination / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
@@ -456,6 +506,10 @@ def main():
     args = parser.parse_args()
     result = export_evidence(args.input, args.phases_directory, args.output, args.frontend_report)
     print(f"Exported {len(result['reports'])} test reports and {result['phase_files']} phase journals; export errors: {result['export_errors']}.")
+    if result["failed_container_starts"]:
+        # A green job hides these attempts otherwise.
+        print(f"::warning title=Failed container starts::{result['failed_container_starts']} attempts to start a shared test "
+              "container failed. The phase journals in the evidence artifact name the step and the cause.")
     return 1 if result["export_errors"] else 0
 
 

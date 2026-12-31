@@ -229,16 +229,18 @@ secret-stack-canary</StackTrace></ErrorInfo></Output></UnitTestResult>
         self.assertEqual(states, evidence.REPLICA_STATES)
         self.assertIn("state={state}, health=", method)
 
-    def test_container_start_names_the_pull_errors_that_the_browser_container_retries(self):
-        browser = (evidence.REPOSITORY_ROOT
-                   / "tests/Pole.Tests.E2E/Infrastructure/PlaywrightBrowserContainer.cs").read_text()
-        errors = re.findall(r'exception\.Message\.Contains\("([^"]+)"', browser)
+    def test_container_start_names_only_known_causes(self):
+        errors = evidence.IMAGE_PULL.pattern.split("|")
         self.assertEqual(4, len(errors))
         registry = "https://mcr.microsoft.com/v2/"
+        browser = (evidence.REPOSITORY_ROOT
+                   / "tests/Pole.Tests.E2E/Infrastructure/PlaywrightBrowserContainer.cs").read_text()
         self.assertIn('$"mcr.microsoft.com/playwright:', browser)
         for text, cause in (
                 *((f"Get {registry}: {text}", {"cause": "image-pull"}) for text in (*errors, *map(str.upper, errors))),
                 (f"Get {registry}: canary", {"cause": "image-registry"}),
+                ("Head https://registry-1.docker.io/v2/canary: canary", {"cause": "image-registry"}),
+                (f"Get {registry}: toomanyrequests: canary", {"cause": "pull-limit"}),
                 ("Get https://canary/v2/: canary", {})):
             with self.subTest(text=text):
                 self.assertEqual(
@@ -246,6 +248,107 @@ secret-stack-canary</StackTrace></ErrorInfo></Output></UnitTestResult>
                     evidence.safe_failure(
                         "Docker.DotNet.DockerApiException : Docker API responded with status "
                         f"code='InternalServerError', response='{text}'", ""))
+
+    def test_exports_a_failed_attempt_with_fixed_words_only(self):
+        failed = {"phase": "ContainerAttemptFailed", "attempt": 2, "status": 500, "elapsedMs": 1132,
+                  "step": "helper-start", "cause": "unlisted"}
+        self.assertEqual(failed, evidence.safe_phase({
+            **failed, "container": "name-canary", "image": "image-canary", "message": "runtime-canary 192.0.2.1"}))
+        for word in ("canary", "192.0.2.1", "helper-start canary", ["create"], 5):
+            with self.subTest(word=word):
+                self.assertEqual({"phase": "ContainerAttemptFailed", "step": "unlisted", "cause": "unlisted"},
+                                 evidence.safe_phase({"phase": "ContainerAttemptFailed", "step": word, "cause": word}))
+        self.assertEqual({"phase": "Started"}, evidence.safe_phase({"phase": "Started", "step": None, "cause": None}))
+
+    def test_knows_the_same_words_and_texts_as_the_container_start(self):
+        source = (evidence.REPOSITORY_ROOT / "src/api/Pole.Testing/ContainerStartFailure.cs").read_text()
+        steps = source.split("Methods =\n")[1].split("];")[0]
+        self.assertEqual(evidence.START_STEPS, set(re.findall(r'"([a-z]+(?:-[a-z]+)?)"', steps)) | {"unlisted"})
+        causes = source.split("public static string Cause(")[1].split("    }\n")[0]
+        self.assertEqual(evidence.START_CAUSES, set(re.findall(r'"([a-z-]+)"', causes)) | {"unlisted"})
+        for pattern in (evidence.PULL_LIMIT, evidence.IMAGE_PULL, evidence.IMAGE_REGISTRY):
+            self.assertRegex(source, r'GeneratedRegex\(\s*@?"' + re.escape(pattern.pattern) + '"')
+
+    def test_warns_about_failed_starts_of_a_green_job(self):
+        def export():
+            return subprocess.run([
+                "python3", str(Path(__file__).parents[1] / "export_test_evidence.py"),
+                "--input", str(self.raw), "--phases-directory", str(self.phases), "--output", str(self.output),
+            ], capture_output=True, text=True)
+
+        journal = self.phases / "browser.jsonl"
+        journal.write_text(json.dumps({"phase": "ContainerStarted", "attempt": 1}) + "\n")
+        self.assertNotIn("::warning", export().stdout)
+        journal.write_text("".join(json.dumps(record) + "\n" for record in (
+            {"phase": "ContainerAttemptFailed", "attempt": 1, "status": 500, "step": "create", "message": "canary"},
+            {"phase": "ContainerStarted", "attempt": 2})))
+        exported = export()
+        self.assertEqual(0, exported.returncode)
+        self.assertIn("::warning title=Failed container starts::1 attempts", exported.stdout)
+        self.assertEqual(1, json.loads((self.output / "summary.json").read_text())["failed_container_starts"])
+        self.assertNotIn("canary", exported.stdout + "".join(path.read_text() for path in self.output.iterdir()))
+
+    # The text before the last line, as CreateTimeoutExceptionAsync writes it.
+    POD_TEXT = ("System.TimeoutException : Pod pod-canary did not become ready.\n"
+                "Target: default; namespace: namespace-canary\nNamespace phase: Active\n"
+                "Pod pod-canary: phase=Pending; node=node-canary; containers=container-canary:ready=False\n"
+                "Event Warning/Failed: Pod/pod-canary: Failed to pull image \"registry-canary/image-canary\": 192.0.2.1")
+    POD_LINE = "Pod states: phase=Pending, reason=none, scheduling=none, containers=main:waiting:ImagePullBackOff:none"
+
+    def test_pod_that_did_not_start_exports_only_known_reasons(self):
+        def pod(containers, **values):
+            return {"phase": "Pending", "containers": containers, **values}
+
+        backoff = pod([{"init": False, "state": "waiting", "reason": "ImagePullBackOff"}])
+        for line, expected in (
+                (self.POD_LINE, {"states": [backoff]}),
+                (self.POD_LINE.replace("states: ", "states: pull-limit; "), {"cause": "pull-limit", "states": [backoff]}),
+                ("Pod states: phase=Pending, reason=none, scheduling=Unschedulable, containers=none",
+                 {"states": [pod([], scheduling="Unschedulable")]}),
+                ("Pod states: phase=Pending, reason=none, scheduling=none, "
+                 "containers=init:waiting:CrashLoopBackOff:OOMKilled+main:waiting:PodInitializing:none; "
+                 "phase=Failed, reason=Evicted, scheduling=none, containers=main:terminated:Error:none+main:running:none:none",
+                 {"states": [
+                     pod([{"init": True, "state": "waiting", "reason": "CrashLoopBackOff", "last": "OOMKilled"},
+                          {"init": False, "state": "waiting", "reason": "PodInitializing"}]),
+                     {"phase": "Failed", "reason": "Evicted", "containers": [
+                         {"init": False, "state": "terminated", "reason": "Error"}, {"init": False, "state": "running"}]}]}),
+                ("Pod states: none", {"states": []}),
+                ("Pod states: pull-limit; none", {"cause": "pull-limit", "states": []}),
+                ("Pod states: unavailable", "unavailable")):
+            for end in ("", "\n---- System.OperationCanceledException : inner-canary 192.0.2.1"):
+                with self.subTest(line=line, end=end):
+                    failure = evidence.safe_failure(f"{self.POD_TEXT}\n{line}{end}", "stack-canary")
+                    self.assertEqual({"category": "timeout", "locations": [], "pods": expected}, failure)
+
+    def test_pod_line_never_exports_a_word_that_is_not_listed(self):
+        fields = "phase=Canary, reason=Canary, scheduling=Canary, containers="
+        for state in ("waiting", "terminated"):
+            with self.subTest(state=state):
+                failure = evidence.safe_failure(
+                    f"{self.POD_TEXT}\nPod states: {fields}init:{state}:Canary:Canary", "")
+                self.assertEqual({"states": [{
+                    "phase": "unlisted", "reason": "unlisted", "scheduling": "unlisted",
+                    "containers": [{"init": True, "state": state, "reason": "unlisted", "last": "unlisted"}]}]},
+                    failure["pods"])
+        # A reason is proven for its own field only.
+        moved = evidence.safe_failure(f"{self.POD_TEXT}\n{self.POD_LINE.replace('waiting', 'terminated')}", "")
+        self.assertEqual("unlisted", moved["pods"]["states"][0]["containers"][0]["reason"])
+
+    def test_text_that_imitates_the_pod_line_is_not_read(self):
+        for message in (
+                f"{self.POD_TEXT}\n{self.POD_LINE} canary",
+                f"{self.POD_TEXT}\n{self.POD_LINE}\ncanary",
+                f"{self.POD_TEXT} {self.POD_LINE}",
+                f"{self.POD_TEXT}\n{self.POD_LINE.replace('Pending', 'pod-canary')}",
+                f"{self.POD_TEXT}\n{self.POD_LINE.replace('Pending', '192.0.2.1')}",
+                f"{self.POD_TEXT}\n{self.POD_LINE.replace('main', 'container-canary')}",
+                f"{self.POD_TEXT}\n{self.POD_LINE.replace('none, scheduling', 'image/canary, scheduling')}"):
+            with self.subTest(message=message):
+                self.assertEqual({"category": "timeout", "locations": []}, evidence.safe_failure(message, ""))
+        # The text of an event comes before the line of the fixture.
+        failure = evidence.safe_failure(f"{self.POD_TEXT}\n{self.POD_LINE}\nPod states: none", "")
+        self.assertEqual({"states": []}, failure["pods"])
 
     def test_exports_the_attempts_of_a_container_start(self):
         taken = {"phase": "ContainerPortTaken", "attempt": 1}

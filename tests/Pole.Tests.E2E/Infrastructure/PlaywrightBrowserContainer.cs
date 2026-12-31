@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Reflection;
-using Docker.DotNet;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using DotNet.Testcontainers.Images;
@@ -10,7 +9,7 @@ using Pole.Testing;
 
 namespace Pole.Tests.E2E.Infrastructure;
 
-internal sealed class PlaywrightBrowserContainer : IAsyncDisposable
+internal static class PlaywrightBrowserContainer
 {
     private const int PlaywrightPort = 3000;
 
@@ -18,12 +17,10 @@ internal sealed class PlaywrightBrowserContainer : IAsyncDisposable
     // WebSocket handshake with 428 Precondition Required. Deriving it keeps package updates in sync.
     private static readonly string PlaywrightVersion = ResolveClientVersion();
 
-    private readonly IContainer _container;
-
-    public PlaywrightBrowserContainer(TestRunIdentity identity)
+    public static IContainer Build(TestRunIdentity identity)
     {
         ArgumentNullException.ThrowIfNull(identity);
-        _container = new ContainerBuilder($"mcr.microsoft.com/playwright:v{PlaywrightVersion}-noble")
+        return new ContainerBuilder($"mcr.microsoft.com/playwright:v{PlaywrightVersion}-noble")
             .WithTestOwnership(identity)
             .WithImagePullPolicy(PullPolicy.Missing)
             .WithEntrypoint("/bin/sh", "-c")
@@ -36,9 +33,8 @@ internal sealed class PlaywrightBrowserContainer : IAsyncDisposable
             .Build();
     }
 
-    public string WebSocketEndpoint => $"ws://{_container.Hostname}:{_container.GetMappedPublicPort(PlaywrightPort)}/";
-
-    public ValueTask DisposeAsync() => _container.DisposeAsync();
+    public static string WebSocketEndpoint(IContainer container) =>
+        $"ws://{container.Hostname}:{container.GetMappedPublicPort(PlaywrightPort)}/";
 
     private static string ResolveClientVersion()
     {
@@ -51,27 +47,4 @@ internal sealed class PlaywrightBrowserContainer : IAsyncDisposable
             : throw new InvalidOperationException(
                 $"Microsoft.Playwright declares an unusable file version '{version}'.");
     }
-
-    public async Task StartAsync(CancellationToken cancellationToken)
-    {
-        const int maximumAttempts = 3;
-        for (var attempt = 1;; attempt++)
-            try
-            {
-                await _container.StartAsync(cancellationToken);
-                return;
-            }
-            catch (DockerApiException exception) when (attempt < maximumAttempts &&
-                                                       !cancellationToken.IsCancellationRequested &&
-                                                       IsTransientImagePullFailure(exception))
-            {
-                await Task.Delay(TimeSpan.FromSeconds(attempt * 2), cancellationToken);
-            }
-    }
-
-    private static bool IsTransientImagePullFailure(DockerApiException exception) =>
-        exception.Message.Contains("TLS handshake timeout", StringComparison.OrdinalIgnoreCase) ||
-        exception.Message.Contains("i/o timeout", StringComparison.OrdinalIgnoreCase) ||
-        exception.Message.Contains("connection reset", StringComparison.OrdinalIgnoreCase) ||
-        exception.Message.Contains("unexpected EOF", StringComparison.OrdinalIgnoreCase);
 }

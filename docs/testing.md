@@ -96,6 +96,21 @@ at once. The output in the raw test report and the exported phase evidence (`Con
 `ContainerStarted` or `Failed`, with the attempt number) show every such start. Use a port assigned by the runtime wherever the container does not need to
 know it.
 
+The browser container of the E2E tests is shared by a whole job and starts through `SharedContainerStart`. It tries a
+server error (5xx) of the runtime again, three attempts in a round with a new container each time. A failed round does not
+decide about the job: the next test that needs the container starts a second and last one. A round may take three minutes.
+Every failed attempt is in the phase evidence as `ContainerAttemptFailed` with its number, `status`, `step` and `cause`,
+also when a later attempt succeeds, and the job then shows a warning. A `step` that begins with `helper-` belongs to the
+cleanup container that Testcontainers starts before the first container of a process. `unlisted` means that the text or
+the method is not known; the text itself never leaves CI. `ContainerStartFailure` and `scripts/export_test_evidence.py`
+share the words, and a test compares them.
+
+When a Kubernetes test waits too long, `CreateTimeoutExceptionAsync` ends its message with a `Pod states:` line. CI
+publishes only this line, as `pods`: the phase and the scheduling, waiting and terminated reasons of up to 12 pods in the
+test's namespace that are not ready, with their init containers. The exporter proves each reason with its own list and
+shows any other one as `unlisted`. `pull-limit` means that a registry refused a download because of its limit. A wait for a
+pod must throw this exception, because an assertion does not say why the pod is not ready.
+
 ## Generated feature starter
 
 The [metadata-feature starter](../templates/feature/README.md) is validated through its generated
@@ -606,8 +621,8 @@ record selection, accepted revision/generation and stream transitions using type
 an exact deployment/UID/container request observation before a single Follow action; allow native
 actionability waiting to finish before starting the request-completion deadline.
 
-Evidence accepts only phases, monotonic elapsed times, request and attempt numbers, HTTP status, a container's exit code, the stable `code`
-of a problem response, typed revision/generation values supplied by the authoritative parser, and hashed resource/instance/
+Evidence accepts only phases, monotonic elapsed times, request and attempt numbers, HTTP status, a container's exit code, the listed step and
+cause of a failed container start, the stable `code` of a problem response, typed revision/generation values supplied by the authoritative parser, and hashed resource/instance/
 container/scenario identifiers. It never records credentials, cookies, headers, complete URLs,
 arbitrary request/response payloads, exception messages or workload logs. CI exports a code only when it is a literal in the API source. Files have at most 1024
 records: a longer scenario keeps its first 512 and at least its last 256, and a `Truncated` record
@@ -621,8 +636,9 @@ remain `unknown`; absolute paths, method arguments and arbitrary exception text 
 Known Kubernetes failure status names are mapped to fixed integer HTTP codes; resource-scope
 failures also record the typed HTTP status directly, without reading exception messages or bodies.
 A container that does not start is `container.port-in-use`, `container.exited`, or `container.api` with
-the HTTP status of the container runtime and the cause `image-pull` for a known pull error or
-`image-registry` for another error that names the registry of the browser image. A MongoDB that does not start in the E2E fixture is `mongo.startup`
+the HTTP status of the container runtime and the cause `pull-limit` for a registry that refused a download because of its
+limit, `image-pull` for another known pull error or `image-registry` for another error that names the registry of the
+browser image or of the cleanup container. A MongoDB that does not start in the E2E fixture is `mongo.startup`
 with up to eight errors: the event, the code and one of the causes listed in the export script.
 A failed source build or release adds `api`: the failure code and up to eight errors of the API's log, each with the
 logger, the exception types and a source location. The script exports such a name only when tracked API source

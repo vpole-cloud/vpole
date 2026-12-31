@@ -380,7 +380,8 @@ against a real GitHub installation, see [GitHub source build E2E](github-source-
 
 The serial Aspire fixture owns one Playwright run-server container. Every browser journey opens
 fresh browser connections and contexts, with independent cookies, storage, routes, pages and journals;
-its contexts are closed before fixture teardown removes the shared transport. The standalone
+its contexts are closed before fixture teardown removes the shared transport. A failed start of that
+container is repeated within [fixed limits](testing.md#infrastructure) and always recorded. The standalone
 browser-start test still owns its own container. Independent cleanup groups are limited to two
 actions. The two sequential 65-second observation windows, twenty native Pod samples, twenty
 metadata samples and their latency budgets remain explicit scenario guarantees.
