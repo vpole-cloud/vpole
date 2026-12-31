@@ -23,6 +23,7 @@ import { isUnsettled } from '../operations/deploymentStatus'
 import { resourceDeploymentPermissions } from '../operations/permissions'
 import { useDeploymentRetry } from '../operations/useDeploymentRetry'
 import { fetchFunction, fetchFunctionReleases } from './api'
+import { DeployAgainQuestion } from './DeployAgainQuestion'
 import { FunctionConfiguration } from './FunctionConfiguration'
 import { FunctionConnections } from './FunctionConnections'
 import { FunctionDeletionDialog } from './FunctionDeletionDialog'
@@ -152,7 +153,7 @@ function OpenFunction({
     load: (signal) =>
       fetchResourceGroup(api.baseUrl, resourceGroupId, credential(), api.tenantId, signal),
   })
-  const [deleting, setDeleting] = useState(false)
+  const [confirming, setConfirming] = useState<'deploy' | 'delete' | null>(null)
   const [visited, setVisited] = useState(section === 'configuration')
   const [configurationDirty, setConfigurationDirty] = useState(false)
   const [connectionsVisited, setConnectionsVisited] = useState(section === 'connections')
@@ -170,6 +171,13 @@ function OpenFunction({
     canEditDesiredConfiguration(mayDelete, functionApp.gitOps) && status !== 'Deleting'
   const canConfigure =
     canEditDesiredConfiguration(mayWrite, functionApp.gitOps) && status !== 'Deleting'
+  // It repeats the newest release, so Git has nothing to repair and does not refuse it. Without a release there is
+  // nothing to repeat.
+  const canDeploy = mayWrite && status !== 'Deleting' && functionApp.revision > 0
+  const dirtySections = [
+    ...(configurationDirty ? ['Configuration'] : []),
+    ...(connectionsDirty ? ['Connections'] : []),
+  ]
   const afterWrite = async () => {
     await Promise.all([
       onRefreshAfterWrite(),
@@ -205,7 +213,7 @@ function OpenFunction({
       }
       status={<FunctionStatus status={status} />}
       actions={
-        canDelete && (
+        (canDeploy || canDelete) && (
           <Menu
             label="More actions"
             className="ui-menu--actions"
@@ -217,12 +225,25 @@ function OpenFunction({
             groups={[
               {
                 items: [
-                  {
-                    id: 'delete',
-                    label: 'Delete function',
-                    danger: true,
-                    onSelect: () => setDeleting(true),
-                  },
+                  ...(canDeploy
+                    ? [
+                        {
+                          id: 'deploy-again',
+                          label: 'Deploy again',
+                          onSelect: () => setConfirming('deploy'),
+                        },
+                      ]
+                    : []),
+                  ...(canDelete
+                    ? [
+                        {
+                          id: 'delete',
+                          label: 'Delete function',
+                          danger: true,
+                          onSelect: () => setConfirming('delete'),
+                        },
+                      ]
+                    : []),
                 ],
               },
             ]}
@@ -334,11 +355,28 @@ function OpenFunction({
           resourceGroupId={resourceGroupId}
         />
       )}
-      {deleting && canDelete && (
+      {confirming === 'deploy' && canDeploy && (
+        <DeployAgainQuestion
+          app={functionApp}
+          live={servingRelease(details)}
+          unsaved={
+            dirtySections.length > 0 && (
+              <p>
+                It uses the saved settings. The unsaved changes on {dirtySections.join(' and ')} are
+                not part of it and stay there.
+              </p>
+            )
+          }
+          onClose={() => setConfirming(null)}
+          onAccepted={() => Promise.all([afterWrite(), releases.refreshAfterWrite()])}
+          onRefused={() => Promise.all([onRefreshAfterWrite(), releases.refreshAfterWrite()])}
+        />
+      )}
+      {confirming === 'delete' && canDelete && (
         <FunctionDeletionDialog
           app={functionApp}
           scopeKey={`${identity}:${id}:${mayDelete}`}
-          onClose={() => setDeleting(false)}
+          onClose={() => setConfirming(null)}
           onDeleted={afterWrite}
           onRefused={onRefreshAfterWrite}
         />

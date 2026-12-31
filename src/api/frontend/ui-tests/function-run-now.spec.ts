@@ -176,23 +176,53 @@ for (const [status, code, text, final] of [
     await expect.poll(() => new Set(sentKeys(api)).size).toBe(2)
   })
 
-test('the reason stays when the handler is gone with its question', async ({ page, api }) => {
-  const { address, state } = shopJobs(api)
-  const next = functionRelease(id, 5, [httpHandler('create-order')])
-  api.on('POST', command, () => {
-    state.releases = [next]
-    state.app = functionApp(id, group, [next], { name: 'shop-jobs' })
-    return refused(404, 'function-apps.handler.not-found')
+for (const [what, answer, text] of [
+  [
+    'a refusal',
+    refused(404, 'function-apps.handler.not-found'),
+    'nightly-report was not started. The function does not have this timer any more.',
+  ],
+  [
+    'a lost answer',
+    { status: 502, body: {} },
+    'vPole did not answer, so the run of nightly-report may have started. The function does not have this timer any more.',
+  ],
+] as const)
+  test(`Overview says what happened when the handler goes with its question: ${what}`, async ({
+    page,
+    api,
+  }) => {
+    const { address, state } = shopJobs(api)
+    const next = functionRelease(id, 5, [httpHandler('create-order')])
+    api.on('POST', command, () => {
+      state.releases = [next]
+      state.app = functionApp(id, group, [next], { name: 'shop-jobs' })
+      return answer
+    })
+    await page.goto(address)
+    await button(page).click()
+    await confirm(page)
+    const handlers = page.getByRole('region', { name: 'Handlers' })
+    await expect(handlers.getByRole('alert')).toHaveText(text)
+    await expect(question(page)).toHaveCount(0)
+    await expect(handlers).toBeFocused()
   })
+
+test('a question that was closed leaves nothing on Overview', async ({ page, api }) => {
+  await page.clock.install()
+  const { address, state } = shopJobs(api)
+  api.on('POST', command, () => ({ status: 502, body: {} }))
   await page.goto(address)
   await button(page).click()
   await confirm(page)
-  const handlers = page.getByRole('region', { name: 'Handlers' })
-  await expect(handlers.getByRole('alert')).toHaveText(
-    'nightly-report was not started. The live release does not have this handler any more.',
-  )
-  await expect(question(page)).toHaveCount(0)
-  await expect(handlers).toBeFocused()
+  await expect(question(page)).toContainText('vPole did not answer')
+  await question(page).getByRole('button', { name: 'Cancel' }).click()
+  const next = functionRelease(id, 5, [httpHandler('create-order')])
+  state.releases = [next]
+  state.app = functionApp(id, group, [next], { name: 'shop-jobs' })
+  await page.clock.runFor(30000)
+  await expect(button(page)).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Handlers' }).getByRole('alert')).toHaveCount(0)
 })
 
 test('a question without a live release names none', async ({ page, api }) => {

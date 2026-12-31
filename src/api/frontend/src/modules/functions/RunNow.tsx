@@ -19,6 +19,7 @@ export function RunNow({
   blocked,
   onAccepted,
   onRefused,
+  onClose,
 }: {
   app: FunctionApp
   handler: string
@@ -28,8 +29,10 @@ export function RunNow({
   /** Why it cannot be started now. */
   blocked?: string
   onAccepted: (runId: string) => Promise<void>
-  /** `reason` is in the question too, but the question goes with a handler that is not there any more. */
-  onRefused: (reason: string) => Promise<unknown>
+  /** Nothing was accepted. After a lost answer the run can have started. */
+  onRefused: (answerLost: boolean) => Promise<unknown>
+  /** The reader closed the question, so they have read the answer. */
+  onClose: () => void
 }) {
   const { api } = useAppServices()
   const { credential, identity } = useApiScope(api)
@@ -55,6 +58,7 @@ export function RunNow({
   const refusal = startRefusal(mutation.error)
   const close = () => {
     setAsked(false)
+    onClose()
     if (!isAnswerLost(mutation.error)) mutation.cancel()
   }
   const start = async () => {
@@ -79,7 +83,7 @@ export function RunNow({
       )
     } catch (error) {
       if (!isAnswerLost(error)) key.current = undefined
-      await onRefused(startRefusal(error)!.text)
+      await onRefused(isAnswerLost(error))
     }
   }
   return (
