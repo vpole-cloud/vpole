@@ -891,6 +891,25 @@ it('says at once that the time to restore is over after an erasure', async () =>
   expect(container.querySelector('.resource-status .status')?.textContent).toBe('Deleting')
 })
 
+it('offers nothing any more when the time to restore ends while the page is open', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  try {
+    instanceOverride = {
+      lifecycle: 'Deleting',
+      deletionRequestedAtUtc: deletedAt,
+      deletionDeadlineUtc: new Date(Date.now() + 60_000).toISOString(),
+    }
+    await render('Owner')
+    expect(button('Restore instance')).toBeDefined()
+    await act(async () => void vi.advanceTimersByTime(70_000))
+    expect(container.textContent).toContain('The time to restore this instance is over.')
+    expect(button('Restore instance')).toBeUndefined()
+    expect(button('Erase now')).toBeUndefined()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('lets a user erase an instance that Git removed, but not restore it', async () => {
   instanceOverride = {
     lifecycle: 'Deleting',
@@ -906,6 +925,7 @@ it('lets a user erase an instance that Git removed, but not restore it', async (
   }
   await render('Owner')
   expect(button('Restore instance')).toBeUndefined()
+  expect(container.textContent).not.toContain('A restore brings back')
   expect(button('Erase now')).toBeDefined()
 })
 

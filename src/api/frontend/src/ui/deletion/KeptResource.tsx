@@ -44,7 +44,7 @@ export function KeptResource({
           {name} was deleted on {momentText(deletedAtUtc)}. Nobody can reach it. After the date
           above its data is erased for good.
         </p>
-        <p>A restore brings back {comesBack}.</p>
+        {onRestore && <p>A restore brings back {comesBack}.</p>}
       </div>
       {(onRestore || onErase) && (
         <div className="row-actions">
