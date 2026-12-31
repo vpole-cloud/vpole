@@ -263,6 +263,28 @@ public sealed class ResourceConnectionCommandTests(
         await AssertConnectsAsync(Declared, source.Id, destination.Id);
     }
 
+    /// <summary>The service is deleted after Git accepted its plan. A deleted service keeps its placement.</summary>
+    [Theory]
+    [InlineData(Source)]
+    [InlineData(Destination)]
+    public async Task Git_connects_no_service_that_was_deleted_after_its_plan(string deleted)
+    {
+        await ApplyServicesAsync();
+        _interruption.AfterAuthorization = async request =>
+        {
+            if (request is not CreateResourceConnection)
+                return;
+            var service = await ServiceAsync(deleted);
+            await RedisResources.ReplaceOneAsync(
+                item => item.Id == service.Id,
+                service.BeginDeletion(DateTime.UtcNow, TimeSpan.FromDays(7)));
+        };
+
+        await AssertBlockedAsync(await Apply(Declaration()), nameof(ConnectionDeclarationUnavailable));
+
+        Assert.Equal(0, await Connections.CountDocumentsAsync(FilterDefinition<ResourceConnection>.Empty));
+    }
+
     [Fact]
     public async Task A_user_cannot_replace_the_authorized_IDs_with_accepted_ones()
     {

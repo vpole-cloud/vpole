@@ -143,6 +143,10 @@ public sealed class GetResourceConnectionEndpointsHandler(
             {
                 topology = new ConnectionEndpointTopology("Ineligible", "DestinationUnsupported");
             }
+            else if (await catalog.LooksDeletedAsync(request.TenantId, sourceType.Value, sourceId!, cancellationToken))
+            {
+                topology = new ConnectionEndpointTopology("Ineligible", "SourceDeleted");
+            }
             else
             {
                 var source = await loadPlacements(

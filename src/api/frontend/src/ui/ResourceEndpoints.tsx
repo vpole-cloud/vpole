@@ -48,6 +48,7 @@ export function ResourceEndpoints({
   const reasons: Record<string, string> = {
     SourceUnsupported: 'This resource cannot initiate connections.',
     DestinationUnsupported: 'This resource does not publish connection endpoints.',
+    SourceDeleted: 'The source is deleted.',
     SourceHasNoPlacements: 'The source has no current deployment.',
     DestinationHasNoPlacement: 'The destination has no deployment yet.',
   }

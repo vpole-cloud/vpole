@@ -172,6 +172,27 @@ public sealed class ResourceConnectionEndpointDiscoveryApiTests(
         Assert.Equal(reason, result.Topology.ReasonCode);
     }
 
+    /// <summary>A deleted Redis keeps its placement until its erasure, so the placement does not say it.</summary>
+    [Fact]
+    public async Task A_deleted_source_is_not_eligible_although_it_still_has_a_placement()
+    {
+        var source = await SeedAsync(DestinationType);
+        var destination = await SeedAsync(DestinationType);
+        await PlaceAsync(source, DestinationType, Id());
+        await PlaceAsync(destination, DestinationType, Id());
+        var uri = $"{UriFor(destination.Id)}&sourceResourceType=pole%2Fredis&sourceResourceId={source.Id}";
+        Assert.Equal("Eligible", (await Client.GetFromJsonAsync<ResourceConnectionEndpointsDto>(uri))!.Topology.Status);
+
+        var services = Fixture.Database.GetCollection<Redis>("RedisServices");
+        var redis = await services.Find(item => item.Id == source.Id).SingleAsync();
+        await services.ReplaceOneAsync(
+            item => item.Id == source.Id,
+            redis.BeginDeletion(DateTime.UtcNow, TimeSpan.FromDays(7)));
+
+        var topology = (await Client.GetFromJsonAsync<ResourceConnectionEndpointsDto>(uri))!.Topology;
+        Assert.Equal(("Ineligible", "SourceDeleted"), (topology.Status, topology.ReasonCode));
+    }
+
     [Fact]
     public async Task Stale_cross_group_and_scope_discovery_cannot_admit_a_source_that_lost_its_placement()
     {
