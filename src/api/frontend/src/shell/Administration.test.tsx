@@ -175,6 +175,12 @@ describe('the way into the area and back', () => {
     await follow('← Back to Alpha')
     expect(address()).toBe('/databases/orders')
     expect(kept()).not.toContain('orders')
+
+    // The last tenant can also be taken away while the area is open.
+    await follow('Administration')
+    expect(kept()).toContain('/databases/orders')
+    await show(none)
+    expect(kept()).not.toContain('orders')
   })
 
   it.each(['/admin/profiles', '/gone-page', 'https://example.test/gone-page'])(

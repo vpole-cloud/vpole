@@ -231,10 +231,10 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
     setTenantPage({ owner: scopeKey, address })
   useEffect(() => {
     // While the tenants load, nothing is known about the owner yet.
-    if (!tenantId) return
+    if (!tenantId && !zeroTenantAccess) return
     if (inAdministration && tenantPage?.owner === scopeKey) storeTenantPage(tenantPage)
     else forgetTenantPage()
-  }, [inAdministration, tenantId, tenantPage, scopeKey])
+  }, [inAdministration, tenantId, zeroTenantAccess, tenantPage, scopeKey])
   /** The remembered page of the tenant, or its overview when there is none or the console lost it. */
   const tenantPageHref = () => {
     const { origin } = window.location
