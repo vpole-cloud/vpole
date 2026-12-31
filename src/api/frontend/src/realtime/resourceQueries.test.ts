@@ -235,10 +235,13 @@ it('refreshes the compute profiles of the administration area for administrators
   expect(matches(['inventory', '1'])).toBe(true)
   expect(matches(['detail', 'medium'])).toBe(true)
   expect(matches(['detail', 'small'])).toBe(false)
-  expect(matches(['clusters'])).toBe(false)
   expect(matches(['inventory', '1'], change, false)).toBe(false)
   const target: RealtimeChange = { version: 1, topic: 'deployment-targets', resourceId: 'target' }
-  expect(matches(['clusters'], target)).toBe(true)
+  const cluster = (event: RealtimeChange, privileged: boolean) =>
+    matchesPilotQuery(['platform-cluster'], event, { privileged })
+  expect(cluster(target, true)).toBe(true)
+  expect(cluster(target, false)).toBe(false)
+  expect(cluster(change, true)).toBe(false)
   expect(matches(['inventory', '1'], target)).toBe(false)
   expect(
     matchesPilotQuery(['eligibility', 'compute-profiles', 'pole/redis'], change, {

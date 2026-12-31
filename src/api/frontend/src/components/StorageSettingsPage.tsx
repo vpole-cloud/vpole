@@ -14,8 +14,8 @@ import type {
   CreateStorageProfileInput,
   UpdateStorageProfileInput,
   StorageProfileTenantAccessMode,
-  PlatformDeploymentTarget,
 } from '../types'
+import { StorageProfileUsageText } from '../modules/platform/StorageProfileUsageText'
 import {
   createStorageProfileCommand,
   updateStorageProfileCommand,
@@ -31,9 +31,9 @@ import { useUnsavedChanges } from '../shell/useUnsavedChanges'
 
 interface StorageSettingsPageProps {
   profiles: StorageProfile[]
-  targets: PlatformDeploymentTarget[]
+  /** How many clusters the installation has, or null while that is not known. */
+  clusters: number | null
   deploymentTargetId: string
-  onSelectTarget: (id: string) => void
   hasDiscovery: boolean
   discoveryCurrent: boolean
   storageClasses: KubernetesStorageClass[]
@@ -85,9 +85,8 @@ const profileTenantLabel = (profile: StorageProfile) =>
 
 export function StorageSettingsPage({
   profiles,
-  targets,
+  clusters,
   deploymentTargetId,
-  onSelectTarget,
   hasDiscovery,
   discoveryCurrent,
   storageClasses,
@@ -157,12 +156,8 @@ export function StorageSettingsPage({
       setSelectedId(null)
     }
   }
-  const targetName = (id: string) =>
-    targets.find((target) => target.id === id)?.displayName ?? 'Unavailable target'
   const classLabel = (profile: StorageProfile) =>
-    profile.targetMappings
-      .map((mapping) => `${targetName(mapping.deploymentTargetId)}: ${mapping.storageClassName}`)
-      .join(', ')
+    profile.targetMappings.map((mapping) => mapping.storageClassName).join(', ')
 
   const filteredProfiles = profiles.filter((profile) =>
     [
@@ -239,29 +234,6 @@ export function StorageSettingsPage({
           </div>
         </aside>
       </section>
-
-      <Field
-        label="Deployment target"
-        hint="Inventory and the storage class in the form belong to this target. The profile keeps its other targets."
-      >
-        <select
-          className="field__control"
-          value={deploymentTargetId}
-          disabled={submitStatus === 'loading'}
-          onChange={(event) => {
-            const id = event.target.value
-            change(() => onSelectTarget(id))
-          }}
-        >
-          {targets.length === 0 && <option value="">No deployment targets</option>}
-          {targets.map((target) => (
-            <option key={target.id} value={target.id}>
-              {target.displayName}
-              {target.enabled ? '' : ' · Disabled'}
-            </option>
-          ))}
-        </select>
-      </Field>
 
       <div className="storage-summary-grid">
         <section className="summary-panel">
@@ -399,7 +371,6 @@ export function StorageSettingsPage({
           <StorageProfileForm
             key={`${selectedProfile?.id ?? `create:${copySource?.id ?? ''}`}:${formRevision.revision}:${deploymentTargetId}:${formGeneration}`}
             deploymentTargetId={deploymentTargetId}
-            targetName={targetName}
             onDirtyChange={setDirty}
             profile={selectedProfile}
             copySource={copySource}
@@ -421,9 +392,11 @@ export function StorageSettingsPage({
         ) : (
           <section className="panel">
             <div className="empty-state">
-              {deploymentTargetId
-                ? 'Load storage inventory to edit profiles.'
-                : 'Load a deployment target to edit profiles.'}
+              {clusters === 0
+                ? 'No cluster is connected, so there is no storage to offer yet.'
+                : clusters !== null && clusters > 1
+                  ? 'This installation has more than one cluster. The console changes none of them.'
+                  : 'Load storage inventory to edit profiles.'}
             </div>
           </section>
         )}
@@ -453,6 +426,7 @@ export function StorageSettingsPage({
         >
           Only a profile that no resource uses can be deleted. Restoring a backup of a resource that
           used it will require another profile.
+          <StorageProfileUsageText id={deleting.id} />
           {removeError && <Notice tone="error">{removeError}</Notice>}
         </ConfirmationDialog>
       )}
@@ -525,7 +499,6 @@ export function StorageSettingsPage({
 
 interface StorageProfileFormProps {
   deploymentTargetId: string
-  targetName: (id: string) => string
   onDirtyChange: (dirty: boolean) => void
   /** The profile to edit; without one the form creates a profile. */
   profile: StorageProfile | null
@@ -543,7 +516,6 @@ const copyName = (name: string) => `${name.slice(0, 75)} copy`
 
 function StorageProfileForm({
   deploymentTargetId,
-  targetName,
   onDirtyChange,
   profile,
   copySource,
@@ -585,11 +557,7 @@ function StorageProfileForm({
     (mapping) => mapping.deploymentTargetId === deploymentTargetId,
   )?.storageClassName
   const fixedClass = baseline ? sourceClass : undefined
-  const otherMappings = (source?.targetMappings ?? []).filter(
-    (mapping) => mapping.deploymentTargetId !== deploymentTargetId,
-  )
-  const [removesTarget, setRemovesTarget] = useState(false)
-  // A profile that does not use this target yet must not gain it by accident.
+  // A profile without a class on this cluster must not gain one by accident.
   const [storageClassName, setStorageClassName] = useState(
     sourceClass ?? (source ? '' : defaultStorageClassName),
   )
@@ -618,7 +586,7 @@ function StorageProfileForm({
       performanceTier,
       isEnabled,
       isDefault,
-      storageClassName: removesTarget ? '' : storageClassName,
+      storageClassName,
       allowedResourceTypes,
       tenantAccessMode,
       tenantIdsText,
@@ -680,6 +648,7 @@ function StorageProfileForm({
           a copy.
         </p>
       )}
+      {baseline && <StorageProfileUsageText id={baseline.id} />}
       {conflict && (
         <Notice tone="error">
           This profile changed on the server. Refresh and explicitly discard this draft before
@@ -795,20 +764,7 @@ function StorageProfileForm({
             </label>
           </div>
 
-          <Field
-            label="Storage class"
-            required={fixedClass === undefined && otherMappings.length === 0}
-            hint={
-              otherMappings.length > 0
-                ? `Other targets: ${otherMappings
-                    .map(
-                      (mapping) =>
-                        `${targetName(mapping.deploymentTargetId)}: ${mapping.storageClassName}`,
-                    )
-                    .join(', ')}`
-                : undefined
-            }
-          >
+          <Field label="Storage class" required={fixedClass === undefined}>
             {fixedClass !== undefined ? (
               <input className="field__control" value={fixedClass} readOnly />
             ) : storageClasses.length > 0 ? (
@@ -817,9 +773,7 @@ function StorageProfileForm({
                 value={storageClassName}
                 onChange={(event) => setStorageClassName(event.target.value)}
               >
-                <option value="">
-                  {otherMappings.length > 0 ? 'Not on this target' : 'Choose a storage class'}
-                </option>
+                <option value="">Choose a storage class</option>
                 {storageClassName &&
                   !storageClasses.some((item) => item.name === storageClassName) && (
                     <option value={storageClassName}>{storageClassName} · Unavailable</option>
@@ -840,20 +794,6 @@ function StorageProfileForm({
               />
             )}
           </Field>
-          {fixedClass !== undefined && otherMappings.length > 0 && (
-            <label className="toggle-row">
-              <input
-                checked={removesTarget}
-                onChange={(event) => setRemovesTarget(event.target.checked)}
-                type="checkbox"
-              />
-              <span>
-                Remove {targetName(deploymentTargetId)} from this profile. This works only while no
-                resource uses the profile there.
-              </span>
-            </label>
-          )}
-
           <div className="field">
             <span className="field__label">Allowed resource types</span>
             <div className="toggle-grid">

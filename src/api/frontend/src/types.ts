@@ -16,7 +16,7 @@ export type {
 } from './modules/operations/types'
 export type {
   StorageObservation,
-  PlatformDeploymentTarget,
+  StorageProfileUsage,
   StorageMediaType,
   StoragePerformanceTier,
   StorageProfileTenantAccessMode,

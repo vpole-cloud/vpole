@@ -3,20 +3,10 @@
 
 import type { PoleResourceType } from '../../types'
 
-export interface PlatformDeploymentTarget {
-  id: string
-  technicalName: string
-  displayName: string
-  enabled: boolean
-  acceptsWorkloads: boolean
-  isDefault: boolean
-  connection: { kind: string; version: number }
-  deletionRequestedAtUtc: string | null
-  networkPolicy: {
-    readiness: 'EnforcementRequired' | 'EnforcementAttested' | 'IsolationNotEnforced'
-    /** Other values than this one need no words of their own yet. */
-    reason: 'WriterPermissionsMissing' | (string & {})
-  }
+export interface StorageProfileUsage {
+  resources: number
+  tenants: number
+  deletedResources: number
 }
 
 export type StorageMediaType = 'Unknown' | 'HDD' | 'SSD' | 'NVMe' | 'Network'

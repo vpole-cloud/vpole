@@ -66,14 +66,14 @@ it('adds a target that the profile does not use yet, and only when a class is ch
     updateStorageProfileCommand({ ...draft, storageClassName: '' }, baseline, 'c'),
   ).toMatchObject({ input: { targetMappings: baseline.targetMappings } })
 })
-it('removes a target but keeps at least one', () => {
+it('keeps the mapping of a cluster that the page does not know', () => {
   const removed = { ...draft, storageClassName: '' }
   expect(updateStorageProfileCommand(removed, baseline, 'a')).toMatchObject({
     input: { targetMappings: [{ deploymentTargetId: 'b', storageClassName: 'retained' }] },
   })
   const single = { ...baseline, targetMappings: baseline.targetMappings.slice(0, 1) }
   expect(updateStorageProfileCommand(removed, single, 'a')).toEqual({
-    error: 'A profile needs a storage class on at least one deployment target.',
+    error: 'A profile needs a storage class.',
   })
 })
 it('creates a copy with its own fixed values and the other mappings of its source', () => {

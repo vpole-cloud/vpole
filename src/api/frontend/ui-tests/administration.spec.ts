@@ -13,7 +13,7 @@ import {
   mobile,
   useTheme,
 } from './support/layout'
-import { deploymentTarget } from './support/resources'
+import { deploymentTarget, storageProfile } from './support/resources'
 import { openNavigation } from './support/shell'
 import { ada, alpha, emptyOverview, memberOf } from './support/world'
 
@@ -57,6 +57,8 @@ const computeProfiles = (api: FakePoleApi) => {
     })
   }
   api.json('GET', '/api/v1/platform/deployment-targets', [deploymentTarget])
+  api.json('GET', '/api/v1/platform/storage/profiles', [storageProfile])
+  api.json('GET', '/api/v1/platform/storage/storage-classes', [])
 }
 const main = (page: Page) => page.getByRole('main')
 
@@ -71,11 +73,13 @@ test('an administrator without a tenant starts in the area, and no request names
 
   await page.goto('/')
 
-  await expect(page).toHaveURL('/admin/compute-profiles')
-  await expect(page).toHaveTitle('Compute profiles · Administration · vPole')
+  await expect(page).toHaveURL('/admin/cluster')
+  await expect(page).toHaveTitle('Cluster · Administration · vPole')
+  const menu = page.getByRole('navigation', { name: 'Primary' })
+  await menu.getByRole('link', { name: 'Compute profiles' }).click()
   await main(page).getByRole('link', { name: 'Medium' }).click()
   await expect(main(page)).toContainText('12 resources in 3 tenants use it.')
-  await expect(page.getByRole('navigation', { name: 'Primary' })).not.toContainText('Back to')
+  await expect(menu).not.toContainText('Back to')
   for (const { headers } of api.requests) expect(headers['x-pole-tenant-id']).toBeUndefined()
 })
 
@@ -92,7 +96,7 @@ test('the area keeps the place in the tenant, and leads back to it', async ({
   await page.goto('/web-services?search=shop')
   const menu = page.getByRole('navigation', { name: 'Primary' })
   await menu.getByRole('link', { name: 'Administration' }).click()
-  await expect(page).toHaveURL('/admin/compute-profiles')
+  await expect(page).toHaveURL('/admin/cluster')
   await expect(menu.getByRole('link', { name: 'Web services' })).toHaveCount(0)
   await menu.getByRole('link', { name: 'Back to Alpha' }).click()
   await expect(page).toHaveURL('/web-services?search=shop')

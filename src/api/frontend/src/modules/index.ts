@@ -20,6 +20,7 @@ import { seaweedFSModule } from './seaweedfs/SeaweedFSModule'
 import { redisModule } from './redis/RedisModule'
 import { secretModule } from './secrets/SecretModule'
 import { telemetryModule } from './telemetry/TelemetryModule'
+import { clusterModule } from './cluster/ClusterModule'
 import { computeProfilesModule } from './compute-profiles/ComputeProfilesModule'
 import { auditModule } from './audit/AuditModule'
 
@@ -40,6 +41,7 @@ export const appRegistry = createAppRegistry([
   backupsModule,
   telemetryModule,
   auditModule,
+  clusterModule,
   computeProfilesModule,
   storageModule,
   guideModule,

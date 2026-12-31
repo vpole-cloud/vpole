@@ -27,7 +27,8 @@ export function useSettingsDraft<Name extends string>({
   saved: SavedSettings<Name>
   /** Without the permission nobody could save or discard a draft, so it is dropped. */
   editable: boolean
-  onDirtyChange: (dirty: boolean) => void
+  /** For a page that shows elsewhere that the form has changes. */
+  onDirtyChange?: (dirty: boolean) => void
 }) {
   const [draft, setDraft] = useState<SettingsDraft<Name>>(empty)
   /** The version that the draft was last compared with. */
@@ -50,8 +51,8 @@ export function useSettingsDraft<Name extends string>({
   const dirty = Object.keys(changed).length > 0 && !accepted
   useUnsavedChanges(dirty, name)
   useEffect(() => {
-    onDirtyChange(dirty)
-    return () => onDirtyChange(false)
+    onDirtyChange?.(dirty)
+    return () => onDirtyChange?.(false)
   }, [dirty, onDirtyChange])
 
   return {

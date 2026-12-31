@@ -16,7 +16,14 @@ export const sandboxOptions = {
     'retrying-long',
     'failed',
   ],
-  requirements: ['complete', 'no-profile', 'no-target', 'no-isolation'],
+  requirements: [
+    'complete',
+    'no-profile',
+    'no-target',
+    'no-isolation',
+    'failed-check',
+    'no-cluster',
+  ],
   api: ['normal', 'slow', 'failing'],
 } as const
 

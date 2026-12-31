@@ -123,7 +123,7 @@ temporary and try again.
 - The platform API cannot change the default target.
 - Health is not checked on a schedule. It is updated when a target is created, when its credentials are rotated, and by
   the `validate` route.
-- The web console reads targets, but it has no screens for managing them.
+- The web console manages the one cluster of an installation. With several targets it says so and offers no changes.
 
 Related documentation: [workload placement](../../../docs/workload-placement.md),
 [envelope encryption](../../../docs/envelope-encryption.md), [Compute profiles](../ComputeProfiles/README.md),

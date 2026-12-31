@@ -7,12 +7,14 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AppShell } from '../../shell/AppShell'
 import { createAppRegistry } from '../../shell/moduleRegistry'
-import { computeProfile, readyCluster, specialComputeProfile } from '../../test/computeProfile'
+import { computeProfile, specialComputeProfile } from '../../test/computeProfile'
 import { jsonResponse, strictFetch } from '../../test/http'
+import { readyCluster } from '../../test/platformCluster'
+import { clusterModule } from '../cluster/ClusterModule'
 import { computeProfilesModule } from './ComputeProfilesModule'
 import type { ComputeProfile, ComputeProfileUsage } from './types'
 
-const registry = createAppRegistry([computeProfilesModule])
+const registry = createAppRegistry([clusterModule, computeProfilesModule])
 const root = '/api/v1/platform/compute-profiles'
 const medium: ComputeProfile = {
   ...computeProfile,
@@ -213,6 +215,35 @@ it('keeps the edit when somebody else saved first, and shows their values', asyn
   })
 })
 
+it('asks about a value that somebody else changed too, before it replaces it', async () => {
+  await open('/medium', 'Settings')
+  await type('Name', 'Middle')
+  answer = () => {
+    profiles[1] = { ...medium, displayName: 'Theirs', revision: 8 }
+    return Promise.resolve(problem(409, 'compute-profiles.revision-conflict'))
+  }
+  await press('Save changes')
+  await until(() =>
+    expect(text()).toContain('Somebody changed the name to “Theirs” while you edited it.'),
+  )
+  await press('Save changes')
+  expect(writes).toHaveLength(1)
+  expect(document.activeElement).toBe(button('Use the new value'))
+  await press('Keep mine')
+  answer = () =>
+    Promise.resolve(jsonResponse({ ...profiles[1], displayName: 'Middle', revision: 9 }))
+  await press('Save changes')
+  expect(writes[1].body).toMatchObject({ displayName: 'Middle', revision: 8 })
+})
+
+it('has no change when the types are only chosen in another order', async () => {
+  await open('/medium', 'Settings')
+  await toggle('Web services')
+  expect(button('Save changes').disabled).toBe(false)
+  await toggle('Web services')
+  expect(button('Save changes').disabled).toBe(true)
+})
+
 it('does not let the default profile be turned off or deleted', async () => {
   await open('/standard', 'The default profile cannot be turned off.')
   expect(field('People can choose this profile').disabled).toBe(true)
@@ -384,11 +415,19 @@ it('turns the form off while the cluster takes no new profile', async () => {
   clusters = [
     {
       ...readyCluster,
-      networkPolicy: { ...readyCluster.networkPolicy, readiness: 'EnforcementRequired' },
+      networkPolicy: {
+        ...readyCluster.networkPolicy,
+        enforcement: 'Unsupported',
+        readiness: 'EnforcementRequired',
+      },
     },
   ]
   await open('/new', 'You cannot create a compute profile yet')
-  expect(text()).toContain('PUT /api/v1/platform/deployment-targets/target-1/network-policy')
+  expect(
+    [...main().querySelectorAll('a')]
+      .find((node) => node.textContent === 'Open network isolation')
+      ?.getAttribute('href'),
+  ).toBe('/admin/cluster/network-isolation')
   expect(field('Name').matches(':disabled')).toBe(true)
   expect(button('Create profile').disabled).toBe(true)
 })

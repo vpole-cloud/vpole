@@ -170,6 +170,10 @@ beforeEach(() => {
           persistentVolumeClaims: [],
         })
       )
+    if (url.pathname.endsWith('/usage'))
+      return Promise.resolve(
+        new Response(JSON.stringify({ resources: 0, tenants: 0, deletedResources: 0 })),
+      )
     return http.unhandled(input, init)
   })
   vi.stubGlobal('fetch', withTenantAccess(http.fetch))

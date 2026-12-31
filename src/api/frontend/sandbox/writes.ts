@@ -15,6 +15,7 @@ import type { ResourceIdentity } from '../src/modules/gitops/types'
 import { blockedBy } from './gitOps'
 import { sandboxComputeProfiles } from './computeProfiles'
 import { answerGitHubSetup, gitHubReturn } from './gitHubSetup'
+import { connectedCluster, sandboxCluster } from './platformCluster'
 import type { SandboxResources } from './resources'
 
 /** The answer to one write of the console: its method, path below `/api/v1`, status and body. */
@@ -575,6 +576,26 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
       },
     ],
     ['DELETE', '/platform/compute-profiles/*', 204],
+    ['POST', '/platform/deployment-targets', 201, connectedCluster],
+    ['POST', '/platform/deployment-targets/*/validate', 200, () => sandboxCluster('complete')],
+    [
+      'PUT',
+      '/platform/deployment-targets/*/credentials',
+      200,
+      () => updated(sandboxCluster('no-isolation')),
+    ],
+    [
+      'PUT',
+      '/platform/deployment-targets/*/network-policy',
+      200,
+      () => updated(sandboxCluster('complete')),
+    ],
+    [
+      'PUT',
+      '/platform/deployment-targets/*',
+      200,
+      (r) => ({ ...updated(sandboxCluster('complete')), ...echo(r, 'acceptsWorkloads') }),
+    ],
     [
       'POST',
       '/platform/storage/profiles',

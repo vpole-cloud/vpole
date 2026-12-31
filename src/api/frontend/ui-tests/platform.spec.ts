@@ -42,6 +42,11 @@ test.describe('storage settings fit desktop and phone', () => {
         noResourceGroups(api)
         api.json('GET', '/api/v1/platform/deployment-targets', [deploymentTarget])
         api.json('GET', '/api/v1/platform/storage/profiles', profiles)
+        api.json('GET', '/api/v1/platform/storage/profiles/archive/usage', {
+          resources: 12,
+          tenants: 3,
+          deletedResources: 1,
+        })
         api.json('GET', '/api/v1/platform/storage/observation', {
           deploymentTargetId: deploymentTarget.id,
           connectionVersion: 1,
@@ -93,26 +98,14 @@ test.describe('storage settings fit desktop and phone', () => {
 
 test.describe('editing and copying a storage profile', () => {
   const path = '/api/v1/platform/storage/profiles'
-  const secondTarget = {
-    ...deploymentTarget,
-    id: 'target-2',
-    technicalName: 'edge',
-    displayName: 'Edge cluster',
-    isDefault: false,
-  }
-  const profile = {
-    ...storageProfile,
-    targetMappings: [
-      { deploymentTargetId: 'target-1', storageClassName: 'standard-rwo' },
-      { deploymentTargetId: 'target-2', storageClassName: 'edge-ssd' },
-    ],
-  }
+  const profile = storageProfile
+  const usage = { resources: 12, tenants: 3, deletedResources: 0 }
 
   test.beforeEach(async ({ page, api, signIn }) => {
     await signIn({ ...ada, roles: ['pole-platform-admin'] })
     memberOf(api, alpha)
     noResourceGroups(api)
-    api.json('GET', '/api/v1/platform/deployment-targets', [deploymentTarget, secondTarget])
+    api.json('GET', '/api/v1/platform/deployment-targets', [deploymentTarget])
     api.json('GET', path, [profile])
     api.json('GET', '/api/v1/platform/storage/observation', {
       deploymentTargetId: deploymentTarget.id,
@@ -132,6 +125,7 @@ test.describe('editing and copying a storage profile', () => {
       persistentVolumes: [],
       persistentVolumeClaims: [],
     })
+    for (const id of ['standard', 'spare']) api.json('GET', `${path}/${id}/usage`, usage)
     await page.goto('/admin/storage')
   })
 
@@ -163,25 +157,6 @@ test.describe('editing and copying a storage profile', () => {
       expect(body).not.toHaveProperty(fixed)
   })
 
-  test('explains why a target in use cannot be removed', async ({ page, api }) => {
-    api.problem('PUT', `${path}/standard`, 409, {
-      detail: 'Resources still use the storage profile on a deployment target',
-    })
-    await page
-      .getByTestId('storage-profile-row-standard')
-      .getByRole('button', { name: 'Edit' })
-      .click()
-    await page.getByRole('checkbox', { name: /^Remove Primary cluster/ }).check()
-    await page.getByRole('button', { name: 'Save changes' }).click()
-
-    await expect(
-      page.getByText('Resources still use the storage profile on a deployment target'),
-    ).toBeVisible()
-    expect(api.requestsTo('PUT', `${path}/standard`)[0].body).toMatchObject({
-      targetMappings: [{ deploymentTargetId: 'target-2', storageClassName: 'edge-ssd' }],
-    })
-  })
-
   test('deletes a profile that is not the default and explains a refusal', async ({
     page,
     api,
@@ -198,6 +173,7 @@ test.describe('editing and copying a storage profile', () => {
       .getByRole('button', { name: 'Delete' })
       .click()
     const dialog = page.getByRole('dialog', { name: 'Delete Spare SSD?' })
+    await expect(dialog).toContainText('12 resources in 3 tenants use it.')
     await dialog.getByRole('button', { name: 'Delete profile' }).click()
     await expect(dialog).toContainText('Resources still use the profile')
 
@@ -235,10 +211,7 @@ test.describe('editing and copying a storage profile', () => {
       performanceTier: 'Ultra',
       isDefault: false,
       sizeLimits: profile.sizeLimits,
-      targetMappings: [
-        { deploymentTargetId: 'target-1', storageClassName: 'premium-rwo' },
-        { deploymentTargetId: 'target-2', storageClassName: 'edge-ssd' },
-      ],
+      targetMappings: [{ deploymentTargetId: 'target-1', storageClassName: 'premium-rwo' }],
     })
   })
 })

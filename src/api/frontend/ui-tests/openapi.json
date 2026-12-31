@@ -5680,6 +5680,44 @@
         }
       }
     },
+    "/api/v1/platform/storage/profiles/{Id}/usage": {
+      "get": {
+        "tags": ["PlatformStorage"],
+        "operationId": "GetStorageProfileUsage",
+        "parameters": [
+          {
+            "name": "Id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageProfileUsageDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/platform/storage/profiles/{Id}": {
       "put": {
         "tags": ["PlatformStorage"],
@@ -22125,6 +22163,27 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "StorageProfileUsageDto": {
+        "required": ["resources", "tenants", "deletedResources"],
+        "type": "object",
+        "properties": {
+          "resources": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "tenants": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "deletedResources": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
           }
         }
       },

@@ -21,6 +21,8 @@ const valueLabels: Partial<Record<string, string>> = {
   'no-profile': 'no storage profile',
   'no-target': 'new applications paused',
   'no-isolation': 'network isolation not confirmed',
+  'failed-check': 'cluster does not answer',
+  'no-cluster': 'no cluster connected',
 }
 const optionNames = Object.keys(sandboxOptions) as SandboxOption[]
 

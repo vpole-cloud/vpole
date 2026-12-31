@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Playwright;
 using Pole.Testing;
@@ -49,11 +50,8 @@ public sealed class StorageBrowserE2ETests(
             var page = await BrowserEvidence.NewPageAsync(context);
             // An administrator without a tenant starts on another page of the administration area.
             await fixture.SignInAsync(page, fixture.PlatformAdminUser, "admin/storage");
-            var target = page.GetByLabel("Deployment target", new PageGetByLabelOptions { Exact = true });
             await Assertions.Expect(page.GetByLabel("Display name", new PageGetByLabelOptions { Exact = true }))
                 .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-            var targetId = await target.InputValueAsync();
-            Assert.False(string.IsNullOrWhiteSpace(targetId));
             var name = $"UI volume {Guid.NewGuid():N}"[..22];
             await page.GetByLabel("Technical name", new PageGetByLabelOptions { Exact = true })
                 .FillAsync($"disk-{Guid.NewGuid():N}");
@@ -76,7 +74,7 @@ public sealed class StorageBrowserE2ETests(
                 "disable browser storage profile",
                 token => PlatformTestProfiles.DisableStorageAsync(fixture, id, token));
             var mapping = Assert.Single(profile.GetProperty("targetMappings").EnumerateArray());
-            Assert.Equal(targetId, Text(mapping, "deploymentTargetId"));
+            Assert.Equal(await ReadClusterIdAsync(ct), Text(mapping, "deploymentTargetId"));
             Assert.Equal(storageClass, Text(mapping, "storageClassName"));
             // A successful HTTP response precedes the UI's accepted-write refresh and form reset.
             await Assertions.Expect(page.GetByLabel("Display name", new PageGetByLabelOptions { Exact = true }))
@@ -101,6 +99,15 @@ public sealed class StorageBrowserE2ETests(
             await Assertions.Expect(page.GetByLabel("Description", new PageGetByLabelOptions { Exact = true }))
                 .ToHaveValueAsync("Verified against target inventory");
         });
+    }
+
+    private async Task<string> ReadClusterIdAsync(CancellationToken ct)
+    {
+        using var request = fixture.CreatePlatformAdminRequest(HttpMethod.Get, "/api/v1/platform/deployment-targets");
+        using var response = await fixture.Api.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        var targets = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+        return Text(Assert.Single(targets.EnumerateArray()), "id");
     }
 
     private static async Task<IResponse> SaveProfileAsync(IPage page, string id)

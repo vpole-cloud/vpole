@@ -47,7 +47,6 @@ function matchesGroup(key: readonly unknown[], groupId?: string) {
 }
 /** The compute profiles of the administration area. Its counts of use have no event of their own. */
 function matchesPlatformCompute(key: readonly unknown[], event: RealtimeChange) {
-  if (event.topic === 'deployment-targets') return key[1] === 'clusters'
   return (
     event.topic === 'compute-profiles' &&
     (key[1] === 'inventory' || (key[1] === 'detail' && sameResource(key[2], event)))
@@ -83,6 +82,8 @@ export function matchesPilotQuery(
     return namespace === 'eligibility' && kind === 'deployment-targets'
   if (event.topic === 'storage-eligibility')
     return namespace === 'eligibility' && kind === 'storage-profiles'
+  if (namespace === 'platform-cluster')
+    return meta?.privileged === true && event.topic === 'deployment-targets'
   if (namespace === 'platform-compute')
     return meta?.privileged === true && matchesPlatformCompute(key, event)
   if (event.topic === 'storage-profiles' || event.topic === 'deployment-targets')
@@ -90,6 +91,7 @@ export function matchesPilotQuery(
       meta?.privileged === true &&
       namespace === 'platform-storage' &&
       (kind === 'inventory' ||
+        kind === 'coverage' ||
         (event.topic === 'deployment-targets' &&
           kind === 'discovery' &&
           sameResource(resourceId, event)))

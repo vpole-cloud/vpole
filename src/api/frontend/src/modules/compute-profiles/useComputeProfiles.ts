@@ -1,11 +1,9 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { fetchPlatformDeploymentTargets } from '../../api'
-import { useApiScope } from '../../data/useApiScope'
+import { usePlatformScope } from '../../data/usePlatformScope'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
-import { useAppServices } from '../../shell/AppContext'
 import { computeProfilesApi } from './api'
 import { describeReplacedDefault } from './model'
 import type { ComputeProfile, CreateComputeProfileInput, UpdateComputeProfileInput } from './types'
@@ -14,14 +12,8 @@ import type { ComputeProfile, CreateComputeProfileInput, UpdateComputeProfileInp
 const namespace = 'platform-compute'
 
 function usePlatformApi() {
-  const { api } = useAppServices()
-  // Without the tenant: its switch changes nothing here, and no request may name it.
-  const origin = useApiScope({ baseUrl: api.baseUrl, token: api.token, privileged: true })
-  return {
-    baseUrl: api.baseUrl,
-    origin,
-    client: computeProfilesApi(api.baseUrl, origin.credential),
-  }
+  const { baseUrl, origin } = usePlatformScope()
+  return { baseUrl, origin, client: computeProfilesApi(baseUrl, origin.credential) }
 }
 
 export function useComputeProfilePage(pageNumber: number, pageSize: number) {
@@ -62,17 +54,6 @@ export function useComputeProfileUsage(id: string) {
     key: [namespace, 'usage', id],
     privileged: true,
     load: (signal) => client.usage(id, signal),
-  })
-}
-
-export function useClusters() {
-  const { baseUrl, origin } = usePlatformApi()
-  return useScopedQuery({
-    scope: [baseUrl, undefined],
-    key: [namespace, 'clusters'],
-    privileged: true,
-    realtime: [{ topic: 'deployment-targets' }],
-    load: (signal) => fetchPlatformDeploymentTargets(baseUrl, origin.credential(), signal),
   })
 }
 

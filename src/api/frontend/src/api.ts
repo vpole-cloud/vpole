@@ -13,7 +13,7 @@ export type { ResourceOperationsFilter } from './modules/operations/api'
 export {
   fetchStorageObservation,
   fetchStorageProfiles,
-  fetchPlatformDeploymentTargets,
+  fetchStorageProfileUsage,
   fetchKubernetesStorageClasses,
   fetchKubernetesPersistentVolumes,
   fetchKubernetesPersistentVolumeClaims,

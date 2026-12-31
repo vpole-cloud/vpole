@@ -12,11 +12,11 @@ import type {
   StorageProfile,
   CreateStorageProfileInput,
   UpdateStorageProfileInput,
-  PlatformDeploymentTarget,
   KubernetesStorageClass,
   KubernetesPersistentVolume,
   KubernetesPersistentVolumeClaim,
   StorageObservation,
+  StorageProfileUsage,
 } from './storageTypes'
 
 export async function fetchStorageProfiles(
@@ -30,15 +30,17 @@ export async function fetchStorageProfiles(
   })
 }
 
-export async function fetchPlatformDeploymentTargets(
+/** Counts over all tenants. The role of the reader names none of them. */
+export async function fetchStorageProfileUsage(
   apiBaseUrl: string,
+  id: string,
   token?: string,
   signal?: AbortSignal,
 ) {
-  return fetchJson<PlatformDeploymentTarget[]>(`${apiBaseUrl}/api/v1/platform/deployment-targets`, {
-    headers: buildHeaders(token),
-    signal,
-  })
+  return fetchJson<StorageProfileUsage>(
+    `${apiBaseUrl}/api/v1/platform/storage/profiles/${encodeURIComponent(id)}/usage`,
+    { headers: buildHeaders(token), signal },
+  )
 }
 
 export async function fetchKubernetesStorageClasses(

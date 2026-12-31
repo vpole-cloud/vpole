@@ -35,4 +35,8 @@
         <ProjectReference Include="../../src/features/WebServices/WebServices.Domain/WebServices.Domain.csproj"/>
     </ItemGroup>
 
+    <ItemGroup>
+        <!-- A lab test runs the commands of this Guide article. -->
+        <None Include="../../src/api/frontend/src/modules/cluster/guide/network-isolation.md" Link="network-isolation.md" CopyToOutputDirectory="PreserveNewest"/>
+    </ItemGroup>
 </Project>
