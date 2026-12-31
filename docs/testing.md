@@ -229,6 +229,12 @@ than CSS, and assert layout invariants (`ui-tests/support/layout.ts`) instead of
 wait for the console redesign. A test waits for the visible result of a scroll, resize or redraw,
 never for a frame or a fixed time, and expects an order of items only when the server promises it. Only
 a test that proves that nothing moved may wait for frames, as `ui-tests/live-log.spec.ts` does.
+
+One green run does not show that a browser test is free of races. Before the pull request, repeat each spec file
+with new or changed tests, for example
+`npm run test:ui -- ui-tests/shell.spec.ts --repeat-each=5`. If one repetition fails, look for what the test
+does not wait for. A common case is a menu that opens before the data for its items has been read.
+
 Each module spec has a desktop and phone, light and dark matrix of its
 screens and notable states: the page fits the viewport, text reaches WCAG 4.5:1 contrast, the
 link of the open section stays visible, and long values wrap or scroll within their region. Keep
