@@ -18,7 +18,6 @@ using Xunit;
 namespace Pole.Tests.Integration.GitOps;
 
 /// <summary>The lists of a group read from the registration that a resource is deleted. The owner writes it there.</summary>
-[Collection(IntegrationTestCollection.Global)]
 public sealed class DeletedResourceRegistrationTests(
     MongoReplicaSetFixture fixture
 ) : SeaweedFSCommandTestBase(fixture)
