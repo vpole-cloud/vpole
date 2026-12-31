@@ -556,6 +556,27 @@ it('observes a changing group at most every ten seconds', async () => {
   expect(observationReads()).toHaveLength(2)
 })
 
+it.each([
+  ['pole/postgresql', 'The container stops soon after each start. Its logs may say why.'],
+  // No page of SeaweedFS shows its logs.
+  ['pole/seaweedfs', 'The container stops soon after each start.'],
+])('explains an instance of %s that keeps stopping', async (type, text) => {
+  resources = [registration('orders', type)]
+  connections = []
+  observations['orders-deployment'] = {
+    observation: {
+      ...ready,
+      ready: false,
+      readyReplicas: 0,
+      pods: [{ name: 'pod', ready: false, restartCount: 3, reasons: ['CrashLoopBackOff'] }],
+    } as unknown as WorkloadObservation,
+  }
+  await open('/resource-groups/group')
+  const problem = main().querySelector('[aria-label="Needs attention"]')!.textContent
+  expect(problem).toContain(`orders is not ready${text}`)
+  expect(problem!.includes('logs')).toBe(text.includes('logs'))
+})
+
 it('keeps the states it knows when a resource is added, and does not read again at once', async () => {
   observations['orders-deployment'] = {
     observation: {

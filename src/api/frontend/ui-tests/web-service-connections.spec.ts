@@ -18,6 +18,7 @@ import {
   availableStorageProfile,
   postgresCluster,
   resourceGroup,
+  running,
   serviceWorkspace,
   webService,
 } from './support/resources'
@@ -957,6 +958,22 @@ test('a reader sees the connections and no action', async ({ page, api }) => {
   await expect(page.getByRole('main')).toContainText(
     'Your access does not allow changing the connections of this service.',
   )
+})
+
+test('a service without ports says that nothing can reach it, and offers no connection', async ({
+  page,
+  api,
+}) => {
+  world(api, { networks: [], bound: [], service: base })
+  const worker = { ...webService('svc-worker', group), name: 'mail-worker' }
+  running(api, 'pole/web-service', worker, group.id, [worker.placement])
+  await page.goto(
+    `/web-services/${base.id}/connections/new?type=pole%2Fweb-service&resource=${worker.id}`,
+  )
+  const fields = form(page, worker.name)
+  await expect(fields).toContainText('mail-worker has no port that another resource can reach.')
+  await expect(fields.getByRole('button', { name: 'Connect', exact: true })).toBeDisabled()
+  await expect(fields.getByRole('button', { name: 'Cancel' })).toBeEnabled()
 })
 
 test('variables of a connection that is gone are removed before anything else', async ({

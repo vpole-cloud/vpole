@@ -42,6 +42,12 @@ it('says once that starting instances wait for their network rules and need no a
   )
 })
 
+it('explains an instance that stops with an error, above the code of the reason', async () => {
+  expect(await instances({ ready: false, reasons: ['Error'] })).toContain(
+    'The container stopped with an error. Its logs may say why.Error',
+  )
+})
+
 it('says nothing about network rules when the instance is ready or has an error', async () => {
   const reasons = ['WaitingForNetworkPolicy']
   expect(await instances({ ready: true, reasons })).not.toContain('network rules')

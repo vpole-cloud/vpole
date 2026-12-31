@@ -4,6 +4,7 @@
 import { fieldName, fromTo } from '../audit/fields'
 import type { ResourcePlacement, WorkloadObservation } from '../operations/types'
 import { deploymentStatus, podErrors } from '../operations/deploymentStatus'
+import { kubernetesReason } from '../../ui/workloadReasons'
 import { instanceReason } from './instanceReasons'
 import type { ProbeConfig } from './types'
 import type { ChangeStep, RollbackAvailability, WebServiceChange } from './changeTypes'
@@ -172,14 +173,14 @@ export const isPending = ({ build, release }: WebServiceChange) =>
     : build?.progress === 'Queued' || build?.progress === 'Running'
 
 /** Why the instances of the current release are not ready, in the words of the other pages. */
-export const instanceProblems = (observed: Observed | null) => [
-  ...new Set(
-    (observed?.pods ?? [])
-      .filter((pod) => pod.currentGeneration)
-      .flatMap(podErrors)
-      .map(instanceReason),
-  ),
-]
+export function instanceProblems(observed: Observed | null) {
+  const codes = new Set(
+    (observed?.pods ?? []).filter((pod) => pod.currentGeneration).flatMap(podErrors),
+  )
+  // The same container has one after the other, so two instances would say the same twice.
+  if (codes.has('CrashLoopBackOff')) codes.delete('Error')
+  return [...new Set([...codes].map((code) => kubernetesReason(code) ?? instanceReason(code)))]
+}
 
 /** What the readiness check of a running instance still waits for; null when that is not the reason. */
 export function unansweredProbe(observed: Observed | null, probe: ProbeConfig | null | undefined) {

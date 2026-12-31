@@ -34,6 +34,7 @@ export function RunningInstances({
         {Array.from({ length: count }, (_, index) => {
           const pod = names.at(index)
           const [error] = pod ? podErrors(pod) : []
+          const meaning = error && kubernetesReason(error)
           const [state, Icon, word] = pod?.ready
             ? (['ready', CheckIcon, 'Ready'] as const)
             : error
@@ -46,7 +47,7 @@ export function RunningInstances({
                 <Icon />
                 {word}
               </span>
-              {error && kubernetesReason(error) && <span>{kubernetesReason(error)}</span>}
+              {meaning && <span>{meaning}</span>}
               {error && <span>{explain(error)}</span>}
             </li>
           )

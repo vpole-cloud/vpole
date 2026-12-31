@@ -682,7 +682,14 @@ describe('Overview', () => {
     server.pods = [pod({ ready: false, reasons: ['CrashLoopBackOff'] })]
     await open(overview())
     expect(facts()).toEqual([expect.stringMatching(/^Newest release14/)])
-    expect(panel('Running now')).toContain('Release 14 does not start: ')
+    const why = 'The container stops soon after each start. Its logs may say why.'
+    expect(panel('Running now')).toContain(`Release 14 does not start: ${why}`)
+    server.pods = [pod({ ready: false, reasons: ['Error'] })]
+    await open(overview())
+    const error = 'The container stopped with an error. Its logs may say why.'
+    expect(panel('Running now')).toContain(`Release 14 does not start: ${error}`)
+    await open(`/web-services/${server.service.id}/deployments`)
+    expect(main()).toContain(error)
     server.pods = [old({ releaseId: null }), pod({ name: 'new', ready: false })]
     await open(overview())
     expect(facts()).toEqual([expect.stringMatching(/^Newest release14/)])
