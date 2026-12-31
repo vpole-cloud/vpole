@@ -18,6 +18,7 @@ using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Application.Jobs;
 using Pole.Features.ResourceConnections.Application.Kubernetes;
 using Pole.Features.ResourceConnections.Application.Reconciliation;
+using Pole.Features.ResourceConnections.Application.Recovery;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.ResourceDeployments.Domain;
@@ -541,6 +542,34 @@ public sealed class SuspendedConnectionTests(
         Assert.All(
             Assert.IsType<SuspendedResourceConnection>((await ConnectionAsync()).Lifecycle).Targets,
             target => Assert.IsType<CompletedConnectionCleanup>(target.Status));
+    }
+
+    [Fact]
+    public async Task A_connection_that_fails_does_not_stop_the_recovery_of_the_others()
+    {
+        var (source, destination) = await ConnectedServicesAsync();
+        await SuspendAsync(source);
+        await DbContext.ResourceDeployments.DeleteManyAsync(item => item.ResourceId == destination.Id);
+        await RestoreAsync(source);
+        var waiting = await ConnectionAsync();
+        var attempts = 0;
+        LoadResourceConnectionRecoveryPage twice = (
+            afterId, _,
+            _) => Task.FromResult<IReadOnlyList<ResourceConnection>>(afterId is null ? [waiting, waiting] : []);
+        ResumeResourceConnection resume = (_, _) => ++attempts == 1
+            ? throw new InvalidOperationException("The first connection cannot be opened.")
+            : Task.CompletedTask;
+        IResourceConnectionPolicyTarget cluster = new FakePolicyTarget();
+
+        await ActivatorUtilities.CreateInstance<ResourceConnectionRecoveryJob>(
+                Services,
+                twice,
+                resume,
+                ActivatorUtilities.CreateInstance<ResourceConnectionReconciler>(Services, cluster),
+                cluster)
+            .RecoverAsync();
+
+        Assert.Equal(2, attempts);
     }
 
     private async Task RecoverAsync()

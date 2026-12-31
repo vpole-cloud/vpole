@@ -29,7 +29,7 @@ public sealed record ConnectedResourceDto(
 
 /// <param name="Status">
 ///     One status for every place of the connection: <c>Pending</c>, <c>Applied</c>, <c>Failed</c> when it fails in one
-///     of them, or <c>Deleting</c>.
+///     of them, <c>Suspended</c> while it waits for the restore of a deleted end, or <c>Deleting</c>.
 /// </param>
 /// <param name="FailureCode">The first failure among the places, also while the connection is being deleted.</param>
 public sealed record ResourceGroupConnectionDto(

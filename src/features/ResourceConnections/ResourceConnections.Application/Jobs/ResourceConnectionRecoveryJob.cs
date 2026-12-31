@@ -35,7 +35,7 @@ public sealed class ResourceConnectionRecoveryJob(
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (connection.Lifecycle is SuspendedResourceConnection { WaitsForRestore: false })
-                    await resume(connection, cancellationToken);
+                    await TryResumeAsync(connection, cancellationToken);
                 await reconciler.ReconcileAsync(
                     connection.TenantId,
                     connection.Id,
@@ -65,6 +65,23 @@ public sealed class ResourceConnectionRecoveryJob(
             }
 
             afterId = page[^1].Id;
+        }
+    }
+
+    /// <summary>One connection that cannot be opened must not stop the cleanup of all others.</summary>
+    private async Task TryResumeAsync(ResourceConnection connection, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await resume(connection, cancellationToken);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(
+                exception,
+                "Suspended connection {ConnectionId} of tenant {TenantId} could not be opened again.",
+                connection.Id,
+                connection.TenantId);
         }
     }
 }
