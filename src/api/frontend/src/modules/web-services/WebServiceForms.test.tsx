@@ -323,7 +323,9 @@ const configurationIsDirty = () =>
 const setting = (label: string) =>
   [...container.querySelectorAll('.field')]
     .find((field) => visible(field) && field.querySelector('.field__label')?.textContent === label)!
-    .querySelector<HTMLInputElement | HTMLSelectElement>('input, select')!
+    .querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+      'input, select, textarea',
+    )!
 const textInput = (placeholder: string) =>
   [...container.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].find(
     (node) => visible(node) && node.placeholder === placeholder,
@@ -1777,6 +1779,45 @@ describe('a service that was made through the API', () => {
     expect(visibleText()).toContain('a value is empty or has several lines.')
     await fill(setting('Tag'), 'new-tag')
     expect(await saved()).toMatchObject(start)
+  })
+
+  it('keeps the question about a command that somebody replaced by one with several lines', async () => {
+    const script = ['sh', '-c', 'first\nsecond']
+    const check = { ...probe('/ready', '8080', 5), http: undefined, command: ['check'] }
+    const checks = { startup: check, liveness: check, readiness: check }
+    const start = { command: ['node'], args: ['work'], userId: null }
+    const serverHas = async (activeRevision: number, change: Partial<WebService['spec']>) => {
+      records.set(service.id, {
+        ...service,
+        activeRevision,
+        configurationRevision: activeRevision,
+        spec: { ...spec, ...start, probes: checks, ...change },
+      })
+      await reread()
+    }
+    const fields = () => [...container.querySelectorAll('textarea')].filter(visible)
+    await serverHas(2, {})
+    await openAdvanced()
+    await fill(
+      fields().find((field) => field.value === 'node')!,
+      'mine',
+    )
+    await serverHas(3, { command: script })
+    expect(fields().map((field) => field.value)).toContain('mine')
+    await click('Use the new value')
+    expect(fields().map((field) => field.value)).not.toContain('mine')
+    expect(visibleText()).toContain('a value is empty or has several lines.')
+
+    await fill(
+      fields().find((field) => field.value === 'check')!,
+      'my-check',
+    )
+    const other = { ...check, command: script }
+    await serverHas(4, { probes: { startup: other, liveness: other, readiness: other } })
+    expect(fields().map((field) => field.value)).toContain('my-check')
+    await click('Keep mine')
+    const { probes } = await saved()
+    expect(probes.readiness?.command).toEqual(['my-check'])
   })
 
   it('gives no port to a service without one', async () => {

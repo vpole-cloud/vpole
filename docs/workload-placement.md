@@ -227,11 +227,12 @@ without these permissions its cells become unavailable while the target still sh
   instances need the API.
 - Images that Pole chooses (Redis, SeaweedFS, managed-database probes) and Functions use a read-only root
   filesystem. WebServices do not, because ordinary images write to theirs.
-- A WebService image must set a numeric non-root `USER`, for example `USER 1000`. Kubernetes cannot verify a
-  user name. Such an image can still listen on a port below 1024.
+- A WebService runs as a numeric non-root user: the `USER` of its image, for example `USER 1000`, or its own
+  [`userId`](../src/features/WebServices/README.md#command-arguments-and-user). Kubernetes cannot verify a user name.
+  Such a service can still listen on a port below 1024.
 
-An image that breaks the last rule does not start. The workload's pods and events report `ImageRunsAsRoot` or
-`ImageUserNotNumeric`, and the console explains what to change in the Dockerfile.
+Without such a user, the service does not start. The workload's pods and events report `ImageRunsAsRoot` or
+`ImageUserNotNumeric`, and the console explains both ways: set the user ID, or change the Dockerfile.
 
 ### Object names and owners
 

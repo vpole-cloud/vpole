@@ -102,6 +102,12 @@ const kindOf = (probe: ProbeConfig | null | undefined): ProbeKind =>
 /** Whether a field with one argument in each line can show the command. Only the API writes another one. */
 export const fitsLines = (command: readonly string[] | null | undefined) =>
   (command ?? []).every((argument) => argument.trim() && !/[\r\n]/.test(argument))
+/**
+ * Whether a page has no field for a command. It needs one while the text is edited: somebody can save such a command
+ * meanwhile, and then the reader has to choose between the two.
+ */
+export const isOnlyForApi = (command: readonly string[] | null | undefined, text: string) =>
+  !fitsLines(command) && text === (command ?? []).join('\n')
 const linesOf = (text: string) => text.split(/\r?\n/).filter((line) => line.trim())
 
 export function savedSettings({ spec, exposure, placement }: WebService): Settings {
@@ -609,7 +615,8 @@ export function settingText(
   if (name === 'listens') return value ? 'answers requests' : 'works in the background'
   if (/Kind$/.test(name)) return kindText[value as ProbeKind]
   if (name === 'computeProfileId') return profileName(String(value))
-  if (name === 'userId') return String(value) || 'the one of the image'
+  if (name === 'userId' || name === 'command') return String(value) || 'the one of the image'
+  if (name === 'args') return String(value) || 'those of the image'
   return String(value) || 'none'
 }
 

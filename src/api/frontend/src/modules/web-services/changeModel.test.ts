@@ -108,6 +108,9 @@ describe('the title of a change', () => {
       'Change instances from 1 to 2, and 1 more',
     )
     expect(update([{ field: 'environmentVariables', values: null }])).toMatch(/^Change \S/)
+    expect(['command', 'args', 'userId'].map((field) => update([{ field, values: null }]))).toEqual(
+      ['Change command', 'Change arguments', 'Change user ID'],
+    )
     expect(update(null)).toBe('Change the configuration')
   })
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Notice } from '../../ui/components'
-import { fitsLines, type Settings } from './configurationDraft'
+import { isOnlyForApi, type Settings } from './configurationDraft'
 import type { CheckFields } from './HealthCheckFields'
 import type { WebServiceSpec } from './types'
 
@@ -19,7 +19,7 @@ export function StartFields({
   fields: Pick<CheckFields, 'text'>
 }) {
   const lines = (label: string, name: 'command' | 'args', hint: string) =>
-    canEdit && !fitsLines(spec[name]) ? (
+    canEdit && isOnlyForApi(spec[name], settings[name]) ? (
       <p>{label}: a value is empty or has several lines. Only the API changes it.</p>
     ) : (
       text(label, [name], { lines: true, hint })

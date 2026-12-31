@@ -201,7 +201,7 @@ its token. Redeploy and rollback repeat a stored configuration instead of taking
 
 ## Image requirements
 
-An image must run as a numeric non-root user; see [pod security](../../../docs/workload-placement.md#pod-security).
+An application must run as a numeric non-root user; see [pod security](../../../docs/workload-placement.md#pod-security).
 For example, use `nginxinc/nginx-unprivileged` instead of the stock `nginx` image. An image with a named user, such as
 `USER node`, needs `userId`.
 

@@ -73,7 +73,7 @@ public sealed class WebServiceProcessValidationTests
             .GetRawText()
             .Replace("1000", "2147483648", StringComparison.Ordinal);
 
-        Assert.ThrowsAny<Exception>(() => WebServiceDeclarations.NormalizeAndValidate(JsonElement.Parse(spec)));
+        Assert.ThrowsAny<JsonException>(() => WebServiceDeclarations.NormalizeAndValidate(JsonElement.Parse(spec)));
     }
 
     [Fact]
