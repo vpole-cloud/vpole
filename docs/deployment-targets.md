@@ -477,6 +477,11 @@ There is no time limit, because vPole learns nothing new while it waits. When th
 decides. With the default pauses between attempts this can take up to about 30 minutes. When a check ends for this
 reason and functions may keep serving, the log of vPole has a warning with `resource-deployment-no-answer`.
 
+**Known limit.** A check can find a changed egress, gateway or metrics policy of a function, and vPole can stop or crash
+before it saves that. If the cluster then does not answer either, vPole does not know about the change, and the function
+keeps serving until the cluster answers a check. Stopping after every interrupted check would close this gap, but an
+outage also interrupts checks, so it would stop functions in every outage.
+
 Web services and databases serve without vPole, so a failed check does not stop them.
 
 ## NetworkPolicy enforcement readiness
