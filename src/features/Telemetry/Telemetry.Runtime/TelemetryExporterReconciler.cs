@@ -207,7 +207,7 @@ public sealed class TelemetryExporterReconciler(
         var destinations = new List<TelemetryExporterDestination>();
         var revisions = new Dictionary<string, long>(StringComparer.Ordinal);
         var denied = new List<string>();
-        foreach (var route in routes)
+        foreach (var route in routes.Destinations)
         {
             var id = route.Destination.DestinationId;
             TelemetryDestinationCredentials? credentials;
@@ -237,13 +237,19 @@ public sealed class TelemetryExporterReconciler(
                     new TelemetryExporterResources(
                         route.LogResourceIds,
                         route.MetricResourceIds,
-                        route.TraceResourceIds)));
+                        route.TraceResourceIds),
+                    new TelemetryExporterGroups(
+                        route.TenantId,
+                        route.LogGroupIds,
+                        route.MetricGroupIds,
+                        route.TraceGroupIds)));
         }
 
         state = state.Revoke(revisions.Keys);
         var storage = StorageBytes(statefulSet, settings);
         var configuration = TelemetryExporterConfiguration.Create(
             destinations,
+            routes.OwnChoiceResourceIds,
             storage,
             await HistoryAsync(cluster, state, destinations, revisions, ct));
         state = state with
@@ -281,9 +287,9 @@ public sealed class TelemetryExporterReconciler(
         var signals = destinations.ToDictionary(
             destination => destination.DestinationId,
             destination => new TelemetryDestinationSignals(
-                !destination.Resources.Logs.IsEmpty,
-                !destination.Resources.Metrics.IsEmpty,
-                !destination.Resources.Traces.IsEmpty),
+                destination.SendsLogs,
+                destination.SendsMetrics,
+                destination.SendsTraces),
             StringComparer.Ordinal);
         state = state.Start(
             content,

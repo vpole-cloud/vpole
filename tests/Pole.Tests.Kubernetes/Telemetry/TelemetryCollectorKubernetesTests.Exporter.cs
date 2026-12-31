@@ -137,7 +137,7 @@ public sealed partial class TelemetryCollectorKubernetesTests
         var reconciler = new TelemetryExporterReconciler(
             _ => Task.FromResult<LookupDefaultDeploymentTargetOutcome>(target),
             new Clients(Kubernetes),
-            _ => Task.FromResult<IReadOnlyList<TelemetryRoute>>(routes),
+            _ => Task.FromResult(new TelemetryRoutes(routes, [])),
             Options.Create(ExporterOptions(export)),
             clock,
             NullLogger<TelemetryExporterReconciler>.Instance);
@@ -502,6 +502,9 @@ public sealed partial class TelemetryCollectorKubernetesTests
                 ImmutableDictionary<string, string>.Empty.Add("x-token", token),
                 null),
             [ObjectId.GenerateNewId().ToString()],
+            [],
+            [],
+            [],
             [],
             []);
     }

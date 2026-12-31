@@ -29,6 +29,7 @@ public sealed class TelemetryExporterReconcilerTests
     private readonly Clock clock = new();
     private readonly FakeKubernetesApi cluster;
     private List<TelemetryRoute> routes = [];
+    private List<string> ownChoices = [];
     private NetworkPolicyReadiness readiness = NetworkPolicyReadiness.EnforcementAttested;
     private bool installed = true;
     private bool connected = true;
@@ -77,6 +78,36 @@ public sealed class TelemetryExporterReconcilerTests
         Assert.Equal(new TelemetryExporterPassResult(false, true), await RunAsync());
 
         Assert.Equal(writes, Writes());
+    }
+
+    /// <summary>Also with the same destination: only its resources and groups have changed.</summary>
+    [Fact]
+    public async Task A_choice_and_a_removed_default_reach_the_exporter_with_the_next_revision()
+    {
+        var chosen = Route(1, "one");
+        routes = [chosen with { LogGroupIds = [Id(4_000)] }];
+        await RollOutAsync();
+        Assert.True(Mentions(Id(4_000)));
+
+        ownChoices = [Id(20_000)];
+        await RunAsync();
+        Assert.Equal(2, Revision());
+        Assert.True(Mentions(Id(20_000)));
+        CompleteRollout();
+        await RunAsync(mayReplace: false);
+
+        routes = [chosen];
+        ownChoices = [];
+        await RunAsync();
+        Assert.Equal(3, Revision());
+        CompleteRollout();
+        await RunAsync(mayReplace: false);
+        Assert.False(Mentions(Id(4_000)));
+        return;
+
+        bool Mentions(string id) => cluster.List<V1Secret>()
+            .SelectMany(secret => secret.Data.Values)
+            .Any(data => Encoding.UTF8.GetString(data).Contains(id, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -746,7 +777,7 @@ public sealed class TelemetryExporterReconcilerTests
         var reconciler = new TelemetryExporterReconciler(
             _ => Task.FromResult(DefaultTarget()),
             new Clients(client),
-            _ => Task.FromResult<IReadOnlyList<TelemetryRoute>>([.. routes]),
+            _ => Task.FromResult(new TelemetryRoutes([.. routes], [.. ownChoices])),
             Options.Create(new TelemetryExporterOptions()),
             clock,
             NullLogger<TelemetryExporterReconciler>.Instance);
@@ -885,6 +916,9 @@ public sealed class TelemetryExporterReconcilerTests
                 ["authorization"])),
         credentials,
         [Id(10_000 + id)],
+        [],
+        [],
+        [],
         [],
         []);
 

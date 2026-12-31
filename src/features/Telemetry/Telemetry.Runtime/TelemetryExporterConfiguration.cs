@@ -44,6 +44,12 @@ public sealed record TelemetryExporterConfiguration(
     private const string Logs = "logs";
     private const string Metrics = "metrics";
     private const string Traces = "traces";
+    private const string ResourceId = "vpole.resource.id";
+    private const string ResourceGroupId = "vpole.resource_group.id";
+    private const string TenantId = "vpole.tenant.id";
+
+    /// <summary>The pipeline of a signal for data that no destination may get.</summary>
+    private const string Dropped = "dropped";
 
     // A full queue needs up to 2.3 times its size on disk, and its file never becomes smaller.
     private const int StorageShare = 3;
@@ -55,12 +61,15 @@ public sealed record TelemetryExporterConfiguration(
     public static int MaximumQueues(long storageBytes) => (int)(storageBytes / StorageShare / MinimumQueueBytes);
 
     /// <param name="destinations">
-    ///     Destinations of all tenants whose credentials may be used. One without resources is left out.
+    ///     Destinations of all tenants whose credentials may be used. One that no resource and no group uses is left
+    ///     out.
     /// </param>
+    /// <param name="ownChoices">Resources that do not follow the default of their group.</param>
     /// <param name="storageBytes">Size of the volume that holds all queues.</param>
     /// <param name="history">What the exporter used before.</param>
     public static TelemetryExporterConfiguration Create(
         IEnumerable<TelemetryExporterDestination> destinations,
+        IEnumerable<string> ownChoices,
         long storageBytes,
         TelemetryExporterHistory history)
     {
@@ -78,7 +87,16 @@ public sealed record TelemetryExporterConfiguration(
                 [Metrics] = Ids(destination.Resources.Metrics),
                 [Traces] = Ids(destination.Resources.Traces),
             };
-            string[] signals = [.. resources.Where(signal => signal.Value.Length > 0).Select(signal => signal.Key)];
+            var groups = new Dictionary<string, string[]>(StringComparer.Ordinal)
+            {
+                [Logs] = Ids(destination.Groups?.Logs ?? []),
+                [Metrics] = Ids(destination.Groups?.Metrics ?? []),
+                [Traces] = Ids(destination.Groups?.Traces ?? []),
+            };
+            string[] signals =
+            [
+                .. resources.Keys.Where(signal => resources[signal].Length > 0 || groups[signal].Length > 0)
+            ];
             if (signals.Length == 0)
                 continue;
 
@@ -91,7 +109,13 @@ public sealed record TelemetryExporterConfiguration(
             if (problem is { } reason)
                 rejected.Add(new RejectedTelemetryDestination(id, reason));
             else
-                accepted.Add(new Exporter(id, entry, resources));
+                accepted.Add(
+                    new Exporter(
+                        id,
+                        entry,
+                        resources,
+                        destination.Groups is { } used ? Id(used.TenantId) : null,
+                        groups));
         }
 
         var queueBytes = Math.Clamp(
@@ -100,8 +124,9 @@ public sealed record TelemetryExporterConfiguration(
             MaximumQueueBytes);
         var files = new Dictionary<string, string>(StringComparer.Ordinal) { ["base.json"] = Base().ToJsonString() };
         AddDestinations(files, accepted, queueBytes);
+        var exceptions = Ids(ownChoices);
         foreach (var signal in (string[])[Logs, Metrics, Traces])
-            files[$"{signal}.json"] = Signal(signal, accepted).ToJsonString();
+            files[$"{signal}.json"] = Signal(signal, accepted, exceptions).ToJsonString();
         return new TelemetryExporterConfiguration(
             files,
             queues,
@@ -293,27 +318,42 @@ public sealed record TelemetryExporterConfiguration(
     ///     the destination does, so a full queue drops data of that destination. Without it the agent would get the error
     ///     and send the whole request again, with the data of other destinations in it. Small requests are joined after the
     ///     queue, where a crash cannot lose them.
+    ///     <para>
+    ///         The first condition that matches decides. The groups come last, for resources that the exporter does not know.
+    ///         So a resource with a choice of its own has to be caught before them, also when its destination is left out.
+    ///     </para>
     /// </remarks>
-    private static JsonObject Signal(string signal, List<Exporter> exporters)
+    private static JsonObject Signal(
+        string signal,
+        List<Exporter> exporters,
+        string[] ownChoices)
     {
-        var routed = exporters.Where(exporter => exporter.Resources[signal].Length > 0).ToArray();
+        var chosen = exporters.Where(exporter => exporter.Resources[signal].Length > 0).ToArray();
+        var defaults = exporters.Where(exporter => exporter.Groups[signal].Length > 0).ToArray();
         // An empty routing table is an error, and without a pipeline the senders would keep the data and try again.
-        if (routed.Length == 0)
+        if (chosen.Length == 0 && defaults.Length == 0)
             return Service(new JsonObject { [signal] = Pipeline("otlp", "nop") });
 
         var table = new JsonArray();
         var pipelines = new JsonObject { [signal] = Pipeline("otlp", $"routing/{signal}", "memory_limiter") };
-        foreach (var exporter in routed)
+        foreach (var exporter in chosen)
+            Route(Matches(ResourceId, exporter.Resources[signal]), exporter.Id);
+        string[] dropped = defaults.Length == 0
+            ? []
+            : [.. ownChoices.Except(chosen.SelectMany(exporter => exporter.Resources[signal]), StringComparer.Ordinal)];
+        if (dropped.Length > 0)
         {
-            table.Add(
-                (JsonNode)new JsonObject
-                {
-                    ["condition"] = Literal(
-                        $"IsMatch(resource.attributes[\"vpole.resource.id\"], \"^({string.Join('|', exporter.Resources[signal])})$\")"),
-                    ["pipelines"] = new JsonArray($"{signal}/{exporter.Id}"),
-                });
-            pipelines[$"{signal}/{exporter.Id}"] = Pipeline($"routing/{signal}", exporter.Name, "batch");
+            Route(Matches(ResourceId, dropped), Dropped);
+            pipelines[$"{signal}/{Dropped}"] = Pipeline($"routing/{signal}", "nop");
         }
+
+        // The labels of the pod give both IDs, so nothing leaves its tenant.
+        foreach (var exporter in defaults)
+            Route(
+                $"{Attribute(TenantId)} == \"{exporter.TenantId}\" and {Matches(ResourceGroupId, exporter.Groups[signal])}",
+                exporter.Id);
+        foreach (var exporter in chosen.Union(defaults))
+            pipelines[$"{signal}/{exporter.Id}"] = Pipeline($"routing/{signal}", exporter.Name, "batch");
 
         var configuration = Service(pipelines);
         configuration["connectors"] = new JsonObject
@@ -321,7 +361,19 @@ public sealed record TelemetryExporterConfiguration(
             [$"routing/{signal}"] = new JsonObject { ["table"] = table },
         };
         return configuration;
+
+        void Route(string condition, string pipeline) => table.Add(
+            (JsonNode)new JsonObject
+            {
+                ["condition"] = Literal(condition),
+                ["pipelines"] = new JsonArray($"{signal}/{pipeline}"),
+            });
     }
+
+    private static string Attribute(string name) => $"resource.attributes[\"{name}\"]";
+
+    private static string Matches(string attribute, string[] ids) =>
+        $"IsMatch({Attribute(attribute)}, \"^({string.Join('|', ids)})$\")";
 
     private static JsonObject Service(JsonObject pipelines) =>
         new() { ["service"] = new JsonObject { ["pipelines"] = pipelines } };
@@ -368,7 +420,9 @@ public sealed record TelemetryExporterConfiguration(
     private sealed record Exporter(
         string Id,
         TelemetryExporterEntry Entry,
-        IReadOnlyDictionary<string, string[]> Resources
+        IReadOnlyDictionary<string, string[]> Resources,
+        string? TenantId,
+        IReadOnlyDictionary<string, string[]> Groups
     )
     {
         public string Name => $"{Entry.Type}/{Id}";

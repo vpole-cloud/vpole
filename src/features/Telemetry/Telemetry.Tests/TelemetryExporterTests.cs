@@ -52,6 +52,84 @@ public sealed class TelemetryExporterTests
         Assert.Empty(configuration.Rejected);
     }
 
+    /// <summary>The first condition that matches decides, so the order is part of the rule.</summary>
+    [Fact]
+    public void The_default_of_a_group_gets_only_resources_without_a_choice_of_their_own()
+    {
+        var byDefault = Destination(1, new([], [Id(13)], [])) with
+        {
+            Groups = new TelemetryExporterGroups(Id(900), [Id(21), Id(20)], [Id(20)], []),
+        };
+        var chosen = Destination(2, new([Id(11)], [], []));
+        var unusable = Destination(3, new([Id(12)], [], []), headers: new() { ["authorization"] = "line\n" });
+
+        var configuration = TelemetryExporterConfiguration.Create(
+            [byDefault, chosen, unusable],
+            [Id(13), Id(12), Id(11), Id(10)],
+            Storage,
+            TelemetryExporterHistory.None);
+
+        Assert.Equal(
+            [
+                (Resources(11), $"logs/{Id(2)}"),
+                // It sends nothing, its destination is left out, and one sends only its metrics to the default.
+                (Resources(10, 12, 13), "logs/dropped"),
+                (Groups(900, 20, 21), $"logs/{Id(1)}"),
+            ],
+            Table(configuration, "logs"));
+        Assert.Equal(
+            [
+                (Resources(13), $"metrics/{Id(1)}"), (Resources(10, 11, 12), "metrics/dropped"),
+                (Groups(900, 20), $"metrics/{Id(1)}"),
+            ],
+            Table(configuration, "metrics"));
+        Assert.Null(Read(configuration, "traces.json")["connectors"]);
+        var pipelines = Read(configuration, "logs.json")["service"]!["pipelines"]!;
+        Assert.Equal("nop", (string)pipelines["logs/dropped"]!["exporters"]![0]!);
+        Assert.Equal([Id(3)], configuration.Rejected.Select(item => item.DestinationId));
+        return;
+
+        static string Resources(params int[] ids) =>
+            $"IsMatch(resource.attributes[\"vpole.resource.id\"], \"^({string.Join('|', ids.Select(Id))})$$\")";
+
+        static string Groups(int tenant, params int[] ids) =>
+            $"resource.attributes[\"vpole.tenant.id\"] == \"{Id(tenant)}\" and " +
+            $"IsMatch(resource.attributes[\"vpole.resource_group.id\"], \"^({string.Join('|', ids.Select(Id))})$$\")";
+    }
+
+    [Fact]
+    public void Without_a_usable_default_data_of_unknown_resources_is_dropped()
+    {
+        var unusable = Destination(1, new([], [], []), headers: new() { ["authorization"] = "line\n" }) with
+        {
+            Groups = new TelemetryExporterGroups(Id(900), [Id(20)], [], []),
+        };
+
+        var configuration = TelemetryExporterConfiguration.Create(
+            [unusable, Destination(2, new([Id(11)], [], []))],
+            [Id(10), Id(11)],
+            Storage,
+            TelemetryExporterHistory.None);
+
+        // No other rule: what matches none goes nowhere.
+        Assert.Equal([$"logs/{Id(2)}"], Table(configuration, "logs").Select(route => route.Pipeline));
+        Assert.Null(Read(configuration, "logs.json")["connectors"]!["routing/logs"]!["default_pipelines"]);
+    }
+
+    /// <summary>The first service of the group must find the exporter ready for it.</summary>
+    [Fact]
+    public void A_default_has_its_queues_before_the_group_has_a_service()
+    {
+        var configuration = Create(
+            Destination(1, new([], [], [])) with
+            {
+                Groups = new TelemetryExporterGroups(Id(900), [Id(20)], [], [Id(20)]),
+            });
+
+        Assert.Equal([$"exporter_otlp_http_{Id(1)}_logs", $"exporter_otlp_http_{Id(1)}_traces"], configuration.Queues);
+        Assert.Equal([Id(1)], configuration.Entries.Keys);
+    }
+
     [Fact]
     public void A_signal_without_destinations_is_accepted_and_dropped()
     {
@@ -151,7 +229,7 @@ public sealed class TelemetryExporterTests
 
         Assert.Equal(
             Create(destinations).Files.OrderBy(file => file.Key),
-            TelemetryExporterConfiguration.Create(reversed, Storage, TelemetryExporterHistory.None)
+            TelemetryExporterConfiguration.Create(reversed, [], Storage, TelemetryExporterHistory.None)
                 .Files
                 .OrderBy(file => file.Key));
     }
@@ -173,6 +251,7 @@ public sealed class TelemetryExporterTests
 
         var configuration = TelemetryExporterConfiguration.Create(
             destinations,
+            [],
             40L << 30,
             TelemetryExporterHistory.None);
 
@@ -208,6 +287,7 @@ public sealed class TelemetryExporterTests
     {
         var configuration = TelemetryExporterConfiguration.Create(
             Enumerable.Range(1, destinations).Select(index => Destination(index)),
+            [],
             (long)gib << 30,
             TelemetryExporterHistory.None);
 
@@ -221,6 +301,7 @@ public sealed class TelemetryExporterTests
         // 1 GiB has room for 42 queues.
         var configuration = TelemetryExporterConfiguration.Create(
             Enumerable.Range(1, 16).Reverse().Select(index => Destination(index, resources)),
+            [],
             1L << 30,
             TelemetryExporterHistory.None);
 
@@ -247,6 +328,7 @@ public sealed class TelemetryExporterTests
 
         var after = TelemetryExporterConfiguration.Create(
             [locked],
+            [],
             Storage,
             TelemetryExporterHistory.None with { Entries = TelemetryExporterConfiguration.ReadEntries(before.Files) });
 
@@ -273,14 +355,14 @@ public sealed class TelemetryExporterTests
             LeftOut = new Dictionary<string, string> { [Id(1)] = Create(broken).Entries[Id(1)].Fingerprint() },
         };
 
-        var same = TelemetryExporterConfiguration.Create([broken, Destination(2)], Storage, history);
+        var same = TelemetryExporterConfiguration.Create([broken, Destination(2)], [], Storage, history);
         Assert.Equal(
             [new RejectedTelemetryDestination(Id(1), TelemetryDestinationProblem.StopsExporter)],
             same.Rejected);
         Assert.Equal([Id(2)], same.Entries.Keys);
 
         var changed = Destination(1, headers: new() { ["x-key"] = "two" });
-        Assert.Empty(TelemetryExporterConfiguration.Create([changed], Storage, history).Rejected);
+        Assert.Empty(TelemetryExporterConfiguration.Create([changed], [], Storage, history).Rejected);
     }
 
     [Fact]
@@ -396,7 +478,7 @@ public sealed class TelemetryExporterTests
     }
 
     private static TelemetryExporterConfiguration Create(params TelemetryExporterDestination[] destinations) =>
-        TelemetryExporterConfiguration.Create(destinations, Storage, TelemetryExporterHistory.None);
+        TelemetryExporterConfiguration.Create(destinations, [], Storage, TelemetryExporterHistory.None);
 
     private static TelemetryExporterDestination CustomCa(int id, string? certificate)
     {
@@ -422,6 +504,14 @@ public sealed class TelemetryExporterTests
             [.. (headers ?? []).Keys]),
         new TelemetryDestinationCredentials(1, (headers ?? []).ToImmutableDictionary(), null),
         resources ?? new TelemetryExporterResources([Id(100_000 + id)], [], []));
+
+    private static (string Condition, string Pipeline)[] Table(
+        TelemetryExporterConfiguration configuration,
+        string signal) =>
+    [
+        .. Read(configuration, $"{signal}.json")["connectors"]![$"routing/{signal}"]!["table"]!.AsArray()
+            .Select(route => ((string)route!["condition"]!, (string)route["pipelines"]!.AsArray().Single()!)),
+    ];
 
     private static JsonNode Read(TelemetryExporterConfiguration configuration, string file) =>
         JsonNode.Parse(configuration.Files[file])!;

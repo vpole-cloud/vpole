@@ -577,7 +577,7 @@ public sealed class TelemetryBindingApiTests(
         var byDefault = await DestinationAsync(client, placement, "default", Settings(placement.SecretId));
         var bound = await DestinationAsync(client, placement, "bound");
         await DestinationAsync(client, placement, "unused");
-        var inherits = await RegisterServiceAsync(host, placement.GroupId);
+        await RegisterServiceAsync(host, placement.GroupId);
         var binds = await RegisterServiceAsync(host, placement.GroupId);
         var optsOut = await RegisterServiceAsync(host, placement.GroupId);
         await RegisterServiceAsync(host, placement.GroupId, TestTelemetryService.Unbindable);
@@ -596,30 +596,69 @@ public sealed class TelemetryBindingApiTests(
 
         Assert.Equal(
             new[] { byDefault, bound }.Order(StringComparer.Ordinal),
-            routes.Select(route => route.Destination.DestinationId).Order(StringComparer.Ordinal));
+            routes.Destinations
+                .Where(route => route.TenantId == TestPlatformDefaults.TenantId)
+                .Select(route => route.Destination.DestinationId)
+                .Order(StringComparer.Ordinal));
         Assert.All(
-            routes,
+            routes.Destinations,
             route =>
             {
-                Assert.Equal(TestPlatformDefaults.TenantId, route.TenantId);
                 Assert.Empty(route.MetricResourceIds);
+                Assert.Empty(route.MetricGroupIds);
                 Assert.Equal(route.LogResourceIds.AsEnumerable(), route.TraceResourceIds);
+                Assert.Equal(route.LogGroupIds.AsEnumerable(), route.TraceGroupIds);
             });
-        var inherited = routes.Single(route => route.Destination.DestinationId == byDefault);
-        Assert.Equal(inherits, Assert.Single(inherited.LogResourceIds));
+        var ofGroup = routes.Destinations.Single(route => route.Destination.DestinationId == byDefault);
+        Assert.Empty(ofGroup.LogResourceIds);
+        Assert.Equal(placement.GroupId, Assert.Single(ofGroup.LogGroupIds));
         Assert.Equal(
             SecretValue,
-            Assert.IsType<TelemetryDestinationCredentials>(inherited.Credentials.Value).Headers["authorization"]);
+            Assert.IsType<TelemetryDestinationCredentials>(ofGroup.Credentials.Value).Headers["authorization"]);
+        var ofService = routes.Destinations.Single(route => route.Destination.DestinationId == bound);
+        Assert.Equal(binds, Assert.Single(ofService.LogResourceIds));
+        Assert.Empty(ofService.LogGroupIds);
         Assert.Equal(
-            binds,
-            Assert.Single(routes.Single(route => route.Destination.DestinationId == bound).LogResourceIds));
+            new[] { binds, optsOut }.Order(StringComparer.Ordinal),
+            routes.OwnChoiceResourceIds.Order(StringComparer.Ordinal));
+        // The default counts before the group has a service.
+        var ofOther = Assert.Single(routes.Destinations, route => route.TenantId == otherTenant);
+        Assert.Equal(
+            (foreign, otherPlacement.GroupId),
+            (ofOther.Destination.DestinationId, Assert.Single(ofOther.LogGroupIds)));
 
-        // A group without resources sends nothing; its first resource needs no change of the default.
-        var later = await RegisterServiceAsync(host, otherPlacement.GroupId, tenantId: otherTenant);
-        var added = Assert.Single(await RoutesAsync(), route => route.TenantId == otherTenant);
-        Assert.Equal((foreign, later), (added.Destination.DestinationId, Assert.Single(added.LogResourceIds)));
+        // A service that follows its group changes nothing, so nobody's exporter is replaced for it.
+        await RegisterServiceAsync(host, placement.GroupId);
+        await RegisterServiceAsync(host, otherPlacement.GroupId, tenantId: otherTenant);
+        Assert.Equal(Text(routes), Text(await RoutesAsync()));
 
-        async Task<IReadOnlyList<TelemetryRoute>> RoutesAsync()
+        // Without a default, only the services with their own destination are left.
+        using var removed = await client.DeleteAsync($"{Defaults}/{placement.GroupId}");
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        var without = await RoutesAsync();
+        Assert.Empty(without.OwnChoiceResourceIds);
+        Assert.Equal(
+            bound,
+            Assert.Single(without.Destinations, route => route.TenantId == TestPlatformDefaults.TenantId)
+                .Destination.DestinationId);
+
+        static string Text(TelemetryRoutes routes) => JsonSerializer.Serialize(
+            new
+            {
+                routes.OwnChoiceResourceIds,
+                Destinations = routes.Destinations.Select(route => new
+                {
+                    route.Destination.DestinationId,
+                    route.LogResourceIds,
+                    route.MetricResourceIds,
+                    route.TraceResourceIds,
+                    route.LogGroupIds,
+                    route.MetricGroupIds,
+                    route.TraceGroupIds,
+                }),
+            });
+
+        async Task<TelemetryRoutes> RoutesAsync()
         {
             await using var scope = host.Services.CreateAsyncScope();
             return await scope.ServiceProvider.GetRequiredService<LoadTelemetryRoutes>()();

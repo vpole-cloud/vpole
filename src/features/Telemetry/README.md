@@ -104,7 +104,7 @@ changes of the destination itself, so a consumer that caches settings or credent
 
 The [collector chart](../../../infrastructure/telemetry-collector/README.md) gathers data in the cluster and hands it to one
 exporter for all tenants. `Telemetry.Runtime` builds the exporter: `TelemetryExporterConfiguration` turns destinations,
-credentials and resource IDs into files for the OpenTelemetry Collector, and `TelemetryExporterManifest` into Kubernetes
+credentials, resource IDs and group IDs into files for the OpenTelemetry Collector, and `TelemetryExporterManifest` into Kubernetes
 objects.
 
 - **One tenant must not stop the others.** The collector does not start with a setting that it cannot read. So a
@@ -121,7 +121,12 @@ objects.
   grows with the number of queues up to 4 GiB. Beyond that, many silent destinations together can make the exporter refuse
   data of everyone until it has memory again; the agent and the applications then repeat it.
 - **Size:** each file is one Secret of at most 1 MiB. Destinations are split over several files. The routes of one signal are
-  not, which allows about 19,000 resources.
+  not, which allows about 19,000 resources with a choice of their own.
+- **Groups.** Resources that follow the default of their group are not in the configuration. The exporter has a rule for each
+  such group, with the tenant and the group that the collector took from the labels of the pod. So the first data of a new
+  resource arrives, and creating one replaces no pod. Resources with a choice of their own are caught before these rules:
+  their data goes to their destination, or nowhere when they send nothing or their destination cannot be used. The exporter
+  learns such a choice with the next revision, so until then a new resource sends to the default of its group.
 - The same input gives the same files. A new revision gets new Secrets, and the pods are replaced one by one, with
   45 seconds between them (`SecondsBetweenPods`), so that the senders always know a pod that runs.
 

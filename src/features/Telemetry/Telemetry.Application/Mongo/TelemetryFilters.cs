@@ -84,8 +84,7 @@ internal static class TelemetryBindingFilters
         Filter.Eq(stored => stored.Revision, binding.Revision);
 
     /// <summary>For the exporter that all tenants share.</summary>
-    internal static FilterDefinition<TelemetryBinding> DeliveringOfAllTenants() =>
-        Filter.OfType<TelemetryDelivery, DestinationDelivery>(binding => binding.Delivery);
+    internal static FilterDefinition<TelemetryBinding> OfAllTenants() => Filter.Empty;
 
     internal static FilterDefinition<TelemetryBinding> ToDestination(string tenantId, string destinationId) =>
         Filter.ForTenant(tenantId) & Filter.Eq(
