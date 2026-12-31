@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { PlatformAuditRecord } from '../src/modules/audit/types'
+import type { WebService } from '../src/modules/web-services/types'
 import { openCluster, pausedCluster } from '../src/test/cluster'
 import type { FakePoleApi, RecordedRequest } from '../ui-tests/support/fakePoleApi'
 import {
@@ -572,7 +573,14 @@ export const tenantReads = (
     const item = running.find((candidate) => candidate.resource.id === id)
     const withSource = Boolean(parameter(request, 'sourceResourceId'))
     return item
-      ? { body: connectionEndpoints(type, item.resource, endpoints(type), withSource) }
+      ? {
+          body: connectionEndpoints(
+            type,
+            item.resource,
+            endpoints(type, item.resource),
+            withSource,
+          ),
+        }
       : notFound
   })
 
@@ -989,11 +997,15 @@ export const tenantReads = (
   })
 }
 
-const endpoints = (resourceType: string) => {
+const endpoints = (resourceType: string, resource: object) => {
+  if (resourceType === 'pole/web-service')
+    // Its named TCP ports, so a worker has none.
+    return (resource as WebService).spec.config.portMappings
+      .filter(({ name, protocol }) => name && protocol === 'TCP')
+      .map(({ name, servicePort }) => endpoint(name, name, 'tcp', servicePort))
   const field = (key: string, displayName: string, value: string) => ({ key, displayName, value })
   // What each provider really publishes, because the console makes variables of it.
   const known: Record<string, ReturnType<typeof endpoint>> = {
-    'pole/web-service': endpoint('http', 'http', 'tcp', 80),
     'pole/postgresql': endpoint('postgres', 'PostgreSQL read/write', 'postgresql', 5432, [
       field('database', 'Database', 'postgres'),
     ]),

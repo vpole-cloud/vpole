@@ -47,7 +47,10 @@ public static class WebServiceHttpMappings
         HttpStatusCode.Conflict,
         "web-services.connection-conflict",
         "Web service change would break a resource connection",
-        ("webServiceId", error.WebServiceId));
+        [("webServiceId", error.WebServiceId), .. ConnectedPortReason(error)]);
+
+    private static (string Name, object Value)[] ConnectedPortReason(WebServiceConnectionConflict error) =>
+        error.EndpointMissing ? [("reasonCode", "EndpointMissing")] : [];
 
     public static HttpProblem MapError(WebServiceDependencyUnavailable error) => Problem(
         HttpStatusCode.Conflict,

@@ -315,14 +315,14 @@ public abstract class WebServiceCommandTestBase(
     ];
 
     private const string Probe
-        = "{ path: /health, port: \"8080\", initialDelaySeconds: 1, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 3, successThreshold: 1 }";
+        = "{ http: { path: /health, port: \"8080\" }, initialDelaySeconds: 1, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 3, successThreshold: 1 }";
 
     private protected static WebServiceCommandSpec Spec(
         string tag,
         string mode,
         string? secret)
     {
-        var probe = new ProbeConfigDto("/health", "8080", 1, 5, 2, 3, 1);
+        var probe = new ProbeConfigDto(1, 5, 2, 3, 1, new HttpProbeDto("/health", "8080"));
         return new WebServiceCommandSpec(
             new WebServiceImageReference("example.test", "application", tag),
             new WebServiceConfiguration(

@@ -16339,6 +16339,19 @@
           }
         }
       },
+      "HttpProbeDto": {
+        "required": ["path", "port"],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "port": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "ImageInfoDto": {
         "required": ["server", "name", "tag"],
         "type": "object",
@@ -18456,8 +18469,6 @@
       },
       "ProbeConfigDto": {
         "required": [
-          "path",
-          "port",
           "initialDelaySeconds",
           "periodSeconds",
           "timeoutSeconds",
@@ -18466,12 +18477,6 @@
         ],
         "type": "object",
         "properties": {
-          "path": {
-            "type": "string"
-          },
-          "port": {
-            "type": "string"
-          },
           "initialDelaySeconds": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": ["integer", "string"],
@@ -18496,22 +18501,68 @@
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": ["integer", "string"],
             "format": "int32"
+          },
+          "http": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/HttpProbeDto"
+              }
+            ]
+          },
+          "tcp": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TcpProbeDto"
+              }
+            ]
+          },
+          "command": {
+            "type": ["null", "array"],
+            "items": {
+              "type": "string"
+            }
           }
         },
         "additionalProperties": false
       },
       "ProbeSpecDto": {
-        "required": ["startup", "liveness", "readiness"],
         "type": "object",
         "properties": {
           "startup": {
-            "$ref": "#/components/schemas/ProbeConfigDto"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProbeConfigDto"
+              }
+            ]
           },
           "liveness": {
-            "$ref": "#/components/schemas/ProbeConfigDto"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProbeConfigDto"
+              }
+            ]
           },
           "readiness": {
-            "$ref": "#/components/schemas/ProbeConfigDto"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProbeConfigDto"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -21913,6 +21964,16 @@
           "idempotencyKey": {
             "type": "string",
             "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TcpProbeDto": {
+        "required": ["port"],
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": "string"
           }
         },
         "additionalProperties": false

@@ -90,6 +90,12 @@ public readonly record struct WebServiceInKubernetes(
     /// <summary>Service port names start with <c>p</c> and an index, so they cannot take this name.</summary>
     public const string MetricsPortName = "metrics";
 
+    /// <summary>
+    ///     Kubernetes counts a started container as ready when nothing checks it. It has to stay up for this time first, so
+    ///     that a version that ends at its start does not replace the running one.
+    /// </summary>
+    internal const int SecondsWithoutReadinessProbe = 10;
+
     private readonly ImmutableDictionary<string, string> _defaultAnnotations = new Dictionary<string, string>
     {
         { "app.kubernetes.io/managed-by", "pole-server" },
@@ -183,6 +189,7 @@ public readonly record struct WebServiceInKubernetes(
         Spec = new V1DeploymentSpec
         {
             Replicas = WebService.Spec.Autoscaling?.MinReplicas ?? FixedReplicas,
+            MinReadySeconds = WebService.Spec.Probes.Readiness is null ? SecondsWithoutReadinessProbe : null,
             Selector = new V1LabelSelector
             {
                 MatchLabels = IdentityLabels(),
@@ -254,9 +261,9 @@ public readonly record struct WebServiceInKubernetes(
                     ],
                     // These entries win over the ConfigMap, so they must leave out what the user has set there.
                     Env = [.. WithTelemetryReceiver(environment)],
-                    StartupProbe = WebService.Spec.Probes.Startup.ToV1Probe(),
-                    LivenessProbe = WebService.Spec.Probes.Liveness.ToV1Probe(),
-                    ReadinessProbe = WebService.Spec.Probes.Readiness.ToV1Probe(),
+                    StartupProbe = WebService.Spec.Probes.Startup?.ToV1Probe(),
+                    LivenessProbe = WebService.Spec.Probes.Liveness?.ToV1Probe(),
+                    ReadinessProbe = WebService.Spec.Probes.Readiness?.ToV1Probe(),
                     Resources = ComputeConfiguration.ToKubernetesCompute().ToResourceRequirements(),
                     SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: false),
                 },
@@ -300,9 +307,11 @@ public readonly record struct WebServiceInKubernetes(
     /// <summary>
     ///     A service with metrics but no port mapping gets a Service with only the metrics port, because the collector finds
     ///     the pods and the path of a web service through it. The connection endpoints come from the port mappings, so other
-    ///     resources still cannot connect to it.
+    ///     resources still cannot connect to it. Without both there is no Service, because Kubernetes refuses one without ports.
     /// </summary>
-    public V1Service ToService() => new()
+    public V1Service? ToService() => ServicePorts() is { Count: > 0 } ports ? BuildService(ports) : null;
+
+    private V1Service BuildService(IList<V1ServicePort> ports) => new()
     {
         ApiVersion = "v1",
         Kind = "Service",
@@ -320,7 +329,7 @@ public readonly record struct WebServiceInKubernetes(
         {
             Type = "ClusterIP",
             Selector = IdentityLabels(),
-            Ports = ServicePorts(),
+            Ports = ports,
         },
     };
 
@@ -572,11 +581,4 @@ public readonly record struct WebServiceInKubernetes(
         // Simple default: first mapping
         webService.Spec.Config.PortMappings.FirstOrDefault()?.ServicePort ??
         throw new InvalidOperationException("PortMappings is empty; cannot create Service/Ingress.");
-
-    private static string GetServicePortName(WebService webService, int index)
-    {
-        var portMapping = webService.Spec.Config.PortMappings.ElementAtOrDefault(index) ??
-            throw new InvalidOperationException("PortMappings is empty; cannot create Service resources.");
-        return PortName(index, portMapping);
-    }
 }

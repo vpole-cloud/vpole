@@ -37,6 +37,20 @@ public sealed class WebServicePodRestartTests
         kept: true);
 
     [Fact]
+    public Task Removed_probes_replace_the_pods()
+    {
+        var subject = Subject();
+        var spec = subject.WebService.Spec;
+        return AssertPodsAsync(
+            subject with
+            {
+                WebService = subject.WebService with { Spec = spec with { Probes = new ProbeSpec(null, null, null) } },
+            },
+            Metadata("release-2", generation: 2, revision: 2),
+            kept: false);
+    }
+
+    [Fact]
     public Task New_configuration_hash_replaces_the_pods() => AssertPodsAsync(
         Subject() with { ConfigurationHash = "new" },
         Metadata("release-1"),

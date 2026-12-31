@@ -29,6 +29,7 @@ public sealed class WebServiceSchemaValidationTests(
     {
         await new WebServiceSchemaValidationMigration().Up(fixture.Database);
         await new WebServiceDependencyReferencesSchemaMigration().Up(fixture.Database);
+        await new WebServiceProbeKindsSchemaMigration().Up(fixture.Database);
         var service = CreateWebService(new ActiveWebServiceLifecycle());
         service = service with
         {
@@ -62,6 +63,7 @@ public sealed class WebServiceSchemaValidationTests(
     {
         await new WebServiceSchemaValidationMigration().Up(fixture.Database);
         await new WebServiceDependencyReferencesSchemaMigration().Up(fixture.Database);
+        await new WebServiceProbeKindsSchemaMigration().Up(fixture.Database);
         var contract = CreateContract();
 
         await contract.AssertStrictErrorValidationAsync();
@@ -83,6 +85,7 @@ public sealed class WebServiceSchemaValidationTests(
         await fixture.Database.CreateCollectionAsync(CollectionName);
         await new WebServiceSchemaValidationMigration().Up(fixture.Database);
         await new WebServiceDependencyReferencesSchemaMigration().Up(fixture.Database);
+        await new WebServiceProbeKindsSchemaMigration().Up(fixture.Database);
         var contract = CreateContract();
 
         await contract.AssertStrictErrorValidationAsync();
@@ -96,6 +99,7 @@ public sealed class WebServiceSchemaValidationTests(
     {
         await new WebServiceSchemaValidationMigration().Up(fixture.Database);
         await new WebServiceDependencyReferencesSchemaMigration().Up(fixture.Database);
+        await new WebServiceProbeKindsSchemaMigration().Up(fixture.Database);
 
         await CreateContract()
             .AssertRejectsAsync(
@@ -110,6 +114,7 @@ public sealed class WebServiceSchemaValidationTests(
     {
         await new WebServiceSchemaValidationMigration().Up(fixture.Database);
         await new WebServiceDependencyReferencesSchemaMigration().Up(fixture.Database);
+        await new WebServiceProbeKindsSchemaMigration().Up(fixture.Database);
 
         await CreateContract()
             .AssertRejectsAsync(
@@ -123,6 +128,7 @@ public sealed class WebServiceSchemaValidationTests(
     {
         await new WebServiceSchemaValidationMigration().Up(fixture.Database);
         await new WebServiceDependencyReferencesSchemaMigration().Up(fixture.Database);
+        await new WebServiceProbeKindsSchemaMigration().Up(fixture.Database);
         var contract = CreateContract();
 
         await contract.AssertRejectsAsync(
@@ -202,6 +208,45 @@ public sealed class WebServiceSchemaValidationTests(
             document => document["Changes"][0]["Value"] = "secret");
     }
 
+    [Fact]
+    public async Task Probes_are_stored_with_one_known_kind_or_not_at_all()
+    {
+        await new WebServiceSchemaValidationMigration().Up(fixture.Database);
+        await new WebServiceDependencyReferencesSchemaMigration().Up(fixture.Database);
+        await new WebServiceProbeKindsSchemaMigration().Up(fixture.Database);
+        var contract = CreateContract();
+        var service = With(
+            new ProbeSpec(
+                Check(new HttpProbe("/health", "8080")),
+                Check(new TcpProbe("1883")),
+                Check(new CommandProbe(new ProcessArguments(["cat", "/tmp/ready"])))));
+
+        await contract.AssertStrictErrorValidationAsync();
+        await contract.AssertAcceptsAsync([service, With(new ProbeSpec(null, null, null))]);
+        await contract.AssertRejectsAsync(service, document => Probes(document).Remove("Readiness"));
+        await contract.AssertRejectsAsync(service, document => Probes(document)["Startup"]["Action"]["Port"] = "");
+        await contract.AssertRejectsAsync(
+            service,
+            document => Probes(document)["Liveness"]["Action"]["_t"] = new BsonArray { "ProbeAction", "GrpcProbe" });
+        await contract.AssertRejectsAsync(
+            service,
+            document => Probes(document)["Readiness"]["Action"]["Command"]["Values"] = new BsonArray());
+        await contract.AssertRejectsAsync(
+            service,
+            document => Probes(document)["Startup"] = new BsonDocument { ["Path"] = "/health", ["Port"] = "8080" });
+        return;
+
+        static BsonDocument Probes(BsonDocument document) => document["Spec"]["Probes"].AsBsonDocument;
+
+        static ProbeConfig Check(ProbeAction action) => new(action, 10, 10, 5, 3, 1);
+
+        static WebService With(ProbeSpec probes)
+        {
+            var service = CreateWebService(new ActiveWebServiceLifecycle());
+            return service with { Spec = service.Spec with { Probes = probes } };
+        }
+    }
+
     private async Task MigrateReleasesAsync()
     {
         await new WebServiceReleaseSchemaValidationMigration().Up(fixture.Database);
@@ -275,7 +320,7 @@ public sealed class WebServiceSchemaValidationTests(
 
     private static ProbeSpec CreateProbes()
     {
-        var probe = new ProbeConfig("/health", "8080");
+        var probe = new ProbeConfig(new HttpProbe("/health", "8080"), 10, 10, 5, 3, 1);
         return new ProbeSpec(probe, probe, probe);
     }
 }

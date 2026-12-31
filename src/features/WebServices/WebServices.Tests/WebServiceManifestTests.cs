@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
+using k8s;
 using k8s.Models;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -26,6 +27,8 @@ public sealed class WebServiceManifestTests
     private const string WebServiceId = "507f1f77bcf86cd799439031";
     private const string ResourceGroupId = "507f1f77bcf86cd799439032";
     private const string IsolationScopeId = "507f1f77bcf86cd799439033";
+
+    private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
 
     [Fact]
     public void Awaiting_artifact_cannot_render_workload_or_routes_and_promotion_uses_digest()
@@ -118,7 +121,7 @@ public sealed class WebServiceManifestTests
             "deployment-44");
         subject = subject with { PlacementIdentity = identity };
         var workload = subject.ToDeployment();
-        var service = subject.ToService();
+        var service = subject.ToService()!;
         Assert.Equal(identity.ToDictionary(), workload.Spec.Template.Metadata.Labels);
         Assert.Equal(identity.ToDictionary(), service.Metadata.Labels);
         Assert.All(
@@ -129,7 +132,7 @@ public sealed class WebServiceManifestTests
             WebService = subject.WebService with { Revision = subject.WebService.Revision + 1 },
         };
         Assert.Equal(workload.Spec.Selector.MatchLabels, revised.ToDeployment().Spec.Selector.MatchLabels);
-        Assert.Equal(service.Spec.Selector, revised.ToService().Spec.Selector);
+        Assert.Equal(service.Spec.Selector, revised.ToService()!.Spec.Selector);
         const string replacementId = "700000000000000000000044";
         var replacement = subject with
         {
@@ -141,7 +144,7 @@ public sealed class WebServiceManifestTests
             },
         };
         Assert.Equal(subject.WebService.Name, replacement.WebService.Name);
-        Assert.Equal(replacementId, replacement.ToService().Spec.Selector["vpole.cloud/resource-id"]);
+        Assert.Equal(replacementId, replacement.ToService()!.Spec.Selector["vpole.cloud/resource-id"]);
         Assert.NotEqual(
             service.Spec.Selector["vpole.cloud/resource-id"],
             replacement.ToDeployment().Spec.Template.Metadata.Labels["vpole.cloud/resource-id"]);
@@ -273,14 +276,14 @@ public sealed class WebServiceManifestTests
         var metrics = Assert.Single(Ports(with), port => port.Name == WebServiceInKubernetes.MetricsPortName);
         Assert.Equal((9464, "TCP"), (metrics.ContainerPort, metrics.Protocol));
         Assert.Equal(Ports(without).Count + 1, Ports(with).Count);
-        Assert.False(without.ToService().Metadata.Annotations.ContainsKey(PoleMetadataKeys.MetricsPath));
+        Assert.False(without.ToService()!.Metadata.Annotations.ContainsKey(PoleMetadataKeys.MetricsPath));
         Assert.Equal(
             WebServiceMetrics.DefaultPath,
-            with.ToService().Metadata.Annotations[PoleMetadataKeys.MetricsPath]);
+            with.ToService()!.Metadata.Annotations[PoleMetadataKeys.MetricsPath]);
         Assert.DoesNotContain(
             PoleMetadataKeys.MetricsPath,
             with.ToDeployment().Spec.Template.Metadata.Annotations?.Keys ?? []);
-        Assert.Equal(Json(without.ToService().Spec), Json(with.ToService().Spec));
+        Assert.Equal(Json(without.ToService()!.Spec), Json(with.ToService()!.Spec));
         Assert.Equal(Json(without.ToIngress()), Json(with.ToIngress()));
     }
 
@@ -297,22 +300,90 @@ public sealed class WebServiceManifestTests
             port => port.ContainerPort == mapped.ContainerPort && port.Protocol == "TCP");
         Assert.Equal(WebServiceInKubernetes.MetricsPortName, port.Name);
         Assert.Equal(Ports(without).Count, Ports(with).Count);
-        Assert.Equal(Json(without.ToService().Spec), Json(with.ToService().Spec));
+        Assert.Equal(Json(without.ToService()!.Spec), Json(with.ToService()!.Spec));
     }
 
     [Fact]
     public void Service_without_port_mappings_has_only_the_metrics_port_and_no_connection_endpoint()
     {
-        var subject = CreateSubject();
-        var config = subject.WebService.Spec.Config with { PortMappings = [] };
+        var worker = WithMetrics(WithoutPorts(), 9464);
 
-        var worker = WithMetrics(WithConfig(subject, config), 9464);
-
-        var port = Assert.Single(worker.ToService().Spec.Ports);
+        var port = Assert.Single(worker.ToService()!.Spec.Ports);
         Assert.Equal(
             (WebServiceInKubernetes.MetricsPortName, 9464, "9464", "TCP"),
             (port.Name, port.Port, port.TargetPort.Value, port.Protocol));
         Assert.Empty(WebServiceConnectionEndpointCatalog.FromConfig(worker.WebService.Spec.Config, "worker"));
+    }
+
+    [Fact]
+    public void Service_without_port_mappings_and_metrics_has_no_Service() => Assert.Null(WithoutPorts().ToService());
+
+    [Fact]
+    public void Probe_uses_the_chosen_kind_and_keeps_its_times()
+    {
+        var pod = Pod(
+            new ProbeSpec(
+                new ProbeConfig(new TcpProbe("1883"), 1, 2, 3, 4, 1),
+                new ProbeConfig(new CommandProbe(new ProcessArguments(["/bin/check", "--live"])), 5, 6, 7, 8, 1),
+                Readiness: null));
+
+        Assert.Equal("1883", pod.StartupProbe.TcpSocket.Port.Value);
+        Assert.Equal((null, null), (pod.StartupProbe.HttpGet, pod.StartupProbe.Exec));
+        Assert.Equal(
+            (1, 2, 3, 4, 1),
+            (pod.StartupProbe.InitialDelaySeconds, pod.StartupProbe.PeriodSeconds, pod.StartupProbe.TimeoutSeconds,
+                pod.StartupProbe.FailureThreshold, pod.StartupProbe.SuccessThreshold));
+        Assert.Equal(["/bin/check", "--live"], pod.LivenessProbe.Exec.Command);
+        Assert.Equal((null, null), (pod.LivenessProbe.HttpGet, pod.LivenessProbe.TcpSocket));
+        Assert.Null(pod.ReadinessProbe);
+    }
+
+    /// <summary>
+    ///     Kubernetes turns <c>$$</c> into <c>$</c> and replaces <c>$(NAME)</c>, so the text needs an escape to arrive as it
+    ///     was written.
+    /// </summary>
+    [Theory]
+    [InlineData("echo $$", "echo $$$$")]
+    [InlineData("--db=$(DB_HOST)", "--db=$$(DB_HOST)")]
+    [InlineData("touch /tmp/$(date +%s)", "touch /tmp/$$(date +%s)")]
+    [InlineData("$$(DB_HOST)", "$$$$(DB_HOST)")]
+    [InlineData("costs 5$", "costs 5$$")]
+    [InlineData("no dollar", "no dollar")]
+    public void Probe_command_reaches_the_process_as_it_was_written(string written, string rendered)
+    {
+        var probe = new ProbeConfig(new CommandProbe(new ProcessArguments(["sh", "-c", written])), 5, 6, 7, 8, 1);
+
+        Assert.Equal(["sh", "-c", rendered], Pod(new ProbeSpec(null, null, probe)).ReadinessProbe.Exec.Command);
+    }
+
+    /// <summary>Without the wait, a version that ends right after its start would replace the running one.</summary>
+    [Fact]
+    public void Deployment_waits_before_an_instance_counts_as_available_only_without_a_readiness_probe()
+    {
+        var subject = CreateSubject();
+        var probes = subject.WebService.Spec.Probes;
+
+        Assert.Null(subject.ToDeployment().Spec.MinReadySeconds);
+        Assert.Equal(10, WithProbes(probes with { Readiness = null }).ToDeployment().Spec.MinReadySeconds);
+        Assert.Null(WithProbes(new ProbeSpec(null, null, probes.Readiness)).ToDeployment().Spec.MinReadySeconds);
+    }
+
+    private static V1Container Pod(ProbeSpec probes) =>
+        Assert.Single(WithProbes(probes).ToDeployment().Spec.Template.Spec.Containers);
+
+    private static WebServiceInKubernetes WithProbes(ProbeSpec probes)
+    {
+        var subject = CreateSubject();
+        return subject with
+        {
+            WebService = subject.WebService with { Spec = subject.WebService.Spec with { Probes = probes } },
+        };
+    }
+
+    private static WebServiceInKubernetes WithoutPorts()
+    {
+        var subject = CreateSubject();
+        return WithConfig(subject, subject.WebService.Spec.Config with { PortMappings = [] });
     }
 
     [Fact]
@@ -473,12 +544,150 @@ public sealed class WebServiceManifestTests
         Assert.Equal("hash", full["vpole.cloud/configuration-hash"]);
     }
 
+    /// <summary>
+    ///     Any difference here restarts the pods of every service like this one. Change the text only when that is intended.
+    /// </summary>
+    [Fact]
+    public void Pod_of_a_service_with_HTTP_probes_is_unchanged() => Assert.Equal(
+        """
+        {
+          "metadata": {
+            "annotations": {
+              "app.kubernetes.io/managed-by": "pole-server"
+            },
+            "labels": {
+              "vpole.cloud/tenant-id": "507f1f77bcf86cd799439011",
+              "vpole.cloud/resource-group-id": "507f1f77bcf86cd799439032",
+              "vpole.cloud/isolation-scope-id": "scope-44",
+              "vpole.cloud/runtime-cell-id": "cell-44",
+              "vpole.cloud/deployment-target-id": "target-44",
+              "vpole.cloud/resource-type": "WebService",
+              "vpole.cloud/resource-id": "507f1f77bcf86cd799439031",
+              "vpole.cloud/resource-deployment-id": "deployment-44"
+            }
+          },
+          "spec": {
+            "automountServiceAccountToken": false,
+            "containers": [
+              {
+                "env": [
+                  {
+                    "name": "OTEL_SERVICE_NAME",
+                    "value": "api-gateway"
+                  },
+                  {
+                    "name": "OTEL_RESOURCE_ATTRIBUTES",
+                    "value": "vpole.tenant.id=507f1f77bcf86cd799439011,vpole.resource_group.id=507f1f77bcf86cd799439032,vpole.resource.id=507f1f77bcf86cd799439031,vpole.resource_deployment.id=deployment-44"
+                  }
+                ],
+                "envFrom": [
+                  {
+                    "configMapRef": {
+                      "name": "web-api-gateway-config"
+                    }
+                  }
+                ],
+                "image": "registry.example.com/platform/api-gateway:2026.04.1",
+                "livenessProbe": {
+                  "failureThreshold": 3,
+                  "httpGet": {
+                    "path": "/health/live",
+                    "port": 8080
+                  },
+                  "initialDelaySeconds": 10,
+                  "periodSeconds": 10,
+                  "successThreshold": 1,
+                  "timeoutSeconds": 5
+                },
+                "name": "api-gateway",
+                "ports": [
+                  {
+                    "containerPort": 8080,
+                    "name": "p0-80",
+                    "protocol": "TCP"
+                  }
+                ],
+                "readinessProbe": {
+                  "failureThreshold": 3,
+                  "httpGet": {
+                    "path": "/health/ready",
+                    "port": 8080
+                  },
+                  "initialDelaySeconds": 10,
+                  "periodSeconds": 10,
+                  "successThreshold": 1,
+                  "timeoutSeconds": 5
+                },
+                "resources": {
+                  "limits": {
+                    "cpu": "2",
+                    "memory": "512Mi",
+                    "nvidia.com/gpu": "1"
+                  },
+                  "requests": {
+                    "cpu": "1",
+                    "memory": "256Mi",
+                    "nvidia.com/gpu": "1"
+                  }
+                },
+                "securityContext": {
+                  "allowPrivilegeEscalation": false,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  },
+                  "runAsNonRoot": true
+                },
+                "startupProbe": {
+                  "failureThreshold": 3,
+                  "httpGet": {
+                    "path": "/health/startup",
+                    "port": 8080
+                  },
+                  "initialDelaySeconds": 10,
+                  "periodSeconds": 10,
+                  "successThreshold": 1,
+                  "timeoutSeconds": 5
+                }
+              }
+            ],
+            "enableServiceLinks": false,
+            "imagePullSecrets": [
+              {
+                "name": "regcred"
+              }
+            ],
+            "nodeSelector": {
+              "kubernetes.io/os": "linux"
+            },
+            "runtimeClassName": "workload-runtime",
+            "securityContext": {
+              "runAsNonRoot": true,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              },
+              "sysctls": [
+                {
+                  "name": "net.ipv4.ip_unprivileged_port_start",
+                  "value": "0"
+                }
+              ]
+            }
+          }
+        }
+        """,
+        JsonSerializer.Serialize(
+            JsonElement.Parse(KubernetesJson.Serialize(CreateSubject().ToDeployment().Spec.Template)),
+            IndentedJson),
+        ignoreLineEndingDifferences: true);
+
     [Fact]
     public void ToService_UsesConfiguredPorts_AndLabels()
     {
         var manifest = CreateSubject();
 
-        var service = manifest.ToService();
+        var service = manifest.ToService()!;
 
         Assert.Equal("web-api-gateway-svc", service.Metadata.Name);
         Assert.Equal("pole-apps", service.Metadata.NamespaceProperty);
@@ -614,9 +823,9 @@ public sealed class WebServiceManifestTests
                 SecretEnvironmentReferences = ImmutableDictionary<string, SecretEnvironmentReference>.Empty,
             },
             Probes = new ProbeSpec(
-                Startup: new ProbeConfig("/health/startup", "8080"),
-                Liveness: new ProbeConfig("/health/live", "8080"),
-                Readiness: new ProbeConfig("/health/ready", "8080")),
+                Startup: WebServiceTestData.HttpCheck("/health/startup", "8080"),
+                Liveness: WebServiceTestData.HttpCheck("/health/live", "8080"),
+                Readiness: WebServiceTestData.HttpCheck("/health/ready", "8080")),
             Autoscaling = autoscaling,
         };
 

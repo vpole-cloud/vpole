@@ -3,7 +3,6 @@
 
 using System.Collections.Immutable;
 using Pole.Features.Events.Abstractions;
-using Pole.Features.Shared.Models;
 using Pole.Features.WebServices.Domain;
 using Pole.Features.WebServices.Events;
 
@@ -221,36 +220,48 @@ internal static class WebServicesEventExtensions
     extension(ProbeSpec probes)
     {
         private WebServiceProbeSpecSnapshot ToSnapshot() => new(
-            probes.Startup.ToSnapshot(),
-            probes.Liveness.ToSnapshot(),
-            probes.Readiness.ToSnapshot());
+            probes.Startup?.ToSnapshot(),
+            probes.Liveness?.ToSnapshot(),
+            probes.Readiness?.ToSnapshot());
     }
 
     extension(ProbeConfig probe)
     {
-        private WebServiceProbeConfigSnapshot ToSnapshot() => new(
-            probe.Path,
-            probe.Port,
-            probe.InitialDelaySeconds,
-            probe.PeriodSeconds,
-            probe.TimeoutSeconds,
-            probe.FailureThreshold,
-            probe.SuccessThreshold);
+        private WebServiceProbeConfigSnapshot ToSnapshot()
+        {
+            var timing = new WebServiceProbeConfigSnapshot(
+                probe.InitialDelaySeconds,
+                probe.PeriodSeconds,
+                probe.TimeoutSeconds,
+                probe.FailureThreshold,
+                probe.SuccessThreshold);
+            return probe.Action switch
+            {
+                HttpProbe http => timing with { Http = new WebServiceHttpProbeSnapshot(http.Path, http.Port) },
+                TcpProbe tcp => timing with { Tcp = new WebServiceTcpProbeSnapshot(tcp.Port) },
+                CommandProbe command => timing with { Command = command.Command.Values },
+            };
+        }
     }
 
     extension(WebServiceProbeSpecSnapshot probes)
     {
         private ProbeSpec ToDomain() => new(
-            probes.Startup.ToDomain(),
-            probes.Liveness.ToDomain(),
-            probes.Readiness.ToDomain());
+            probes.Startup?.ToDomain(),
+            probes.Liveness?.ToDomain(),
+            probes.Readiness?.ToDomain());
     }
 
     extension(WebServiceProbeConfigSnapshot probe)
     {
         private ProbeConfig ToDomain() => new(
-            probe.Path,
-            probe.Port,
+            probe switch
+            {
+                { Http: { } http } => new HttpProbe(http.Path, http.Port),
+                { Tcp: { } tcp } => new TcpProbe(tcp.Port),
+                { Command: { } command } => new CommandProbe(new ProcessArguments(command)),
+                _ => throw new InvalidOperationException("A published probe has no kind."),
+            },
             probe.InitialDelaySeconds,
             probe.PeriodSeconds,
             probe.TimeoutSeconds,

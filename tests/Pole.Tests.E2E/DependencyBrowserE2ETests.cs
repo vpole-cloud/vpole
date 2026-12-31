@@ -709,8 +709,7 @@ public sealed class DependencyBrowserE2ETests(
 
     private static object Probe() => new
     {
-        path = "/health",
-        port = "8080",
+        http = new { path = "/health", port = "8080" },
         initialDelaySeconds = 1,
         periodSeconds = 6,
         timeoutSeconds = 1,

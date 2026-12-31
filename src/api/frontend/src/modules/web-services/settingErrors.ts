@@ -14,15 +14,22 @@ const serverFields: Partial<Record<SettingName, string[]>> = {
   instances: ['replicas'],
   computeProfileId: ['computeProfile', 'placement.computeProfile'],
   exposure: ['exposure'],
+  listens: ['spec.config.portMappings'],
   targetPort: ['spec.config.portMappings.targetPort'],
   servicePort: ['spec.config.portMappings.servicePort'],
   portName: ['spec.config.portMappings.name'],
-  startupPath: ['spec.probes.startup.path'],
-  startupPort: ['spec.probes.startup.port'],
-  livenessPath: ['spec.probes.liveness.path'],
-  livenessPort: ['spec.probes.liveness.port'],
-  readinessPath: ['spec.probes.readiness.path'],
-  readinessPort: ['spec.probes.readiness.port'],
+  startupKind: ['spec.probes.startup'],
+  startupPath: ['spec.probes.startup.http.path'],
+  startupPort: ['spec.probes.startup.http.port', 'spec.probes.startup.tcp.port'],
+  startupCommand: ['spec.probes.startup.command'],
+  livenessKind: ['spec.probes.liveness'],
+  livenessPath: ['spec.probes.liveness.http.path'],
+  livenessPort: ['spec.probes.liveness.http.port', 'spec.probes.liveness.tcp.port'],
+  livenessCommand: ['spec.probes.liveness.command'],
+  readinessKind: ['spec.probes.readiness'],
+  readinessPath: ['spec.probes.readiness.http.path'],
+  readinessPort: ['spec.probes.readiness.http.port', 'spec.probes.readiness.tcp.port'],
+  readinessCommand: ['spec.probes.readiness.command'],
   metricsPort: ['spec.metrics.port'],
   metricsPath: ['spec.metrics.path'],
 }
@@ -59,6 +66,12 @@ export const settingRefusal = (
         names.flatMap((name) => quotas[name] ?? []),
         asked,
       )
+
+/** Whether the server refused a change because a connection needs a port that it removes or renames. */
+export const isConnectedPortRefusal = (error: unknown) =>
+  error instanceof ApiError &&
+  error.code === 'web-services.connection-conflict' &&
+  error.problem?.reasonCode === 'EndpointMissing'
 
 /** Whether the server refused a change because of a variable from a connection or a Secret. */
 export const isVariablesRefusal = (error: unknown) =>

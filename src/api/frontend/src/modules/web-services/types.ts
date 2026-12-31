@@ -10,9 +10,12 @@ export interface ImageInfo {
   tag: string
 }
 
+/** One check of an instance: exactly one of the three kinds, with the times that the console only keeps. */
 export interface ProbeConfig {
-  path: string
-  port: string
+  http?: { path: string; port: string } | null
+  tcp?: { port: string } | null
+  /** The program and its arguments, without a shell. */
+  command?: string[] | null
 }
 
 export interface PortMapping {
@@ -54,14 +57,16 @@ export interface WebServiceSpec {
   } | null
   config: {
     environmentVariables: Record<string, string>
+    /** Empty for a worker: nothing can connect to it. */
     portMappings: PortMapping[]
     connectionEnvironmentReferences?: Record<string, ConnectionEnvironmentReference>
     secretEnvironmentReferences?: Record<string, SecretEnvironmentReference>
   }
+  /** A check that is missing does not run. */
   probes: {
-    startup: ProbeConfig
-    liveness: ProbeConfig
-    readiness: ProbeConfig
+    startup?: ProbeConfig | null
+    liveness?: ProbeConfig | null
+    readiness?: ProbeConfig | null
   }
   autoscaling?: {
     minReplicas: number

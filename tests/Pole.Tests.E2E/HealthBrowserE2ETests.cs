@@ -180,8 +180,7 @@ public sealed class HealthBrowserE2ETests(
     {
         var probe = new
         {
-            path = "/",
-            port = "8080",
+            http = new { path = "/", port = "8080" },
             initialDelaySeconds = 0,
             periodSeconds = 6,
             timeoutSeconds = 1,
@@ -203,7 +202,8 @@ public sealed class HealthBrowserE2ETests(
                 startup = probe, liveness = probe,
                 readiness = new
                 {
-                    path = ready ? "/" : "/not-ready", port = "8080", initialDelaySeconds = 0, periodSeconds = 2,
+                    http = new { path = ready ? "/" : "/not-ready", port = "8080" }, initialDelaySeconds = 0,
+                    periodSeconds = 2,
                     timeoutSeconds = 1, failureThreshold = 1, successThreshold = 1,
                 },
             },

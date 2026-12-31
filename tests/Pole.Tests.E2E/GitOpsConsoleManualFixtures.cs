@@ -26,8 +26,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         var groupId = group.GetProperty("id").GetString()!;
         var probe = new
         {
-            path = "/",
-            port = "8080",
+            http = new { path = "/", port = "8080" },
             initialDelaySeconds = 0,
             periodSeconds = 2,
             timeoutSeconds = 1,

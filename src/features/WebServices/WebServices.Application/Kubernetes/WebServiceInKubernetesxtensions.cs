@@ -4,7 +4,6 @@
 using k8s.Models;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.ResourceDeployments.Contracts;
-using Pole.Features.Shared.Models;
 using Pole.Features.WebServices.Domain;
 
 namespace Pole.Features.WebServices.Application.Kubernetes;
@@ -27,15 +26,29 @@ public static class WebServiceInKubernetesxtensions
             placementIdentity);
     }
 
+    extension(ProcessArguments arguments)
+    {
+        /// <summary>
+        ///     Kubernetes replaces <c>$(NAME)</c> and <c>$$</c> in the command of a probe. An escaped dollar sign comes back
+        ///     as it was, so the process gets the text that was written.
+        /// </summary>
+        public IList<string> ToKubernetes() =>
+        [
+            .. arguments.Values.Select(value => value.Replace("$", "$$", StringComparison.Ordinal))
+        ];
+    }
+
     extension(ProbeConfig probeConfig)
     {
         public V1Probe ToV1Probe() => new()
         {
-            HttpGet = new V1HTTPGetAction
-            {
-                Path = probeConfig.Path,
-                Port = probeConfig.Port,
-            },
+            HttpGet = probeConfig.Action is HttpProbe http
+                ? new V1HTTPGetAction { Path = http.Path, Port = http.Port }
+                : null,
+            TcpSocket = probeConfig.Action is TcpProbe tcp ? new V1TCPSocketAction { Port = tcp.Port } : null,
+            Exec = probeConfig.Action is CommandProbe command
+                ? new V1ExecAction { Command = command.Command.ToKubernetes() }
+                : null,
             InitialDelaySeconds = probeConfig.InitialDelaySeconds,
             PeriodSeconds = probeConfig.PeriodSeconds,
             TimeoutSeconds = probeConfig.TimeoutSeconds,

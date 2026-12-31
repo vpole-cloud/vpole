@@ -274,11 +274,11 @@ test('a function can be created from the form', async ({ page }) => {
 test('the panel changes content, user and deployments', async ({ page }) => {
   await page.goto('/web-services')
   const names = page.getByTestId(/^resource-row-/)
-  await expect(names).toHaveCount(3)
+  await expect(names).toHaveCount(5)
 
   await select(page, 'Content', 'many')
   await page.getByRole('main').getByRole('button', { name: 'Next page' }).click()
-  await expect(page.getByRole('main').getByText('Page 2 of 8')).toBeVisible()
+  await expect(page.getByRole('main').getByText('Page 2 of 9')).toBeVisible()
   await page.getByRole('main').getByPlaceholder('Find by name').fill('worker-60')
   await page.getByRole('main').getByRole('button', { name: 'Search', exact: true }).click()
   await expect(names).toHaveCount(1)
@@ -313,7 +313,7 @@ test('a failing API takes effect without a reload and keeps the console signed i
   page,
 }) => {
   await page.goto('/web-services')
-  await expect(page.getByTestId(/^resource-row-/)).toHaveCount(3)
+  await expect(page.getByTestId(/^resource-row-/)).toHaveCount(5)
   await select(page, 'API', 'failing')
   await page.getByRole('main').getByPlaceholder('Find by name').fill('checkout')
   await page.getByRole('main').getByRole('button', { name: 'Search', exact: true }).click()

@@ -4,7 +4,12 @@
 // Resources as the server sends them: every field its DTO requires, so fake answers pass the contract.
 // The Vitest fixtures in src/test/fixtures.ts only fill what the console's types need.
 import { runtimeDiagnostics, runtimeInstance, runtimeLogStream } from './runtime'
-import type { ResourceGroup, WebService, WebServiceDeployment } from '../../src/types'
+import type {
+  ResourceGroup,
+  WebService,
+  WebServiceDeployment,
+  WebServiceSpec,
+} from '../../src/types'
 import type { FakePoleApi, RecordedRequest } from './fakePoleApi'
 import { member } from './members'
 import { alpha, page } from './world'
@@ -27,8 +32,7 @@ export const resourceGroup = (id: string, changes: Partial<ResourceGroup> = {}) 
 })
 
 const probe = (port: string) => ({
-  path: '/',
-  port,
+  http: { path: '/', port },
   initialDelaySeconds: 0,
   periodSeconds: 10,
   timeoutSeconds: 1,
@@ -104,7 +108,7 @@ export const webService = (
       metric: { type: 'Cpu', targetAverageUtilization: 80 },
     },
     probes: { startup: probe('80'), liveness: probe('80'), readiness: probe('80') },
-  },
+  } as WebServiceSpec,
   placement: placement(id, group),
   ...changes,
 })

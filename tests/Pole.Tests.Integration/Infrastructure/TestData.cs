@@ -152,13 +152,12 @@ public static class TestData
         new ComputeProfileFactory.CreateOptions(id, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)));
 
     public static ProbeConfigDto ValidProbe() => new(
-        Path: "/health",
-        Port: "8080",
         InitialDelaySeconds: 5,
         PeriodSeconds: 10,
         TimeoutSeconds: 5,
         FailureThreshold: 3,
-        SuccessThreshold: 1);
+        SuccessThreshold: 1,
+        Http: new HttpProbeDto("/health", "8080"));
 
     public static ResourceGroup SeedResourceGroup(string tenantId, string name = "alpha")
     {
@@ -198,41 +197,5 @@ public static class TestData
             options);
     }
 
-    public static WebServiceSpecSnapshot ValidWebServiceSpecSnapshot()
-    {
-        var spec = ValidWebServiceSpec();
-        return new WebServiceSpecSnapshot(
-            new WebServiceImageInfoSnapshot(spec.Image!.Server, spec.Image.Name, spec.Image.Tag),
-            new WebServiceConfigSnapshot(
-                spec.Config.EnvironmentVariables,
-                spec.Config
-                    .PortMappings
-                    .Select(mapping => new PortMappingSnapshot(
-                        mapping.ServicePort,
-                        mapping.TargetPort,
-                        mapping.Protocol,
-                        mapping.Name))
-                    .ToImmutableList()),
-            spec.Autoscaling is null
-                ? null
-                : new AutoscalingSpecSnapshot(
-                    spec.Autoscaling.MinReplicas,
-                    spec.Autoscaling.MaxReplicas,
-                    new AutoscalingMetricSnapshot(
-                        spec.Autoscaling.Metric.Type,
-                        spec.Autoscaling.Metric.TargetAverageUtilization)),
-            new WebServiceProbeSpecSnapshot(
-                ToProbeSnapshot(spec.Probes.Startup),
-                ToProbeSnapshot(spec.Probes.Liveness),
-                ToProbeSnapshot(spec.Probes.Readiness)));
-
-        static WebServiceProbeConfigSnapshot ToProbeSnapshot(ProbeConfigDto probe) => new(
-            probe.Path,
-            probe.Port,
-            probe.InitialDelaySeconds,
-            probe.PeriodSeconds,
-            probe.TimeoutSeconds,
-            probe.FailureThreshold,
-            probe.SuccessThreshold);
-    }
+    public static WebServiceSpecSnapshot ValidWebServiceSpecSnapshot() => ValidWebServiceSpec().ToDomain().ToSnapshot();
 }

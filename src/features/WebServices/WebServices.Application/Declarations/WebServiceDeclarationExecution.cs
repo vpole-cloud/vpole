@@ -185,6 +185,9 @@ internal sealed class WebServiceDeclarationExecution(
         CreateResourceDeploymentError or WebServiceHasNoActiveDeployments => Rejected(
             operation,
             WebServiceDeclarationError.PlacementUnavailable),
+        WebServiceConnectionConflict { EndpointMissing: true } => Rejected(
+            operation,
+            WebServiceDeclarationError.ConnectedPortRemoved),
         ResourceDeploymentMutationError or WebServiceConnectionConflict => Rejected(
             operation,
             WebServiceDeclarationError.PlacementChanged),

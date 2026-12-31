@@ -1366,21 +1366,43 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
 
     /// <summary>
     ///     Only forwards application HTTP. Database operations still originate inside the application and traverse its
-    ///     CNI policy.
+    ///     CNI policy. A forward holds one pod and breaks when a rollout replaces it. Then there is no answer yet, so the
+    ///     result is null. An error that the application itself answers still fails.
     /// </summary>
-    public async Task<(string Postgres, string Redis)> ProbeApplicationDependenciesAsync(
+    public async Task<(string Postgres, string Redis)?> ProbeApplicationDependenciesAsync(
         string groupId,
         string name,
         CancellationToken ct)
     {
-        await using var forward = await KubernetesPortForwardSession.StartAsync(
-            KubernetesTarget,
-            GetNamespaceName(groupId),
-            $"deployment/web-{name}",
-            8080,
-            ct);
+        KubernetesPortForwardSession forward;
+        try
+        {
+            forward = await KubernetesPortForwardSession.StartAsync(
+                KubernetesTarget,
+                GetNamespaceName(groupId),
+                $"deployment/web-{name}",
+                8080,
+                ct);
+        }
+        catch (InvalidOperationException)
+        {
+            // kubectl ends when the pod that it chose does not run any more.
+            return null;
+        }
+
+        await using var session = forward;
         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-        using var response = await client.GetAsync($"http://127.0.0.1:{forward.LocalPort}/dependencies", ct);
+        HttpResponseMessage answer;
+        try
+        {
+            answer = await client.GetAsync($"http://127.0.0.1:{forward.LocalPort}/dependencies", ct);
+        }
+        catch (HttpRequestException exception) when (exception.StatusCode is null)
+        {
+            return null;
+        }
+
+        using var response = answer;
         response.EnsureSuccessStatusCode();
         var result = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
 

@@ -505,8 +505,7 @@ public sealed class TenantAccessRealtimeJourney(
     {
         var probe = new
         {
-            path = "/",
-            port = "8080",
+            http = new { path = "/", port = "8080" },
             initialDelaySeconds = 0,
             periodSeconds = 6,
             timeoutSeconds = 1,

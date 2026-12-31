@@ -70,6 +70,7 @@ function Address({ service, canConfigure }: { service: WebService; canConfigure:
   const isPublic = exposure.mode === 'Public'
   const hostnames = isPublic ? (placement?.ingress?.hostnames ?? []) : []
   const port = spec.config.portMappings.at(0)?.targetPort
+  const { metrics } = spec
   return (
     <section className="panel" aria-label="Address">
       <div className="panel__header">
@@ -93,11 +94,13 @@ function Address({ service, canConfigure }: { service: WebService; canConfigure:
         </ul>
       )}
       <p className="field__hint">
-        {!isPublic
-          ? 'Not open to the internet.'
-          : hostnames.length
-            ? `Open to the internet.${port ? ` Traffic goes to port ${port} of the application.` : ''}`
-            : 'The service is public, but it has no public address yet.'}
+        {port === undefined
+          ? `No address. This service has no ports, so nothing can connect to it.${metrics ? ` vPole reads its metrics on port ${metrics.port}.` : ''}`
+          : !isPublic
+            ? 'Not open to the internet.'
+            : hostnames.length
+              ? `Open to the internet.${port ? ` Traffic goes to port ${port} of the application.` : ''}`
+              : 'The service is public, but it has no public address yet.'}
       </p>
     </section>
   )

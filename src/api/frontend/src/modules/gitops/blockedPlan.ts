@@ -139,6 +139,10 @@ const kindSentences: readonly [RegExp, string][] = [
     '{resource} keeps its connections, and they do not fit its declared variables and secrets. Give the variable another name, or write connectionEnvironment: {} to stop using the connections.',
   ],
   [
+    /^ConnectedPortRemoved$/,
+    'Another resource is connected to a port that this change removes or renames in {resource}. Keep the port, or remove the connection first.',
+  ],
+  [
     /^(Secret|Consumer|Bootstrap|Binding|Credential)|credential|^telemetry-secret-/,
     '{resource} cannot use its secret. Check the secret, its keys and its binding.',
   ],

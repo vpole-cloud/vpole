@@ -42,11 +42,14 @@ const technicalNameCodes = ['domains.hostname.name-conflict']
 /** The public addresses of a service. Each one is saved on its own and not with the settings around it. */
 export function WebServiceDomains({
   service,
+  listens,
   active,
   onDirtyChange,
   onChanged,
 }: {
   service: WebService
+  /** Whether the service has ports, also when the reader has not saved that yet. */
+  listens: boolean
   active: boolean
   onDirtyChange: (dirty: boolean) => void
   onChanged: () => Promise<unknown>
@@ -126,19 +129,20 @@ export function WebServiceDomains({
   const choices = zonesForAddresses(zones.resource ?? [])
   const canReserve = tenant.can(domainPermissions.write)
   const zonesPage = <a href={navigation.href('domains', 'create')}>Reserve a zone</a>
-  const obstacle =
-    service.exposure.mode === 'Private' ? (
-      'Only connected resources can open this service. To add an address, choose “Everyone on the internet” above and save.'
-    ) : cluster.resource?.publicAccess === false ? (
-      'The cluster has no public access, so a service cannot get an address. Ask a platform administrator to configure it.'
-    ) : zonesDenied ? (
-      'Your access does not include the domain zones of the tenant, so you cannot add an address.'
-    ) : zones.resource && !choices.length ? (
-      <>
-        An address belongs to a domain zone, and this tenant has none yet.{' '}
-        {canReserve ? zonesPage : 'Ask an owner of the tenant to reserve one.'}
-      </>
-    ) : null
+  const obstacle = !listens ? (
+    'This service has no ports, so it cannot have an address.'
+  ) : service.exposure.mode === 'Private' ? (
+    'Only connected resources can open this service. To add an address, choose “Everyone on the internet” above and save.'
+  ) : cluster.resource?.publicAccess === false ? (
+    'The cluster has no public access, so a service cannot get an address. Ask a platform administrator to configure it.'
+  ) : zonesDenied ? (
+    'Your access does not include the domain zones of the tenant, so you cannot add an address.'
+  ) : zones.resource && !choices.length ? (
+    <>
+      An address belongs to a domain zone, and this tenant has none yet.{' '}
+      {canReserve ? zonesPage : 'Ask an owner of the tenant to reserve one.'}
+    </>
+  ) : null
   const loading = !zones.resource || !cluster.resource
 
   const close = () => {

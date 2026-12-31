@@ -22,6 +22,7 @@ public enum WebServiceDeclarationError
     ResourceRegistrationUnavailable,
     PlacementUnavailable,
     PlacementChanged,
+    ConnectedPortRemoved,
     SecretUnavailable,
     PublicIngressUnavailable,
     KeptConnectionConflict,

@@ -585,6 +585,23 @@ export const answerWrites = (api: FakePoleApi, known: SandboxResources) => {
       body ? { status, body: body(request) } : { status },
     )
   answerGitHubSetup(api)
+  // Other resources use the port of the broker, so it cannot become a worker.
+  api.onlyFor(
+    'PUT',
+    '/api/v1/web-services/mqtt-broker',
+    (request) =>
+      !(sent(request).spec as { config: { portMappings: unknown[] } }).config.portMappings.length,
+    () => ({
+      status: 409,
+      headers: { 'Content-Type': 'application/problem+json' },
+      body: {
+        status: 409,
+        title: 'Web service change would break a resource connection',
+        code: 'web-services.connection-conflict',
+        reasonCode: 'EndpointMissing',
+      },
+    }),
+  )
   // A connection that somebody made by hand still uses the cache, so vPole refuses to plan its removal.
   api.onlyFor(
     'POST',

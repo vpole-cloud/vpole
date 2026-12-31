@@ -12,6 +12,7 @@ import {
   editedSettings,
   emptyDraft,
   hasOneHealthCheck,
+  oneCheckForAll,
   pastedVariables,
   problemsOf,
   resolveConflict,
@@ -24,8 +25,7 @@ import type { WebService } from './types'
 
 const base = webService()
 const check = (path: string, port: string, initialDelaySeconds: number) => ({
-  path,
-  port,
+  http: { path, port },
   initialDelaySeconds,
   periodSeconds: 20,
 })
@@ -81,7 +81,7 @@ describe('the specification to send', () => {
   it('has a port only when the reader gives one to a service without ports', () => {
     const none = { ...service, spec: { ...spec, config: { ...spec.config, portMappings: [] } } }
     expect(specOf(none, emptyDraft).config.portMappings).toEqual([])
-    const draft = changeSettings(none, emptyDraft, { targetPort: '3000' })
+    const draft = changeSettings(none, emptyDraft, { listens: true, targetPort: '3000' })
     expect(specOf(none, draft).config.portMappings).toEqual([
       { servicePort: 80, targetPort: '3000', protocol: 'TCP', name: 'http' },
     ])
@@ -188,6 +188,73 @@ describe('the health check', () => {
     let draft = changeSettings(service, emptyDraft, { targetPort: '80801' })
     draft = changeSettings(service, draft, { targetPort: '8080' })
     expect(draft).toEqual(emptyDraft)
+  })
+})
+
+describe('checks of another kind', () => {
+  const command = ['cat', '/tmp/is ready']
+  const readiness = { command, initialDelaySeconds: 5, periodSeconds: 20 }
+  const mixed: WebService = {
+    ...service,
+    spec: { ...spec, probes: { startup: null, liveness: spec.probes.liveness, readiness } },
+  } as WebService
+
+  it('all get the readiness command, each with its own times', () => {
+    const one = oneCheckForAll(editedSettings(mixed, emptyDraft), mixed.spec)
+    const { probes } = specOf(mixed, changeSettings(mixed, emptyDraft, one))
+    expect([probes.startup, probes.liveness, probes.readiness].map((it) => it!.command)).toEqual([
+      command,
+      command,
+      command,
+    ])
+    expect(probes.liveness).toEqual({ command, initialDelaySeconds: 30, periodSeconds: 20 })
+  })
+
+  it('never get a command that lines cannot show, also after another kind was chosen', () => {
+    const script = { ...readiness, command: ['sh', '-c', 'if true\nthen exit 0\nfi'] }
+    const written = {
+      ...mixed,
+      spec: { ...spec, probes: { ...mixed.spec.probes, readiness: script } },
+    } as WebService
+    const kinds = (kind: 'http' | 'command') => ({
+      startupKind: kind,
+      livenessKind: kind,
+      readinessKind: kind,
+    })
+    const http = changeSettings(written, emptyDraft, { readinessKind: 'http' })
+    const one = changeSettings(
+      written,
+      http,
+      oneCheckForAll(editedSettings(written, http), written.spec),
+    )
+    expect(hasOneHealthCheck(editedSettings(written, one))).toBe(true)
+    const back = changeSettings(written, one, kinds('command'))
+    const { probes } = specOf(written, back)
+    expect([probes.startup, probes.liveness, probes.readiness].map((it) => it!.command)).toEqual([
+      [],
+      [],
+      script.command,
+    ])
+    expect(hasOneHealthCheck(editedSettings(written, back))).toBe(false)
+    expect(problemsOf(written, back).settings).toMatchObject({
+      startupCommand: expect.any(String),
+      livenessCommand: expect.any(String),
+    })
+  })
+
+  it('come back with public access when a worker gets its port again', () => {
+    const open = { ...service, exposure: { ...service.exposure, mode: 'Public' as const } }
+    const worker = changeSettings(open, emptyDraft, { listens: false })
+    expect(editedSettings(open, worker)).toMatchObject({
+      exposure: 'Private',
+      startupKind: 'none',
+      livenessKind: 'none',
+      readinessKind: 'none',
+    })
+    expect(specOf(open, worker).config.portMappings).toEqual([])
+    const again = changeSettings(open, worker, { listens: true })
+    expect(editedSettings(open, again)).toEqual(editedSettings(open, emptyDraft))
+    expect(specOf(open, again)).toEqual(spec)
   })
 })
 

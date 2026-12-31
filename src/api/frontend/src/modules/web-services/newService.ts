@@ -1,20 +1,17 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { problemsOf, type ConfigurationDraft, type Problems } from './configurationDraft'
+import {
+  defaultProbeTimes,
+  problemsOf,
+  type ConfigurationDraft,
+  type Problems,
+} from './configurationDraft'
 import type { WebService } from './types'
 
 export type CreationMode = 'image' | 'git'
 
-const check = () => ({
-  path: '/',
-  port: '8080',
-  initialDelaySeconds: 10,
-  periodSeconds: 10,
-  timeoutSeconds: 5,
-  failureThreshold: 3,
-  successThreshold: 1,
-})
+const check = () => ({ http: { path: '/', port: '8080' }, ...defaultProbeTimes })
 
 /** A service that nobody filled in. A new service is this one with a draft, like a change of a saved one. */
 export const blankService = (mode: CreationMode): WebService => ({

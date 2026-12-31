@@ -15,8 +15,7 @@ spec:
   probes:
     startup:
       {
-        path: /,
-        port: "8080",
+        http: { path: /, port: "8080" },
         initialDelaySeconds: 0,
         periodSeconds: 2,
         timeoutSeconds: 1,
@@ -25,8 +24,7 @@ spec:
       }
     readiness:
       {
-        path: /,
-        port: "8080",
+        http: { path: /, port: "8080" },
         initialDelaySeconds: 0,
         periodSeconds: 2,
         timeoutSeconds: 1,
@@ -35,8 +33,7 @@ spec:
       }
     liveness:
       {
-        path: /,
-        port: "8080",
+        http: { path: /, port: "8080" },
         initialDelaySeconds: 0,
         periodSeconds: 2,
         timeoutSeconds: 1,

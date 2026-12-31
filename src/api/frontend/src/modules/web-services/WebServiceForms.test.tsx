@@ -1332,7 +1332,7 @@ it('offers Git creation only with source-builds.write as well as web-services.wr
   try {
     await act(async () => render())
     await fillCreateForm()
-    expect(container.querySelectorAll('.choice-card')).toHaveLength(0)
+    expect(container.querySelector('[aria-label="Where the code comes from"]')).toBeNull()
     expect(button('Create service').disabled).toBe(false)
   } finally {
     overrideTenantAccess('alpha')
@@ -1659,8 +1659,7 @@ it('sends the current replicas with a configuration change', async () => {
 
 describe('a service that was made through the API', () => {
   const probe = (path: string, port: string, initialDelaySeconds: number) => ({
-    path,
-    port,
+    http: { path, port },
     initialDelaySeconds,
     periodSeconds: 20,
     timeoutSeconds: 2,
@@ -1742,13 +1741,32 @@ describe('a service that was made through the API', () => {
 
   it('changes only the edited check and keeps its times', async () => {
     await openAdvanced()
-    await fill(setting('Readiness path'), '/up')
+    await fill(setting('Readiness check path'), '/up')
     const { probes } = await saved()
     expect(probes).toEqual({
       startup: probe('/ready', '8080', 60),
       liveness: probe('/alive', '8081', 30),
       readiness: probe('/up', '8080', 5),
     })
+  })
+
+  it('does not copy a command that a field cannot show to the other checks', async () => {
+    const script = {
+      ...probe('/ready', '8080', 5),
+      http: undefined,
+      command: ['sh', '-c', 'if true\nthen exit 0\nfi'],
+    }
+    const probes = { ...spec.probes, readiness: script }
+    records.set(service.id, { ...service, activeRevision: 2, spec: { ...spec, probes } })
+    await reread()
+    await openAdvanced()
+    const separate = [...container.querySelectorAll('label')]
+      .find((label) => label.textContent!.includes('Different checks'))!
+      .querySelector('input')!
+    expect([separate.checked, separate.disabled]).toEqual([true, true])
+    expect(visibleText()).toContain('The readiness command cannot be used for all checks here')
+    await fill(setting('Tag'), 'new-tag')
+    expect((await saved()).probes).toEqual(probes)
   })
 
   it('gives no port to a service without one', async () => {

@@ -57,7 +57,7 @@ they validate all affected connections in the same transaction:
 - Removing the deployment of either end rejects and rolls back the operation.
 - A changed placement refreshes the connection. Old policy locations remain as cleanup snapshots,
   including after cleanup succeeds, so later writes at an old location can be found and removed.
-- Removing or renaming a referenced WebService endpoint rejects the update.
+- Removing or renaming a referenced WebService endpoint rejects the update with the reason `EndpointMissing`.
 - Changing ports under the same endpoint ID refreshes connection snapshots and requests a new
   policy generation.
 

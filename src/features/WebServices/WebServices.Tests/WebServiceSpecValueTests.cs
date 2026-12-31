@@ -101,7 +101,10 @@ public sealed class WebServiceSpecValueTests
             "autoscaling" => spec with { Autoscaling = spec.Autoscaling! with { MaxReplicas = 5 } },
             "probes" => spec with
             {
-                Probes = spec.Probes with { Readiness = spec.Probes.Readiness with { Path = "/next" } },
+                Probes = spec.Probes with
+                {
+                    Readiness = spec.Probes.Readiness! with { Action = new HttpProbe("/next", "8080") }
+                },
             },
             "internet-access" => spec with { InternetAccess = true },
             "metrics" => spec with { Metrics = spec.Metrics! with { Path = "/next" } },

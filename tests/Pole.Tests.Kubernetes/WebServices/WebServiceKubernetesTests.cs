@@ -156,10 +156,13 @@ public sealed class WebServiceKubernetesTests(
                     DateTime.UtcNow))).Value);
 
     /// <summary>Waits until Pole reports the generation as ready and returns the UID of its current pod.</summary>
-    private async Task<string> WaitForCurrentPodAsync(WebServiceInKubernetes manifest, long generation)
+    private async Task<string> WaitForCurrentPodAsync(
+        WebServiceInKubernetes manifest,
+        long generation,
+        int timeoutSeconds = 120)
     {
         var elapsed = Stopwatch.StartNew();
-        while (elapsed.Elapsed < TimeSpan.FromSeconds(120))
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(timeoutSeconds))
         {
             var observed = Assert.IsType<ObservedWorkload>(
                 await KubernetesWorkloadObservation.DeploymentAsync(
@@ -225,17 +228,153 @@ public sealed class WebServiceKubernetesTests(
         throw await CreateTimeoutExceptionAsync($"The rejected image was not reported as '{expectedReason}'.");
     }
 
-    /// <summary>A web service without port mappings, such as a worker, has a Service without ports.</summary>
+    /// <summary>
+    ///     A real API server refuses a Service without ports, and only real controllers wait for minReadySeconds. The third
+    ///     version ends right after its start, so without that wait it would replace the running one.
+    /// </summary>
     [KubernetesFact]
-    public async Task Kubernetes_refuses_the_service_of_a_web_service_without_port_mappings()
+    public async Task Worker_runs_without_a_Service_and_a_version_that_ends_does_not_replace_it()
     {
-        var service = ToKubernetes(BuildTestWebService()).ToService();
-        service.Spec.Ports = [];
+        var image = new ImageInfo("mcr.microsoft.com", "dotnet/samples", "aspnetapp-10.0", SecretName: null);
+        var worker = Worker(BuildTestWebService(image), new ProbeSpec(null, null, null));
+        await ApplyAsync(
+            WithMetrics(worker, new WebServiceMetrics(9464, WebServiceMetrics.DefaultPath)),
+            generation: 1);
+        // The first start also pulls the image.
+        await WaitForCurrentPodAsync(worker, generation: 1, timeoutSeconds: 180);
+        var metrics = await Kubernetes.CoreV1.ReadNamespacedServiceAsync(worker.ServiceName, NamespaceName);
+        Assert.Equal(9464, Assert.Single(metrics.Spec.Ports).Port);
 
-        var refusal = await Assert.ThrowsAsync<HttpOperationException>(() =>
-            Kubernetes.CoreV1.CreateNamespacedServiceAsync(service, NamespaceName, dryRun: "All"));
+        await ApplyAsync(worker, generation: 2);
+        var running = await WaitForCurrentPodAsync(worker, generation: 2);
+        await AssertResourceDeletedAsync(() =>
+            Kubernetes.CoreV1.ReadNamespacedServiceAsync(worker.ServiceName, NamespaceName));
 
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, refusal.Response.StatusCode);
+        var ends = Worker(
+            BuildTestWebService(
+                image,
+                environment: new Dictionary<string, string> { ["ASPNETCORE_URLS"] = "not-an-address" }),
+            new ProbeSpec(null, null, null));
+        await ApplyAsync(ends with { ConfigurationHash = "ends" }, generation: 3);
+        await WaitForRestartAsync(except: running);
+
+        Assert.Contains(
+            (await Kubernetes.CoreV1.ListNamespacedPodAsync(NamespaceName)).Items,
+            pod => pod.Metadata.Uid == running && pod.Metadata.DeletionTimestamp is null);
+        var observed = Assert.IsType<ObservedWorkload>(
+            await KubernetesWorkloadObservation.DeploymentAsync(
+                Kubernetes,
+                worker.DeploymentName,
+                NamespaceName,
+                worker.PlacementIdentity,
+                generation: 3,
+                CancellationToken.None));
+        Assert.False(observed.Ready);
+    }
+
+    [KubernetesFact]
+    public async Task Pod_is_ready_only_while_its_connection_or_command_succeeds()
+    {
+        var silent = WithReadiness(new TcpProbe("9999"));
+        await ApplyAsync(silent, generation: 1);
+        await WaitForFailedReadinessAsync();
+        var waiting = Assert.IsType<ObservedWorkload>(
+            await KubernetesWorkloadObservation.DeploymentAsync(
+                Kubernetes,
+                silent.DeploymentName,
+                NamespaceName,
+                silent.PlacementIdentity,
+                generation: 1,
+                CancellationToken.None));
+        Assert.False(waiting.Ready);
+
+        var listening = WithReadiness(new TcpProbe("8080"));
+        await ApplyAsync(listening, generation: 2);
+        await WaitForCurrentPodAsync(listening, generation: 2);
+        await WaitForSinglePodAsync();
+
+        var command = WithReadiness(new CommandProbe(new ProcessArguments(["test", "-f", "/etc/nginx/nginx.conf"])));
+        await ApplyAsync(command, generation: 3);
+        await WaitForCurrentPodAsync(command, generation: 3);
+
+        WebServiceInKubernetes WithReadiness(ProbeAction action)
+        {
+            var webService = BuildTestWebService();
+            return ToKubernetes(
+                webService with
+                {
+                    Spec = webService.Spec with
+                    {
+                        Probes = new ProbeSpec(null, null, new ProbeConfig(action, 0, 1, 2, 3, 1)),
+                    },
+                });
+        }
+    }
+
+    /// <summary>A replaced pod stays in the list while it terminates, and then has the release before the last one.</summary>
+    private async Task WaitForSinglePodAsync()
+    {
+        var elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(120))
+        {
+            if ((await Kubernetes.CoreV1.ListNamespacedPodAsync(NamespaceName)).Items.Count == 1)
+                return;
+
+            await Task.Delay(TimeSpan.FromSeconds(1));
+        }
+
+        throw await CreateTimeoutExceptionAsync("The replaced pod did not go away.");
+    }
+
+    /// <summary>Kubelet reports a failed check as an event, so the pod is not merely still starting.</summary>
+    private async Task WaitForFailedReadinessAsync()
+    {
+        var elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(120))
+        {
+            var events = await Kubernetes.CoreV1.ListNamespacedEventAsync(NamespaceName);
+            if (events.Items.Any(item => item.Reason == "Unhealthy" &&
+                    item.Message?.StartsWith("Readiness probe failed", StringComparison.Ordinal) == true))
+                return;
+
+            await Task.Delay(TimeSpan.FromSeconds(1));
+        }
+
+        throw await CreateTimeoutExceptionAsync("The readiness check of a silent port did not fail.");
+    }
+
+    private WebServiceInKubernetes Worker(WebService webService, ProbeSpec probes) => ToKubernetes(
+        webService with
+        {
+            Exposure = WebServiceExposure.Create(WebServiceExposureMode.Private),
+            Spec = webService.Spec with
+            {
+                Probes = probes,
+                Config = webService.Spec.Config with { PortMappings = [] },
+            },
+        });
+
+    private static WebServiceInKubernetes WithMetrics(WebServiceInKubernetes manifest, WebServiceMetrics metrics) =>
+        manifest with
+        {
+            WebService = manifest.WebService with { Spec = manifest.WebService.Spec with { Metrics = metrics } },
+        };
+
+    private async Task WaitForRestartAsync(string except)
+    {
+        // The pod can start on a node that has to pull the image first.
+        var elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(180))
+        {
+            var pods = await Kubernetes.CoreV1.ListNamespacedPodAsync(NamespaceName);
+            if (pods.Items.Any(pod => pod.Metadata.Uid != except &&
+                    pod.Status.ContainerStatuses?.Any(container => container.RestartCount > 0) == true))
+                return;
+
+            await Task.Delay(TimeSpan.FromSeconds(1));
+        }
+
+        throw await CreateTimeoutExceptionAsync("The version that ends at its start was not restarted.");
     }
 
     private WebService BuildTestWebService() => BuildTestWebService(
@@ -260,9 +399,9 @@ public sealed class WebServiceKubernetesTests(
                 SecretEnvironmentReferences = ImmutableDictionary<string, SecretEnvironmentReference>.Empty,
             },
             Probes = new ProbeSpec(
-                Startup: new ProbeConfig("/", port),
-                Liveness: new ProbeConfig("/", port),
-                Readiness: new ProbeConfig("/", port)),
+                Startup: new ProbeConfig(new HttpProbe("/", port), 10, 10, 5, 3, 1),
+                Liveness: new ProbeConfig(new HttpProbe("/", port), 10, 10, 5, 3, 1),
+                Readiness: new ProbeConfig(new HttpProbe("/", port), 10, 10, 5, 3, 1)),
         };
 
         var options = WebServiceFactory.DefaultOptions with
@@ -284,11 +423,13 @@ public sealed class WebServiceKubernetesTests(
 
     private WebServiceInKubernetes ToKubernetes(WebService webService) => webService.ToKubernetes(
         NamespaceName,
-        ResourceDeploymentIngressConfiguration.Create(
-            "traefik",
-            "pole-lab",
-            Target.PublicBaseDomain,
-            [BuildIngressHost()]),
+        webService.Exposure.Mode is WebServiceExposureMode.Private
+            ? null
+            : ResourceDeploymentIngressConfiguration.Create(
+                "traefik",
+                "pole-lab",
+                Target.PublicBaseDomain,
+                [BuildIngressHost()]),
         KubernetesComputeTestData.ContractCompute("507f1f77bcf86cd799439020"),
         fixedReplicas: 1,
         new WorkloadIdentityLabels(

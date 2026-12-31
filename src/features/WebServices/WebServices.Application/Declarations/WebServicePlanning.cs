@@ -40,7 +40,8 @@ internal static class WebServicePlanning
                 environment = spec.Config.EnvironmentVariables,
                 secretEnvironment = spec.Config.SecretEnvironmentReferences,
                 connectionEnvironment = spec.Config.ConnectionEnvironmentReferences,
-                probes = spec.Probes,
+                // The stored kinds of a probe are subtypes, whose values JSON would leave out.
+                probes = spec.Probes.ToDto(),
                 autoscaling = spec.Autoscaling,
                 internetAccess = spec.InternetAccess,
                 metrics = spec.Metrics,
@@ -233,7 +234,7 @@ internal static class WebServicePlanning
                 .ConnectionEnvironmentReferences
                 .OrderBy(item => item.Key, StringComparer.Ordinal)
                 .ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal),
-            current.Spec.Probes,
+            probes = current.Spec.Probes.ToDto(),
             current.Spec.Autoscaling,
             current.Spec.InternetAccess,
             current.Spec.Metrics,
