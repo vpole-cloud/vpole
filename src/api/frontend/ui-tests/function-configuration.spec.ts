@@ -47,9 +47,14 @@ const shopJobs = (
   const { state } = functionPages(api, group, { app: appOf(releases, changes), releases })
   return {
     state,
-    /** What the next reads answer. */
+    /**
+     * What the next reads answer. The older releases stay, as on the server: the page can read the releases before the
+     * function, and then it still needs the release that the function had.
+     */
     now: (...next: Release[]) => {
-      state.releases = next
+      const older = ({ revisionNumber }: Release) =>
+        next.every((release) => release.revisionNumber > revisionNumber)
+      state.releases = [...next, ...state.releases.filter(older)]
       state.app = appOf(next, changes)
     },
   }
@@ -569,9 +574,16 @@ test('a change of the rules of a timer alone is named in the question', async ({
     )
     return refused(412, 'function-apps.version-changed')
   })
+  // The releases can arrive before the function that they belong to. The typed value stays then too.
+  let late = false
+  await page.route(/\/function-apps\/fn-shop-jobs$/, async (route) => {
+    if (late) await new Promise((resolve) => setTimeout(resolve, 500))
+    await route.fallback()
+  })
   await page.goto(settingsPage)
   const card5 = await openCard(page, 'nightly-report')
   await card5.getByLabel('Cron, UTC').fill('0 4 * * *')
+  late = true
   await save(page).click()
   await expect(card(page, 'nightly-report').getByRole('alert')).toContainText('7 attempts')
 })
