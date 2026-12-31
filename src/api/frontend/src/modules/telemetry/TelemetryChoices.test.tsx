@@ -64,9 +64,13 @@ const servicePage = (resourceType: string) =>
     )
   }
 function GroupPage({ id, section }: { id: string; section: string }) {
-  const [, setDirty] = useState(false)
+  const { navigation } = useAppServices()
+  const [dirty, setDirty] = useState(false)
+  const href = (to: string) => navigation.href(navigation.viewId, id, to)
   return (
     <>
+      <a href={href('logs')}>Logs</a>
+      <a href={href(telemetrySection)}>Form{dirty && ' ●'}</a>
       <GroupTelemetryForm
         group={{ id, name: 'Applications' }}
         shown={section === telemetrySection}
@@ -1020,4 +1024,46 @@ it('forgets the destination of a link when the reader takes the saved default', 
   await press(button('Use the saved choice'))
   expect(select().value).toBe('main')
   expect(facts()).not.toHaveProperty('Default now')
+})
+
+it('tells the result of a save without an edit to a reader who went to another section', async () => {
+  const answer = deferred<void>()
+  held = answer.promise
+  await open(`${groupForm}?destination=payments`)
+  await save()
+  await press(link('Logs'))
+  groupDefault = defaultOf({ destination: payments, revision: 8 })
+  // The page can see the own save before its answer.
+  await reread()
+  await act(async () => answer.resolve())
+  expect(container.textContent).toContain('send their telemetry to payments-otlp by default now.')
+  expect(window.location.pathname).toBe('/resource-groups/apps/logs')
+  expect(link('Form')).toBeDefined()
+  expect(writes()).toHaveLength(1)
+})
+
+it('keeps a choice without an edit that the server refused, for a reader who comes back', async () => {
+  const answer = deferred<void>()
+  held = answer.promise
+  refusal = { status: 409, body: { code: 'telemetry.git-owned', detail: 'Git manages this.' } }
+  await open(`${groupForm}?destination=payments`)
+  await save()
+  await press(link('Logs'))
+  await act(async () => answer.resolve())
+  await press(link('Form ●'))
+  expect(content().querySelector('[role="alert"]')?.textContent).toContain('Git manages this.')
+  expect(select().value).toBe('payments')
+})
+
+it('asks which default to keep when a choice without an edit met another one', async () => {
+  await open(`${groupForm}?destination=payments`)
+  groupDefault = defaultOf({ revision: 8, signals: { ...all, logs: false } })
+  refusal = { status: 412, body: changedByOthers }
+  await save()
+  expect(text()).toContain('Somebody else changed this choice')
+  refusal = undefined
+  await press(button('Keep my choice'))
+  expect(select().value).toBe('payments')
+  await save()
+  expect(writes().map(({ version }) => version)).toEqual(['"default.7"', '"default.8"'])
 })

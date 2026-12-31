@@ -18,6 +18,7 @@ export function useChoiceDraft({
   version,
   saved,
   start = saved,
+  writes,
   onDirtyChange,
 }: {
   name: string
@@ -25,18 +26,24 @@ export function useChoiceDraft({
   saved: Choice
   /** What the form shows first, when that is more useful than the saved choice. */
   start?: Choice
+  /** The save of this choice. */
+  writes: { busy: boolean; error: unknown }
   onDirtyChange: (dirty: boolean) => void
 }) {
   const [draft, setDraft] = useState<Choice | null>(null)
   /** What the reader saw when they last changed the draft without a conflict. */
   const [base, setBase] = useState({ version, saved, start })
   const value = draft ?? start
-  const differsFrom = (seen: { saved: Choice; start: Choice }) =>
-    differs(value, seen.saved) && differs(value, seen.start)
-  // A draft without a change of the reader does not become one because the saved choice changed.
-  const dirty = draft !== null && differsFrom(base) && differsFrom({ saved, start })
+  const differsFrom = (known: 'saved' | 'start') =>
+    differs(value, base[known]) && differs(value, { saved, start }[known])
+  // A draft without a change of the reader does not become one because the saved choice changed. A choice that they
+  // sent is theirs, also when the form started with it.
+  const sent = writes.busy || Boolean(writes.error)
+  const own = differsFrom('saved') && (sent || (draft !== null && differsFrom('start')))
+  // Without its form a running save would be stopped, and the reader would not see the result.
+  const dirty = own || writes.busy
   // Without a change of their own the reader follows the server.
-  if (!dirty && base.version !== version) {
+  if (!own && base.version !== version) {
     setBase({ version, saved, start })
     setDraft(null)
   }
@@ -50,7 +57,7 @@ export function useChoiceDraft({
     /** The choice differs from the saved one. */
     changed: differs(value, saved),
     /** Somebody else changed the choice while the reader did. */
-    conflict: dirty && base.version !== version,
+    conflict: own && base.version !== version,
     change: (changes: Partial<Choice>) => {
       setDraft({ ...value, ...changes })
       if (base.version === version) setBase({ version, saved, start })

@@ -20,7 +20,7 @@ import { useTelemetryWrites } from './useTelemetryWrites'
 
 interface Props {
   service: TelemetryServiceOnPage
-  /** Whether the reader looks at the form. It stays mounted only while it holds a draft. */
+  /** Whether the reader looks at the form. It stays mounted only while it holds a draft or saves. */
   shown: boolean
   /** Follows the source of the metrics, such as a link to the settings of their port. */
   metricsHint?: ReactNode
@@ -116,6 +116,7 @@ function Form({
     saved,
     // Without any destination there is one reason to open this form.
     start: effective.kind === 'NotConfigured' ? { ...saved, target: 'destination' } : saved,
+    writes,
     onDirtyChange,
   })
   const { target, destinationId, signals } = draft.value

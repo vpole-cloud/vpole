@@ -28,7 +28,7 @@ import { useTelemetryWrites } from './useTelemetryWrites'
 
 interface Props {
   group: { id: string; name: string }
-  /** Whether the reader looks at the form. It stays mounted only while it holds a draft. */
+  /** Whether the reader looks at the form. It stays mounted only while it holds a draft or saves. */
   shown: boolean
   onDirtyChange: (dirty: boolean) => void
 }
@@ -109,6 +109,7 @@ function Form({
       target: 'destination',
       destinationId: requested?.id ?? saved.destinationId,
     },
+    writes,
     onDirtyChange,
   })
   const { target, destinationId, signals } = draft.value
