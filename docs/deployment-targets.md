@@ -461,7 +461,8 @@ vPole repeats the check. Whether a function that already serves goes on depends 
   the answer is HTTP 429, 502, 503 or 504. The function keeps serving with the pods that run.
 - **Anything else** stops the function until a check succeeds, also when the cluster stops answering later. Requests get
   503 and timers wait, except during the short repeated checks. Examples are a refused permission, a certificate that is
-  not accepted, a disabled target, and a network policy that vPole found missing or changed and could not repair.
+  not accepted, a disabled target, and a network policy or [pod security](workload-placement.md#pod-security) level that
+  vPole found missing or changed and could not repair.
 
 While the cluster does not answer:
 

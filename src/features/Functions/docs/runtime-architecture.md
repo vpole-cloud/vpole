@@ -460,7 +460,7 @@ in [deployment targets](../../../../docs/deployment-targets.md#when-the-cluster-
   the value stops the function.
 - **What counts as no answer.** `KubernetesAnswer.IsMissing` decides where the error is caught, not by the failure
   code, because one code can have both causes. An unknown error counts as an answer. If the check already saw a missing
-  or different network policy, it is a failure of the policies, whatever the last error was.
+  or different network policy or pod security level, it is a failure of these rules, whatever the last error was.
 - **What Functions does with it.** `ResolveForServingAsync` returns a placement with `RunningPodsOnly`, and
   `ResolveForStartAsync` returns none, so no new revision starts.
 

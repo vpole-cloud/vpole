@@ -139,49 +139,60 @@ public sealed class KubernetesRuntimeCellNamespaceManager(
         RuntimeCell runtimeCell,
         CancellationToken cancellationToken)
     {
-        for (var attempt = 1;; attempt++)
+        var needsRepair = false;
+        try
         {
-            var existing = await kubernetes.CoreV1.ReadNamespaceAsync(
-                runtimeCell.KubernetesNamespace,
-                cancellationToken: cancellationToken);
-            if (!HasExpectedOwnership(existing, runtimeCell))
-                return false;
-
-            var labels = existing.Metadata.Labels;
-            if (labels.TryGetValue(RestrictedPodSecurity.EnforceLabel, out var level) &&
-                string.Equals(level, RestrictedPodSecurity.EnforceLevel, StringComparison.Ordinal) &&
-                !labels.ContainsKey(RestrictedPodSecurity.EnforceVersionLabel))
-                return true;
-
-            try
+            for (var attempt = 1;; attempt++)
             {
-                // The UID and version keep the patch from reaching a namespace whose ownership was not verified.
-                await kubernetes.CoreV1.PatchNamespaceAsync(
-                    new V1Patch(
-                        new
-                        {
-                            metadata = new
+                var existing = await kubernetes.CoreV1.ReadNamespaceAsync(
+                    runtimeCell.KubernetesNamespace,
+                    cancellationToken: cancellationToken);
+                if (!HasExpectedOwnership(existing, runtimeCell))
+                    return false;
+
+                var labels = existing.Metadata.Labels;
+                if (labels.TryGetValue(RestrictedPodSecurity.EnforceLabel, out var level) &&
+                    string.Equals(level, RestrictedPodSecurity.EnforceLevel, StringComparison.Ordinal) &&
+                    !labels.ContainsKey(RestrictedPodSecurity.EnforceVersionLabel))
+                    return true;
+
+                needsRepair = true;
+                try
+                {
+                    // The UID and version keep the patch from reaching a namespace whose ownership was not verified.
+                    await kubernetes.CoreV1.PatchNamespaceAsync(
+                        new V1Patch(
+                            new
                             {
-                                uid = existing.Metadata.Uid,
-                                resourceVersion = existing.Metadata.ResourceVersion,
-                                // A null removes the label: an old pinned version lacks some of the current checks.
-                                labels = new Dictionary<string, string?>
+                                metadata = new
                                 {
-                                    [RestrictedPodSecurity.EnforceLabel] = RestrictedPodSecurity.EnforceLevel,
-                                    [RestrictedPodSecurity.EnforceVersionLabel] = null,
+                                    uid = existing.Metadata.Uid,
+                                    resourceVersion = existing.Metadata.ResourceVersion,
+                                    // A null removes the label: an old pinned version lacks some of the current checks.
+                                    labels = new Dictionary<string, string?>
+                                    {
+                                        [RestrictedPodSecurity.EnforceLabel] = RestrictedPodSecurity.EnforceLevel,
+                                        [RestrictedPodSecurity.EnforceVersionLabel] = null,
+                                    },
                                 },
                             },
-                        },
-                        V1Patch.PatchType.MergePatch),
-                    existing.Metadata.Name,
-                    cancellationToken: cancellationToken);
-                return true;
+                            V1Patch.PatchType.MergePatch),
+                        existing.Metadata.Name,
+                        cancellationToken: cancellationToken);
+                    return true;
+                }
+                catch (HttpOperationException exception) when (attempt < MaximumWriteAttempts &&
+                                                               exception.Response?.StatusCode ==
+                                                               HttpStatusCode.Conflict)
+                {
+                    // Someone else changed the namespace, for example another check of this cell. Read it again.
+                }
             }
-            catch (HttpOperationException exception) when (attempt < MaximumWriteAttempts &&
-                                                           exception.Response?.StatusCode == HttpStatusCode.Conflict)
-            {
-                // Someone else changed the namespace, for example another check of this cell. Read it again.
-            }
+        }
+        catch (Exception exception) when (needsRepair && KubernetesAnswer.MarkUnrepairedRule(exception))
+        {
+            // The filter only marks the exception. A caller decides about it.
+            throw;
         }
     }
 

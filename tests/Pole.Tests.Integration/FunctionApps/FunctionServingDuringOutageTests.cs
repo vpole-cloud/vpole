@@ -345,6 +345,27 @@ public sealed partial class FunctionServingDuringOutageTests(
         await AssertStoppedAsync();
     }
 
+    [Theory]
+    [InlineData(Outage.Connection)]
+    [InlineData(Outage.Timeout)]
+    [InlineData(Outage.ServiceUnavailable)]
+    public async Task Function_stops_when_the_repair_of_a_relaxed_pod_security_level_gets_no_answer(Outage outage)
+    {
+        var name = (await CellAsync()).KubernetesNamespace;
+        _api.Modify<V1Namespace>(
+            null,
+            name,
+            item => item.Metadata.Labels["pod-security.kubernetes.io/enforce"] = "privileged");
+        Break(outage, request => request.Is("patch", "namespaces"));
+        await FailCellAsync();
+        await RequestCheckAsync();
+
+        await ReconcileAsync();
+
+        await AssertFailedAsync("RuntimeCellNotReady");
+        await AssertStoppedAsync();
+    }
+
     /// <summary>The checks of the cell never see the changed rule, because the whole cluster is silent by then.</summary>
     [Theory]
     [InlineData(Outage.Connection)]

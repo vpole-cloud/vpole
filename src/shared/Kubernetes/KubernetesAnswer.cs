@@ -14,7 +14,7 @@ namespace Pole.Features.Core.Kubernetes;
 /// </summary>
 public static class KubernetesAnswer
 {
-    private const string UnrepairedRuleKey = "Pole.UnrepairedNetworkRule";
+    private const string UnrepairedRuleKey = "Pole.UnrepairedRule";
 
     /// <summary>
     ///     Whether the only reason of the failure is a missing answer: no connection, a connection that was cut off, a
@@ -34,8 +34,8 @@ public static class KubernetesAnswer
     };
 
     /// <summary>
-    ///     Records that the check had already seen a missing or different network rule when the call failed. That is a
-    ///     failure of the network rules, whatever the call failed with.
+    ///     Records that the check had already seen a missing or different network or pod security rule when the call
+    ///     failed. That is a failure of the rules, whatever the call failed with.
     /// </summary>
     /// <returns>Always false, so that an exception filter can call it and let the exception pass.</returns>
     public static bool MarkUnrepairedRule(Exception exception)
