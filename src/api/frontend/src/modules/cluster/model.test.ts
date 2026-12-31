@@ -12,6 +12,7 @@ import {
   describeCheck,
   describeConnection,
   describeIsolation,
+  describeNetworkPolicyPermissions,
   describePermissions,
   describeStorage,
   isolationInput,
@@ -31,6 +32,12 @@ const unanswered = policy({
   readiness: 'EnforcementRequired',
   reason: 'EnforcementNotEstablished',
 })
+
+const unansweredStart = {
+  ...unanswered,
+  networkPolicy: { ...unanswered.networkPolicy, enforcedFromPodStart: true },
+}
+const firstConnection = { ...unanswered, connection: { ...unanswered.connection, version: 1 } }
 
 describe('a change of the cluster', () => {
   it('changes only what it names, and sends no field that the API refuses', () => {
@@ -98,6 +105,20 @@ describe('the rows', () => {
     })
     expect(describeIsolation(unreachableCluster).text).toContain('Confirmed')
     expect(describePermissions(false, unreachableCluster.capabilities.namespace)).toBe('Not known')
+  })
+
+  it('name a missing permission that only the check knows', () => {
+    expect(describeNetworkPolicyPermissions(readyCluster)).toBe('Complete')
+    expect(
+      describeNetworkPolicyPermissions({
+        ...readyCluster,
+        health: {
+          ...readyCluster.health,
+          status: 'Degraded',
+          failureCode: 'InsufficientNetworkPolicyPermissions',
+        },
+      }),
+    ).toBe('Missing: list')
   })
 
   it('follow the server when it keeps the permissions of an earlier check', () => {
@@ -171,13 +192,19 @@ describe('the answer about network policies', () => {
     expect(isolationInput('no', false, 5)).toMatchObject({ allowIsolationNotEnforced: false })
   })
 
-  it.each<[string, Cluster, IsolationAnswer, boolean, boolean]>([
+  it.each<[string, Cluster, IsolationAnswer, boolean, boolean | 'maybe']>([
     ['the same answers', readyCluster, 'yes', false, false],
     ['no more wait', readyCluster, 'yes', true, true],
     ['the wait ends with the isolation', readyCluster, 'allow', false, true],
     ['nothing may start', readyCluster, 'no', false, false],
-    ['the first answer', unanswered, 'yes', false, false],
-    ['the first answer without the wait', unanswered, 'yes', true, true],
+    ['the first answer', firstConnection, 'yes', false, false],
+    ['the first answer without the wait', firstConnection, 'yes', true, false],
+    ['new credentials', unanswered, 'yes', false, 'maybe'],
+    ['new credentials without isolation', unanswered, 'allow', false, 'maybe'],
+    ['new credentials and nothing may start', unanswered, 'no', false, false],
+    ['new credentials after a start without the wait', unansweredStart, 'yes', true, false],
+    ['new credentials and a wait again', unansweredStart, 'yes', false, true],
+    ['new credentials and still no wait', unansweredStart, 'allow', false, false],
   ])('says whether applications restart: %s', (_, cluster, answer, fromStart, restarts) => {
     expect(restartsApplications(cluster, answer, fromStart)).toBe(restarts)
   })

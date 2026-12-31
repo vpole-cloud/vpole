@@ -20,6 +20,7 @@ import {
   describeCheck,
   describeConnection,
   describeIsolation,
+  describeNetworkPolicyPermissions,
   describePermissions,
   describeStorage,
   storedAnswer,
@@ -121,10 +122,7 @@ function Details({ cluster }: { cluster: Cluster }) {
               'Permissions for namespaces',
               describePermissions(capabilities.isKnown, capabilities.namespace),
             ],
-            [
-              'Permissions for network policies',
-              describePermissions(capabilities.isKnown, capabilities.networkPolicy),
-            ],
+            ['Permissions for network policies', describeNetworkPolicyPermissions(cluster)],
           ]}
         />
         <p className="panel__meta">

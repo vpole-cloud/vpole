@@ -1,14 +1,22 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useState } from 'react'
+import { useSettingsDraft } from '../../hooks/useSettingsDraft'
 import { useAppServices } from '../../shell/AppContext'
 import { guideViewId } from '../../shell/articles'
-import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
-import { ChoiceCards } from '../../ui/ChoiceCards'
+import { ChoiceCards, type Choice } from '../../ui/ChoiceCards'
 import { Button, Notice } from '../../ui/components'
+import { ConflictQuestion } from '../../ui/Settings'
 import { ClusterGate } from './ClusterGate'
-import { isolationInput, restartsApplications, storedAnswer, type IsolationAnswer } from './model'
+import {
+  answerOf,
+  decisionOf,
+  isolationInput,
+  restartsApplications,
+  storedAnswer,
+  type IsolationAnswer,
+  type IsolationDecision,
+} from './model'
 import { networkIsolationArticle } from './article'
 import { clusterView } from './pages'
 import { refusalText } from './refusals'
@@ -16,6 +24,47 @@ import type { Cluster } from './types'
 import { useClusterWrites } from './useClusters'
 
 const title = 'Network isolation'
+
+const answers: Choice<IsolationAnswer>[] = [
+  {
+    value: 'yes',
+    title: 'Yes, I checked it',
+    description: 'Tenants are separated from each other.',
+  },
+  {
+    value: 'no',
+    title: 'No',
+    description: 'Applications cannot start on this cluster.',
+  },
+  {
+    value: 'allow',
+    title: 'No, but allow applications',
+    description:
+      'Applications of different tenants can reach each other. Only for a cluster with one trusted tenant.',
+  },
+]
+const starts: Choice<'yes-wait' | 'yes-start'>[] = [
+  {
+    value: 'yes-wait',
+    title: 'No, or not sure',
+    description: 'New pods wait until their rules apply. This takes some seconds at each start.',
+  },
+  {
+    value: 'yes-start',
+    title: 'Yes, I checked it',
+    description:
+      'New pods start without this wait. Answer No on K3s with its built-in network policies.',
+  },
+]
+
+/** What somebody else saved while the reader was deciding. */
+function savedMeanwhile(decision: IsolationDecision) {
+  if (!decision)
+    return 'Somebody replaced the credentials while you were deciding, so the saved answer is gone.'
+  const start = starts.find(({ value }) => value === decision)
+  const answer = answers.find(({ value }) => value === answerOf(decision))!
+  return `Somebody saved “${answer.title}” while you were deciding${start ? `, and “${start.title}” for the start of a pod` : ''}.`
+}
 
 export function IsolationPage() {
   return (
@@ -28,26 +77,30 @@ export function IsolationPage() {
 function IsolationForm({ cluster }: { cluster: Cluster }) {
   const { navigation } = useAppServices()
   const writes = useClusterWrites()
-  // Only what the reader chose: a change that somebody else saves meanwhile appears in the other answer.
-  const [edited, setEdited] = useState<{ answer?: IsolationAnswer; fromPodStart?: boolean }>({})
-  const stored = storedAnswer(cluster)
-  const answer = edited.answer ?? stored
-  const fromPodStart = edited.fromPodStart ?? cluster.networkPolicy.enforcedFromPodStart
-  const dirty =
-    answer !== stored ||
-    (answer === 'yes' && fromPodStart !== cluster.networkPolicy.enforcedFromPodStart)
-  useUnsavedChanges(dirty, title)
-  const change = (values: typeof edited) => {
-    setEdited((current) => ({ ...current, ...values }))
+  const stored = decisionOf(storedAnswer(cluster), cluster.networkPolicy.enforcedFromPodStart)
+  const draft = useSettingsDraft<'decision'>({
+    resource: { name: title, revision: cluster.revision },
+    saved: { decision: stored },
+    editable: true,
+  })
+  const decision = draft.valueOf('decision') as IsolationDecision
+  const answer = answerOf(decision)
+  const fromPodStart = decision === 'yes-start'
+  const conflict = draft.conflicts.length > 0
+  const change = (next: IsolationDecision) => {
+    draft.change('decision', next)
     writes.clearError()
   }
+  const restarts = restartsApplications(cluster, answer, fromPodStart)
   const refusal = refusalText(writes.error)
   return (
     <form
       className="page-form"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!answer || !dirty) return
+        if (!answer || !draft.dirty) return
+        if (conflict)
+          return event.currentTarget.querySelector<HTMLElement>('.setting-conflict button')?.focus()
         void writes.confirmIsolation(
           cluster.id,
           isolationInput(answer, fromPodStart, cluster.revision),
@@ -65,25 +118,11 @@ function IsolationForm({ cluster }: { cluster: Cluster }) {
           <ChoiceCards<IsolationAnswer>
             label="Does this cluster apply network policies?"
             value={answer}
-            onChange={(answer) => change({ answer })}
-            choices={[
-              {
-                value: 'yes',
-                title: 'Yes, I checked it',
-                description: 'Tenants are separated from each other.',
-              },
-              {
-                value: 'no',
-                title: 'No',
-                description: 'Applications cannot start on this cluster.',
-              },
-              {
-                value: 'allow',
-                title: 'No, but allow applications',
-                description:
-                  'Applications of different tenants can reach each other. Only for a cluster with one trusted tenant.',
-              },
-            ]}
+            onChange={(next) =>
+              // The stored second answer stays until the reader gives another one.
+              change(decisionOf(next, cluster.networkPolicy.enforcedFromPodStart))
+            }
+            choices={answers}
           />
           <p className="field__hint">
             Not sure?{' '}
@@ -95,32 +134,36 @@ function IsolationForm({ cluster }: { cluster: Cluster }) {
           {answer === 'yes' && (
             <>
               <h2>Do the rules apply before a new pod starts?</h2>
-              <ChoiceCards<'wait' | 'start'>
+              <ChoiceCards
                 label="Do the rules apply before a new pod starts?"
-                value={fromPodStart ? 'start' : 'wait'}
-                onChange={(value) => change({ fromPodStart: value === 'start' })}
-                choices={[
-                  {
-                    value: 'wait',
-                    title: 'No, or not sure',
-                    description:
-                      'New pods wait until their rules apply. This takes some seconds at each start.',
-                  },
-                  {
-                    value: 'start',
-                    title: 'Yes, I checked it',
-                    description:
-                      'New pods start without this wait. Answer No on K3s with its built-in network policies.',
-                  },
-                ]}
+                value={fromPodStart ? 'yes-start' : 'yes-wait'}
+                onChange={change}
+                choices={starts}
               />
             </>
           )}
-          {restartsApplications(cluster, answer, fromPodStart) && (
+          {conflict && (
+            <ConflictQuestion
+              text={savedMeanwhile(stored)}
+              server={stored ? 'Use the saved answer' : 'Start again'}
+              mine="Keep mine"
+              onResolve={(keep) => {
+                draft.resolve('decision', keep)
+                writes.clearError()
+              }}
+            />
+          )}
+          {restarts && !conflict && (
             <Notice tone="warning">
-              <strong>Saving restarts applications</strong>
+              <strong>
+                {restarts === 'maybe'
+                  ? 'Another answer than before restarts applications'
+                  : 'Saving restarts applications'}
+              </strong>
               <p>
-                Web services, functions and Redis restart within minutes, and a function does not
+                {restarts === 'maybe' &&
+                  'This is about the last answer before the new credentials. '}
+                Web services, functions and Redis restart within minutes. Functions and Redis do not
                 answer for some seconds.
               </p>
             </Notice>
@@ -129,7 +172,7 @@ function IsolationForm({ cluster }: { cluster: Cluster }) {
       </fieldset>
       {refusal && <Notice tone="error">{refusal}</Notice>}
       <div className="row-actions">
-        <Button type="submit" variant="primary" disabled={!answer || !dirty || writes.busy}>
+        <Button type="submit" variant="primary" disabled={!answer || !draft.dirty || writes.busy}>
           {writes.busy ? 'Saving…' : 'Save'}
         </Button>
         <a className="button" href={navigation.href(clusterView)}>

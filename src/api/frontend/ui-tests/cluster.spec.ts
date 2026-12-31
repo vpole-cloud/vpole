@@ -137,6 +137,90 @@ test('a base domain in use is explained at its field, and the DNS records keep t
   await expect(main(page).getByLabel('Certificate issuer')).toHaveValue('other-issuer')
 })
 
+for (const theme of ['light', 'dark'] as const)
+  test(`changes of two administrators are a question, not an overwrite, in the ${theme} theme`, async ({
+    page,
+    api,
+    signIn,
+  }) => {
+    await signIn(administrator)
+    await useTheme(page, theme)
+    const conflict = (path: string) =>
+      api.problem('PUT', `${clusters}/target-1${path}`, 409, {
+        detail: 'Another revision is stored.',
+        code: 'deployment-targets.revision-conflict',
+      })
+    const fits = async () => {
+      for (const viewport of [desktop, mobile]) {
+        await page.setViewportSize(viewport)
+        await expectFitsViewport(page)
+        await expectReadableText(main(page))
+      }
+      await page.setViewportSize(desktop)
+    }
+    const isolation = main(page).getByRole('radiogroup', {
+      name: 'Does this cluster apply network policies?',
+    })
+    world(api, [connected])
+    conflict('/network-policy')
+    await page.goto('/admin/cluster/network-isolation')
+    await isolation.getByRole('radio', { name: 'Yes, I checked it' }).check()
+    const denied = {
+      ...asSent({
+        ...readyCluster,
+        networkPolicy: {
+          ...readyCluster.networkPolicy,
+          enforcement: 'Unsupported',
+          readiness: 'EnforcementRequired',
+          reason: 'OperatorAttestedUnsupported',
+        },
+      }),
+      revision: 6,
+    }
+    api.json('GET', clusters, [denied])
+    const save = main(page).getByRole('button', { name: 'Save', exact: true })
+    await save.click()
+    await expect(main(page)).toContainText('Somebody saved “No” while you were deciding.')
+    await save.click()
+    const saved = main(page).getByRole('button', { name: 'Use the saved answer' })
+    await expect(saved).toBeFocused()
+    expect(api.requestsTo('PUT', `${clusters}/target-1/network-policy`)).toHaveLength(1)
+    await fits()
+    await saved.click()
+    await expect(isolation.getByRole('radio', { name: 'No', exact: true })).toBeChecked()
+
+    world(api, [asSent(readyCluster)])
+    conflict('')
+    await page.goto('/admin/cluster/public-addresses')
+    await main(page).getByLabel('Base domain').fill('mine.example.com')
+    await main(page).getByLabel('Namespace').fill('mine')
+    const { ingress, networkSources } = readyCluster.workloadConfiguration
+    const theirs = asSent({
+      ...readyCluster,
+      workloadConfiguration: {
+        ...readyCluster.workloadConfiguration,
+        ingress: { ...ingress!, publicBaseDomain: 'theirs.example.com' },
+        networkSources: {
+          entries: {
+            ...networkSources.entries,
+            'public-ingress': {
+              kind: 'Pod',
+              namespace: 'ingress-nginx',
+              podLabels: { 'app.kubernetes.io/name': 'ingress-nginx' },
+            },
+          },
+        },
+      },
+    })
+    api.json('GET', clusters, [{ ...theirs, revision: 6 }])
+    await save.click()
+    await expect(main(page)).toContainText('to “theirs.example.com” while you edited it.')
+    await expect(main(page)).toContainText(
+      'to “ingress-nginx: app.kubernetes.io/name=ingress-nginx”',
+    )
+    await fits()
+  })
+
 test('the commands that decide about the isolation are visible without scrolling', async ({
   page,
   api,

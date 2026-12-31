@@ -2,19 +2,39 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
-import { act } from 'react'
+import { act, type ComponentType } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AppShell } from '../../shell/AppShell'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { jsonResponse, strictFetch } from '../../test/http'
+import { observed, reread } from '../../test/observedPage'
 import { readyCluster, unreachableCluster } from '../../test/platformCluster'
 import { guideModule } from '../guide/GuideModule'
 import { storageModule } from '../platform/PlatformModules'
+import { AddressesPage } from './AddressesPage'
 import { clusterModule } from './ClusterModule'
+import { CredentialsPage } from './ConnectionPages'
+import { IsolationPage } from './IsolationPage'
+import { addressesView, credentialsView, isolationView } from './pages'
 import type { Cluster } from './types'
 
-const registry = createAppRegistry([clusterModule, storageModule, guideModule])
+const forms: Record<string, ComponentType> = {
+  [credentialsView]: observed(CredentialsPage),
+  [isolationView]: observed(IsolationPage),
+  [addressesView]: observed(AddressesPage),
+}
+const registry = createAppRegistry([
+  {
+    ...clusterModule,
+    views: clusterModule.views.map((view) => ({
+      ...view,
+      component: forms[view.id] ?? view.component,
+    })),
+  },
+  storageModule,
+  guideModule,
+])
 const root = '/api/v1/platform/deployment-targets'
 const requests = strictFetch()
 let container: HTMLDivElement
@@ -228,7 +248,8 @@ it('asks about network policies without an answer of its own', async () => {
   await choose('Yes, I checked it')
   expect(text()).toContain('Do the rules apply before a new pod starts?')
   expect(choice('No, or not sure').checked).toBe(true)
-  expect(text()).not.toContain('Saving restarts applications')
+  // The answer for the former credentials is not known any more.
+  expect(text()).toContain('Another answer than before restarts applications')
   await submit()
   expect(writes[0]).toEqual({
     method: 'PUT',
@@ -241,6 +262,66 @@ it('asks about network policies without an answer of its own', async () => {
     },
   })
   await until(() => expect(location.pathname).toBe('/admin/cluster'))
+})
+
+/** Another administrator found out that the cluster does not apply the rules. */
+const deniedMeanwhile: Cluster = {
+  ...unanswered,
+  networkPolicy: { ...unanswered.networkPolicy, enforcement: 'Unsupported' },
+  revision: 6,
+}
+
+it.each([
+  ['a new read', false],
+  ['a refused save', true],
+])('asks again when somebody else answered meanwhile, after %s', async (_, refused) => {
+  clusters = [unanswered]
+  await open('/network-isolation', 'Does this cluster apply network policies?')
+  await choose('Yes, I checked it')
+  clusters = [deniedMeanwhile]
+  if (refused) {
+    answer = () => Promise.resolve(problem(409, 'deployment-targets.revision-conflict'))
+    await submit()
+  } else await reread()
+  await until(() => expect(text()).toContain('Somebody saved “No” while you were deciding.'))
+  expect(choice('Yes, I checked it').checked).toBe(true)
+  writes = []
+  await submit()
+  expect(writes).toEqual([])
+  expect(document.activeElement).toBe(button('Use the saved answer'))
+
+  await press('Keep mine')
+  expect(text()).not.toContain('Somebody')
+  answer = () => Promise.resolve(jsonResponse(clusters[0]))
+  await submit()
+  expect(writes[0].body).toMatchObject({ enforcement: 'Supported', revision: 6 })
+})
+
+it('takes the answer that somebody else saved, and has nothing left to save', async () => {
+  clusters = [unanswered]
+  await open('/network-isolation', 'Does this cluster apply network policies?')
+  await choose('Yes, I checked it')
+  clusters = [deniedMeanwhile]
+  await reread()
+  await press('Use the saved answer')
+  expect(choice('No').checked).toBe(true)
+  expect(button('Save').disabled).toBe(true)
+})
+
+it('names both saved answers, and says when new credentials removed them', async () => {
+  await open('/network-isolation', 'Does this cluster apply network policies?')
+  await choose('No, but allow applications')
+  const started = { ...readyCluster.networkPolicy, enforcedFromPodStart: true }
+  clusters = [{ ...readyCluster, networkPolicy: started, revision: 6 }]
+  await reread()
+  expect(text()).toContain(
+    'Somebody saved “Yes, I checked it” while you were deciding, and “Yes, I checked it” for the start of a pod.',
+  )
+  clusters = [{ ...unanswered, revision: 7 }]
+  await reread()
+  expect(text()).toContain('so the saved answer is gone')
+  await press('Start again')
+  expect(main().querySelectorAll('input:checked')).toHaveLength(0)
 })
 
 it('warns before a change that restarts applications', async () => {
@@ -314,6 +395,33 @@ it('keeps the entered token after a refusal, so a typo can be corrected', async 
   await until(() => expect(text()).toContain('The Kubernetes API validation timed out.'))
   expect(text()).toContain('Nothing was saved')
   expect((field('Token') as HTMLInputElement).value).toBe(token)
+  expect(visible()).not.toContain(token)
+})
+
+it('asks before it replaces credentials that somebody else has just replaced', async () => {
+  await enterToken()
+  const { connection } = readyCluster
+  clusters = [{ ...unanswered, connection: { ...connection, version: 4 }, revision: 6 }]
+  await reread()
+  expect(text()).toContain('Somebody replaced the credentials while this page was open.')
+  await submit()
+  expect(writes).toEqual([])
+  expect(document.activeElement).toBe(button('Keep the new ones'))
+
+  await press('Replace them with mine')
+  expect((field('Token') as HTMLInputElement).value).toBe(token)
+  await submit()
+  expect(writes[0].body).toMatchObject({ revision: 6 })
+})
+
+it('leaves the credentials that somebody else entered, and forgets the token', async () => {
+  await enterToken()
+  const { connection } = readyCluster
+  clusters = [{ ...unanswered, connection: { ...connection, version: 4 }, revision: 6 }]
+  await reread()
+  await press('Keep the new ones')
+  await until(() => expect(location.pathname).toBe('/admin/cluster'))
+  expect(writes).toEqual([])
   expect(visible()).not.toContain(token)
 })
 
@@ -401,6 +509,53 @@ it('explains a base domain in use at its field and keeps the other changes', asy
       networkSources: readyCluster.workloadConfiguration.networkSources,
       networkDestinations: readyCluster.workloadConfiguration.networkDestinations,
     },
+  })
+})
+
+it('asks about each address setting that somebody else changed too, and keeps their other changes', async () => {
+  await open('/public-addresses', 'DNS records')
+  await type('Base domain', 'mine.example.com')
+  await type('Namespace', 'mine')
+  const { ingress, networkSources, networkDestinations } = readyCluster.workloadConfiguration
+  clusters = [
+    {
+      ...readyCluster,
+      workloadConfiguration: {
+        ingress: {
+          ...ingress!,
+          publicBaseDomain: 'theirs.example.com',
+          clusterIssuerName: 'their-issuer',
+        },
+        networkSources: {
+          entries: {
+            ...networkSources.entries,
+            'public-ingress': { kind: 'Cidr', cidr: '203.0.113.0/24' },
+          },
+        },
+        networkDestinations,
+      },
+      revision: 6,
+    },
+  ]
+  await reread()
+  expect(field('Certificate issuer').value).toBe('their-issuer')
+  expect(text()).toContain('Somebody changed this to “theirs.example.com” while you edited it.')
+  expect(text()).toContain('Somebody changed this to “203.0.113.0/24” while you edited it.')
+  await submit()
+  expect(writes).toEqual([])
+
+  await press('Use the new value')
+  expect(field('Base domain').value).toBe('theirs.example.com')
+  await press('Keep mine')
+  await submit()
+  expect(writes[0].body).toMatchObject({
+    workloadConfiguration: {
+      ingress: { publicBaseDomain: 'theirs.example.com', clusterIssuerName: 'their-issuer' },
+      networkSources: {
+        entries: { 'public-ingress': { kind: 'Pod', namespace: 'mine' } },
+      },
+    },
+    revision: 6,
   })
 })
 

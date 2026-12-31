@@ -1,13 +1,14 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useAppServices } from '../../shell/AppContext'
 import { guideViewId } from '../../shell/articles'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import type { Choice } from '../../ui/ChoiceCards'
 import { Button, EmptyState, Notice } from '../../ui/components'
 import { PageHeader } from '../../ui/ResourcePage'
+import { ConflictQuestion } from '../../ui/Settings'
 import { networkIsolationArticle } from './article'
 import { ClusterGate } from './ClusterGate'
 import { ConnectionFields } from './ConnectionFields'
@@ -98,6 +99,8 @@ export function CredentialsPage() {
 function CredentialsForm({ cluster }: { cluster: Cluster }) {
   const { navigation } = useAppServices()
   const writes = useClusterWrites()
+  /** The credentials that the reader wants to replace. */
+  const [version, setVersion] = useState(cluster.connection.version)
   return (
     <ConnectionForm
       name="Replace credentials"
@@ -109,6 +112,20 @@ function CredentialsForm({ cluster }: { cluster: Cluster }) {
       writes={writes}
       onSubmit={(connection, accepted) =>
         void writes.replaceCredentials(cluster, connection, accepted)
+      }
+      conflict={
+        cluster.connection.version !== version && (
+          <ConflictQuestion
+            text="Somebody replaced the credentials while this page was open."
+            server="Keep the new ones"
+            mine="Replace them with mine"
+            onResolve={(keep) => {
+              writes.clearError()
+              if (keep === 'mine') setVersion(cluster.connection.version)
+              else navigation.goTo(clusterView, undefined, { replace: true })
+            }}
+          />
+        )
       }
     >
       <Notice tone="warning" announce={false}>
@@ -138,6 +155,7 @@ function ConnectionForm({
   submit,
   writes,
   onSubmit,
+  conflict,
   children,
 }: {
   name: string
@@ -148,6 +166,8 @@ function ConnectionForm({
   submit: string
   writes: ReturnType<typeof useClusterWrites>
   onSubmit: (connection: ConnectionInput, accepted: () => void) => void
+  /** A question to answer before the form can be sent. */
+  conflict?: ReactNode
   children?: ReactNode
 }) {
   const { navigation } = useAppServices()
@@ -160,6 +180,8 @@ function ConnectionForm({
       autoComplete="off"
       onSubmit={(event) => {
         event.preventDefault()
+        if (conflict)
+          return event.currentTarget.querySelector<HTMLElement>('.setting-conflict button')?.focus()
         const connection = draft.input()
         // The check forgets a value that is too old, so it stands right before the use.
         if (!connection || writes.busy || !draft.stillEntered()) return
@@ -170,6 +192,7 @@ function ConnectionForm({
         <section className="panel cluster-form">
           <p>{intro}</p>
           <ConnectionFields question={question} choices={choices} draft={draft} />
+          {conflict}
           {children}
         </section>
       </fieldset>

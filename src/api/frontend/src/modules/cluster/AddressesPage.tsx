@@ -1,18 +1,20 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useState } from 'react'
+import { useSettingsDraft } from '../../hooks/useSettingsDraft'
 import { useAppServices } from '../../shell/AppContext'
-import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { Button, DataTable, Field, Notice, RequiredFieldsNote } from '../../ui/components'
+import { ConflictQuestion } from '../../ui/Settings'
 import { ClusterGate } from './ClusterGate'
-import { addressesInput, addressesOf, readLabels, type AddressesDraft } from './model'
+import { addressesInput, addressesOf, describePods, readLabels, type IngressPods } from './model'
 import { clusterView } from './pages'
 import { isDomainInUse, refusalText } from './refusals'
 import type { Cluster } from './types'
 import { useClusterWrites } from './useClusters'
 
 const title = 'Public addresses'
+
+type SettingName = 'baseDomain' | 'ingressClass' | 'issuer' | 'pods'
 
 export function AddressesPage() {
   return (
@@ -29,16 +31,49 @@ function AddressesForm({ cluster }: { cluster: Cluster }) {
   const { navigation } = useAppServices()
   const writes = useClusterWrites()
   const stored = addressesOf(cluster)
-  // Only what the reader changed: a change that somebody else saves meanwhile appears in the other fields.
-  const [edited, setEdited] = useState<Partial<AddressesDraft>>({})
-  const draft = { ...stored, ...edited }
-  const dirty = (Object.keys(edited) as (keyof AddressesDraft)[]).some(
-    (name) => draft[name] !== stored[name],
-  )
-  useUnsavedChanges(dirty, title)
-  const change = (values: Partial<AddressesDraft>) => {
-    setEdited((current) => ({ ...current, ...values }))
+  const { source, namespace, labels, cidr } = stored
+  const settings = useSettingsDraft<SettingName>({
+    resource: { name: title, revision: cluster.revision },
+    saved: {
+      baseDomain: stored.baseDomain,
+      ingressClass: stored.ingressClass,
+      issuer: stored.issuer,
+      // One setting, so that a namespace of one person is never saved with the labels of another one.
+      pods: JSON.stringify({ source, namespace, labels, cidr }),
+    },
+    editable: true,
+  })
+  const pods = JSON.parse(settings.valueOf('pods')) as IngressPods
+  const draft = {
+    baseDomain: settings.valueOf('baseDomain'),
+    ingressClass: settings.valueOf('ingressClass'),
+    issuer: settings.valueOf('issuer'),
+    ...pods,
+  }
+  const change = (name: SettingName, value: string) => {
+    settings.change(name, value)
     writes.clearError()
+  }
+  const changePods = (values: Partial<IngressPods>) =>
+    change('pods', JSON.stringify({ ...pods, ...values }))
+  const conflict = (name: SettingName, label = 'this') => {
+    if (!settings.conflicts.includes(name)) return null
+    const value = name === 'pods' ? describePods(stored) : stored[name]
+    return (
+      <ConflictQuestion
+        text={
+          value
+            ? `Somebody changed ${label} to “${value}” while you edited it.`
+            : `Somebody removed ${label} while you edited it.`
+        }
+        server="Use the new value"
+        mine="Keep mine"
+        onResolve={(keep) => {
+          settings.resolve(name, keep)
+          writes.clearError()
+        }}
+      />
+    )
   }
   const input = addressesInput(draft)
   const inUse = isDomainInUse(writes.error)
@@ -50,7 +85,9 @@ function AddressesForm({ cluster }: { cluster: Cluster }) {
       className="page-form"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!input || !dirty) return
+        if (!input || !settings.dirty) return
+        if (settings.conflicts.length)
+          return event.currentTarget.querySelector<HTMLElement>('.setting-conflict button')?.focus()
         void writes.update(cluster, { addresses: input }, () =>
           navigation.goTo(clusterView, undefined, { replace: true }),
         )
@@ -92,12 +129,13 @@ function AddressesForm({ cluster }: { cluster: Cluster }) {
                 placeholder="apps.example.com"
                 value={draft.baseDomain}
                 aria-invalid={inUse}
-                onChange={(event) => change({ baseDomain: event.target.value })}
+                onChange={(event) => change('baseDomain', event.target.value)}
               />
             </Field>
           </div>
+          {conflict('baseDomain')}
           {inUse && (
-            <Button onClick={() => change({ baseDomain: stored.baseDomain })}>
+            <Button onClick={() => change('baseDomain', stored.baseDomain)}>
               Use {stored.baseDomain} again
             </Button>
           )}
@@ -137,7 +175,7 @@ function AddressesForm({ cluster }: { cluster: Cluster }) {
                 autoComplete="off"
                 spellCheck={false}
                 value={draft.ingressClass}
-                onChange={(event) => change({ ingressClass: event.target.value })}
+                onChange={(event) => change('ingressClass', event.target.value)}
               />
             </Field>
             <Field
@@ -151,10 +189,12 @@ function AddressesForm({ cluster }: { cluster: Cluster }) {
                 autoComplete="off"
                 spellCheck={false}
                 value={draft.issuer}
-                onChange={(event) => change({ issuer: event.target.value })}
+                onChange={(event) => change('issuer', event.target.value)}
               />
             </Field>
           </div>
+          {conflict('ingressClass', 'Ingress class')}
+          {conflict('issuer', 'Certificate issuer')}
         </section>
         <section className="panel">
           <h2 className="panel__title">Ingress controller pods</h2>
@@ -173,7 +213,7 @@ function AddressesForm({ cluster }: { cluster: Cluster }) {
                     autoComplete="off"
                     spellCheck={false}
                     value={draft.namespace}
-                    onChange={(event) => change({ namespace: event.target.value })}
+                    onChange={(event) => changePods({ namespace: event.target.value })}
                   />
                 </Field>
                 <Field
@@ -195,7 +235,7 @@ function AddressesForm({ cluster }: { cluster: Cluster }) {
                     placeholder="app.kubernetes.io/name=traefik"
                     value={draft.labels}
                     aria-invalid={wrongLabels}
-                    onChange={(event) => change({ labels: event.target.value })}
+                    onChange={(event) => changePods({ labels: event.target.value })}
                   />
                 </Field>
               </>
@@ -207,14 +247,15 @@ function AddressesForm({ cluster }: { cluster: Cluster }) {
                   autoComplete="off"
                   spellCheck={false}
                   value={draft.cidr}
-                  onChange={(event) => change({ cidr: event.target.value })}
+                  onChange={(event) => changePods({ cidr: event.target.value })}
                 />
               </Field>
             )}
           </div>
+          {conflict('pods')}
           <Button
             variant="link"
-            onClick={() => change({ source: draft.source === 'Pod' ? 'Cidr' : 'Pod' })}
+            onClick={() => changePods({ source: draft.source === 'Pod' ? 'Cidr' : 'Pod' })}
           >
             {draft.source === 'Pod'
               ? 'Use an address range (CIDR) instead'
@@ -223,7 +264,7 @@ function AddressesForm({ cluster }: { cluster: Cluster }) {
         </section>
       </fieldset>
       <div className="row-actions">
-        <Button type="submit" variant="primary" disabled={!input || !dirty || writes.busy}>
+        <Button type="submit" variant="primary" disabled={!input || !settings.dirty || writes.busy}>
           {writes.busy ? 'Saving…' : 'Save'}
         </Button>
         <a className="button" href={navigation.href(clusterView)}>

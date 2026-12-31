@@ -232,7 +232,27 @@ export function describePermissions(isKnown: boolean, permissions: ClusterPermis
   return missing.length ? `Missing: ${missing.join(', ')}` : 'Complete'
 }
 
+/** One permission has no field in the answer: the check only fails without it. */
+const listMissing = ({ health, capabilities: { networkPolicy } }: Cluster) =>
+  health.failureCode === 'InsufficientNetworkPolicyPermissions' &&
+  permissionNames.every(([name]) => networkPolicy[name])
+
+export const describeNetworkPolicyPermissions = (cluster: Cluster) =>
+  listMissing(cluster)
+    ? 'Missing: list'
+    : describePermissions(cluster.capabilities.isKnown, cluster.capabilities.networkPolicy)
+
 export type IsolationAnswer = 'yes' | 'no' | 'allow'
+/** Both answers as one value, because they are one decision. */
+export type IsolationDecision = '' | 'no' | 'allow' | 'yes-wait' | 'yes-start'
+
+export const decisionOf = (
+  answer: IsolationAnswer | '',
+  fromPodStart: boolean,
+): IsolationDecision => (answer === 'yes' ? (fromPodStart ? 'yes-start' : 'yes-wait') : answer)
+
+export const answerOf = (decision: IsolationDecision): IsolationAnswer | '' =>
+  decision === 'yes-wait' || decision === 'yes-start' ? 'yes' : decision
 
 /** The stored answer. Empty until a person has answered for these credentials. */
 export const storedAnswer = ({
@@ -257,17 +277,24 @@ export const isolationInput = (
   revision,
 })
 
-/** Whether pods get or lose the wait for their rules, which changes and so restarts them. */
+/**
+ * Whether pods get or lose the wait for their rules, which changes and so restarts them. `maybe` when that depends
+ * on the answer for the former credentials, which the server no longer returns.
+ */
 export function restartsApplications(
   cluster: Cluster,
   answer: IsolationAnswer | '',
   fromPodStart: boolean,
-): boolean {
+): boolean | 'maybe' {
   if (!answer || answer === 'no') return false
   const stored = storedAnswer(cluster)
   const storedStart = cluster.networkPolicy.enforcedFromPodStart
   // After new credentials the answer is gone, but the pods still run as the last one left them.
-  if (!stored) return answer === 'yes' && fromPodStart !== storedStart
+  if (!stored) {
+    if (storedStart) return answer === 'yes' && !fromPodStart
+    // Before the first answer nothing could start.
+    return cluster.connection.version > 1 && 'maybe'
+  }
   return (stored === 'yes' && !storedStart) !== (answer === 'yes' && !fromPodStart)
 }
 
@@ -293,10 +320,20 @@ export function addressesOf({ workloadConfiguration }: Cluster): AddressesDraft 
     namespace: pods?.namespace ?? '',
     labels: Object.entries(pods?.podLabels ?? {})
       .map(([name, value]) => `${name}=${value}`)
+      // The order says nothing, and the server does not promise one.
+      .sort()
       .join('\n'),
     cidr: source?.kind === 'Cidr' ? source.cidr : '',
   }
 }
+
+/** The part of the form about the pods of the ingress controller: its values only make sense together. */
+export type IngressPods = Pick<AddressesDraft, 'source' | 'namespace' | 'labels' | 'cidr'>
+
+export const describePods = ({ source, namespace, labels, cidr }: IngressPods) =>
+  source === 'Cidr'
+    ? cidr
+    : namespace && `${namespace}: ${labels.split('\n').filter(Boolean).join(', ')}`
 
 /** Pod labels, one per line. Null when a line is no label or repeats one. */
 export function readLabels(text: string): Record<string, string> | null {
