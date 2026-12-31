@@ -23,7 +23,9 @@ public sealed record ResourceRegistration(
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc,
     // Written by topology declarations and placement mutations in one transaction.
-    long ReferenceFence
+    long ReferenceFence,
+    // Until when the owner keeps the data of a deleted resource. It is only shown: the owner decides what may be done.
+    [property: BsonIgnoreIfNull] DateTime? KeptUntilUtc
 ) : IResourceGroupOwned;
 
 public static class ResourceRegistrationFactory
@@ -69,7 +71,8 @@ public static class ResourceRegistrationFactory
             normalizedPluginId,
             createdAtUtc,
             createdAtUtc,
-            ReferenceFence: 0);
+            ReferenceFence: 0,
+            KeptUntilUtc: null);
     }
 
     public static ResourceRegistration UpdateDisplayName(

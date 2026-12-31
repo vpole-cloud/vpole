@@ -263,6 +263,7 @@ export const registration = (
   resourceTypeId: string,
   resource: { id: string; name: string },
   deployed?: Parameters<typeof deploymentOf>[0],
+  keptUntilUtc: string | null = null,
 ) => ({
   registrationId: `registration-${resource.id}`,
   resourceId: resource.id,
@@ -273,6 +274,7 @@ export const registration = (
   createdAtUtc: created,
   updatedAtUtc: created,
   deployment: deployed ? deploymentOf(deployed) : null,
+  keptUntilUtc,
 })
 
 /**

@@ -40,7 +40,8 @@ export function GroupOverview({
       </ResourceList>
     )
   const count = (color: ReturnType<typeof tileColor>) =>
-    onMap.filter((item) => !item.otherGroup && tileColor(item) === color).length
+    onMap.filter((item) => !item.otherGroup && !item.deleted && tileColor(item) === color).length
+  const deleted = onMap.filter((item) => item.deleted).length
   const own = onMap.filter((item) => !item.otherGroup).length
   return (
     <>
@@ -72,7 +73,8 @@ export function GroupOverview({
                 <strong>
                   {own} resources: {count('attention')} need attention, {count('updating')}{' '}
                   updating, {count('ready')} ready
-                  {count('plain') > 0 && `, ${count('plain')} not checked`}.
+                  {count('plain') > 0 && `, ${count('plain')} not checked`}
+                  {deleted > 0 && `, ${deleted} deleted`}.
                 </strong>{' '}
                 The map shows {map.shown}: first those that need attention, then those with the most
                 connections. <a href={resourcesHref}>See all resources</a>
@@ -151,7 +153,9 @@ function MapPanel({
           {summary && <p>{summary}</p>}
           <p>
             {!links.length && contents.connections.resource
-              ? 'No connections yet. A service gets one on its page.'
+              ? contents.suspendedConnections
+                ? 'All connections are suspended, because a resource that they lead to or from is deleted. Its restore opens them again.'
+                : 'No connections yet. A service gets one on its page.'
               : view === 'map' && (
                   <>
                     A line leads from a service to what it uses. A dashed line does not work.

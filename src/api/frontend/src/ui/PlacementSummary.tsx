@@ -89,12 +89,16 @@ export function ResourceStatus({
   placement,
   observed,
   stopsWhenDeleted = false,
+  // It is "Creating" when the resource was deleted before its first deployment ended.
+  stopping = (current) => ['Creating', 'Updating'].includes(deploymentStatus(current).label),
 }: {
   lifecycle: string
   placement: ResourcePlacement | null
   observed?: ObservedPods['current']
   /** A deleted resource of this kind ends its pods and keeps only its data. */
   stopsWhenDeleted?: boolean
+  /** Whether a deleted resource still stops, where its deployment says it in another way. */
+  stopping?: (placement: ResourcePlacement) => boolean
 }) {
   const settled =
     placement && ['done', 'success'].includes(observedStatus(placement, observed ?? null).tone)
@@ -106,10 +110,7 @@ export function ResourceStatus({
           <StatusBadge>{lifecycle}</StatusBadge>
         )}
       {placement ? (
-        stopsWhenDeleted &&
-        deleted &&
-        // It is "Creating" when the service was deleted before its first deployment ended.
-        ['Creating', 'Updating'].includes(deploymentStatus(placement).label) ? (
+        stopsWhenDeleted && deleted && stopping(placement) ? (
           <StatusBadge data-testid="deployment-status" tone="info">
             Stopping
           </StatusBadge>

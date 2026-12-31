@@ -22,11 +22,18 @@ const rereadAfter = 10000
 const staleAfter = 150000
 
 const startedNow = (changes: string) => ({ changes, startedAt: Date.now() })
+const deleted: DeploymentStatus = { kind: 'normal', label: 'Deleted', tone: 'neutral' }
+const erasing: DeploymentStatus = {
+  kind: 'normal',
+  label: 'Deleted, its data is being erased',
+  tone: 'neutral',
+}
 const updating: DeploymentStatus = { kind: 'normal', label: 'Updating', tone: 'info' }
 
 /**
  * The states of up to 50 resources, observed together: once a minute and soon after a deployment changed.
- * Without an observation a deployed resource stays "Deployed", which says nothing about its instances.
+ * Without an observation a deployed resource stays "Deployed", which says nothing about its instances. A deleted
+ * resource is not observed: nothing of it has to run.
  */
 export function useResourceStates({
   groupId,
@@ -50,7 +57,9 @@ export function useResourceStates({
   const origin = useApiScope(api)
   const now = useNow(enabled)
   const running = resources.flatMap((resource) =>
-    resource.deployment && resource.deployment.desiredOperation !== 'Delete'
+    resource.deployment &&
+    resource.deployment.desiredOperation !== 'Delete' &&
+    !resource.keptUntilUtc
       ? [{ resource, deployment: resource.deployment }]
       : [],
   )
@@ -107,6 +116,12 @@ export function useResourceStates({
       ),
     )
   const statusOf = (resource: ResourceRegistration): DeploymentStatus | null => {
+    if (resource.keptUntilUtc) {
+      // Only a failure that vPole does not retry needs somebody: the resource can go on running.
+      const stop = resource.deployment && deploymentStatus(resource.deployment)
+      if (stop?.kind === 'failed') return stop
+      return Date.parse(resource.keptUntilUtc) > now ? deleted : erasing
+    }
     if (!resource.deployment) return null
     const status = observedStatus(resource.deployment, observationOf(resource))
     return isAhead(resource) && deploymentStatus(resource.deployment).label === 'Deployed'

@@ -59,6 +59,7 @@ internal sealed class RedisProvisioning(
     PersistCreatedRedis persistCreated,
     PersistUpdatedRedis persistUpdated,
     IResourceRegistrar registrar,
+    RecordResourceRetention recordRetention,
     CreateResourceDeployment createPlacement,
     RequestResourceDeploymentSetApply applyPlacements,
     IGitOwnership git
@@ -156,17 +157,30 @@ internal sealed class RedisProvisioning(
         cancellationToken);
 
     /// <summary>A deleted service is active again, and its placement starts it with the kept volume.</summary>
-    public Task<RedisStepOutcome> RestoreAsync(
+    public async Task<RedisStepOutcome> RestoreAsync(
         Redis current,
         RedisApplyTarget target,
         DateTime nowUtc,
         IClientSessionHandle session,
-        CancellationToken cancellationToken) => ApplyAsync(
-        new RedisUpdate(current, current.Restore(nowUtc)),
-        target,
-        replacementCompute: null,
-        session,
-        cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        var restored = await ApplyAsync(
+            new RedisUpdate(current, current.Restore(nowUtc)),
+            target,
+            replacementCompute: null,
+            session,
+            cancellationToken);
+        if (restored is PlacedRedis)
+            await recordRetention(
+                new RecordResourceRetentionRequest(
+                    current.TenantId,
+                    RedisResourceDeployment.ResourceType,
+                    current.Id,
+                    KeptUntilUtc: null),
+                session,
+                cancellationToken);
+        return restored;
+    }
 
     /// <summary>
     ///     The placement is reconciled to this revision. The runtime follows the lifecycle: an active service runs, a

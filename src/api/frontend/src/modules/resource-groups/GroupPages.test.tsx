@@ -4,7 +4,7 @@
 // @vitest-environment jsdom
 import { act, useLayoutEffect, type ComponentType } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useQuerySession, type QuerySession } from '../../data/querySession'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { deferred, jsonResponse, strictFetch } from '../../test/http'
@@ -107,6 +107,7 @@ const registration = (
   createdAtUtc: '2026-01-01T00:00:00Z',
   updatedAtUtc: '2026-01-01T00:00:00Z',
   deployment: state,
+  keptUntilUtc: null,
 })
 const service = (id: string, state?: ResourceDeploymentState | null) =>
   registration(id, 'pole/web-service', state)
@@ -654,6 +655,55 @@ it.each(['Deleting', 'Suspended'] as const)(
     expect(tile('ledger')).toBeUndefined()
   },
 )
+
+describe('a deleted resource whose data is kept', () => {
+  const later = '2099-01-06T10:00:00Z'
+  const over = '2026-01-01T00:00:00Z'
+  const deletedCache = (keptUntilUtc: string, state: Partial<ResourceDeploymentState> = {}) => ({
+    ...database('orders', deployment('orders', state)),
+    keptUntilUtc,
+  })
+  const waits: Partial<ResourceDeploymentState> = {
+    status: 'Failed',
+    failureCode: 'SeaweedFSAccessClosing',
+    failedAttempts: 9,
+    retryable: true,
+  }
+
+  it.each<[string, string, Partial<ResourceDeploymentState>]>([
+    ['Deleted', later, {}],
+    ['Deleted', later, waits],
+    ['Deleted, its data is being erased', over, {}],
+    ['Deleted, its data is being erased', over, { desiredOperation: 'Delete' }],
+  ])('says "%s" when it is kept until %s and its deployment is %j', async (label, until, state) => {
+    resources = [service('checkout'), deletedCache(until, state)]
+    connections = [connection({ status: 'Suspended' })]
+    await open('/resource-groups/group')
+    expect(tile('orders')).toContain(label)
+    expect(main().querySelector('[aria-label="Needs attention"]')).toBeNull()
+    expect(main().textContent).toContain('All connections are suspended')
+    expect(main().textContent).not.toContain('No connections yet')
+    for (const [url] of observationReads()) expect(String(url)).not.toContain('orders-deployment')
+  })
+
+  it('says it in the list of all resources too', async () => {
+    resources = [deletedCache(later, waits), { ...deletedCache(over), resourceId: 'old' }]
+    await open('/resource-groups/group/resources')
+    const row = (id: string) =>
+      main().querySelector(`[data-testid="resource-row-${id}"] .status`)?.textContent
+    expect([row('orders'), row('old')]).toEqual(['Deleted', 'Deleted, its data is being erased'])
+  })
+
+  it('needs attention when it could not be stopped', async () => {
+    resources = [
+      deletedCache(later, { status: 'Failed', failureCode: 'OwnershipConflict', retryable: false }),
+    ]
+    await open('/resource-groups/group')
+    const attention = main().querySelector('[aria-label="Needs attention"]')!
+    expect(attention.textContent).toContain('orders is deleted, but it could not be stopped')
+    expect(attention.textContent).toContain('Reason: OwnershipConflict.')
+  })
+})
 
 it('shows every problem in its place', async () => {
   resources = [

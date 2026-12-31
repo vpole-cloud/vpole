@@ -79,6 +79,15 @@ public delegate Task<RegisteredResource?> FenceRegisteredResource(
     IClientSessionHandle session,
     CancellationToken cancellationToken = default);
 
+/// <summary>
+///     Records for the lists of a group that the owner deleted or restored a resource, in the owner's transaction. It
+///     advances no fence, so an approved plan stays current, and it refuses nothing.
+/// </summary>
+public delegate Task RecordResourceRetention(
+    RecordResourceRetentionRequest request,
+    IClientSessionHandle session,
+    CancellationToken cancellationToken = default);
+
 /// <summary>Tenant-scoped advisory identity read. Does not acquire a mutation fence.</summary>
 public delegate Task<RegisteredResource?> LoadRegisteredResource(
     LoadRegisteredResourceRequest request,
@@ -117,6 +126,14 @@ public sealed record FenceRegisteredResourceRequest(
     string TenantId,
     ResourceTypeId ResourceTypeId,
     string ResourceId
+);
+
+/// <param name="KeptUntilUtc">Until when the data of the deleted resource is kept, or null after a restore.</param>
+public sealed record RecordResourceRetentionRequest(
+    string TenantId,
+    ResourceTypeId ResourceTypeId,
+    string ResourceId,
+    DateTime? KeptUntilUtc
 );
 
 public sealed record LoadRegisteredResourceRequest(

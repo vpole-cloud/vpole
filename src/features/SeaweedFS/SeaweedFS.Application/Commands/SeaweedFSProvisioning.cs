@@ -70,6 +70,7 @@ internal sealed class SeaweedFSProvisioning(
     PersistCreatedSeaweedFS persistCreated,
     PersistConfiguredSeaweedFS persistConfigured,
     IResourceRegistrar registrar,
+    RecordResourceRetention recordRetention,
     CreateResourceDeployment createPlacement,
     RequestResourceDeploymentSetApply applyPlacements,
     ClaimPostgresManagedDatabase claimPostgres,
@@ -216,15 +217,28 @@ internal sealed class SeaweedFSProvisioning(
         cancellationToken);
 
     /// <summary>A deleted instance runs again with the data and quota that it kept.</summary>
-    public Task<SeaweedFSStepOutcome> RestoreAsync(
+    public async Task<SeaweedFSStepOutcome> RestoreAsync(
         SeaweedFSService current,
         SeaweedFSApplyTarget target,
         DateTime now,
         IClientSessionHandle session,
-        CancellationToken cancellationToken) => ApplyAsync(
-        new SeaweedFSChange(current, current.Restore(now), target, SeaweedFSChangeOperations.Restored),
-        session,
-        cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        var restored = await ApplyAsync(
+            new SeaweedFSChange(current, current.Restore(now), target, SeaweedFSChangeOperations.Restored),
+            session,
+            cancellationToken);
+        if (restored is PlacedSeaweedFS)
+            await recordRetention(
+                new RecordResourceRetentionRequest(
+                    current.TenantId,
+                    SeaweedFSResourceDeployment.ResourceType,
+                    current.Id,
+                    KeptUntilUtc: null),
+                session,
+                cancellationToken);
+        return restored;
+    }
 
     /// <summary>The instance already is what the command asks for. Only the owner may say so of an instance of Git.</summary>
     public async Task<SeaweedFSStepOutcome> KeepAsync(

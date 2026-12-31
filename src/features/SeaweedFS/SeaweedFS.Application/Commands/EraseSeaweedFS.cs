@@ -8,6 +8,7 @@ using Pole.Features.Core.Multitenancy;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Lifecycle;
 using Pole.Features.SeaweedFS.Application.Mongo;
@@ -39,6 +40,7 @@ internal sealed class EraseSeaweedFSHandler(
     LoadSeaweedFSByName loadInstance,
     ReloadSeaweedFS reloadInstance,
     LoadResourceDeployment loadPlacement,
+    RecordResourceRetention recordRetention,
     StoreOutboxWrites storeOutboxWrites,
     IGitLifecycleCleanupProofRecorder cleanupProofs,
     SeaweedFSCommandTransaction transaction,
@@ -81,6 +83,14 @@ internal sealed class EraseSeaweedFSHandler(
                 if ((await services.ReplaceAtRevisionAsync(session, current, erased, token)).ModifiedCount != 1)
                     return Changed();
                 await cleanupProofs.RecordDeletionStepAsync(current, erased, session, token);
+                await recordRetention(
+                    new RecordResourceRetentionRequest(
+                        erased.TenantId,
+                        SeaweedFSResourceDeployment.ResourceType,
+                        erased.Id,
+                        ((DeletingSeaweedFSLifecycle)erased.Lifecycle).DeletionDeadlineUtc),
+                    session,
+                    token);
                 await storeOutboxWrites(
                     session,
                     [SeaweedFSInstanceChanges.Changed(erased, SeaweedFSChangeOperations.ErasureRequested, null)],

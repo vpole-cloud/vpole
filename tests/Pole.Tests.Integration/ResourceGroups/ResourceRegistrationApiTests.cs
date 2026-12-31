@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Net;
+using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
+using MongoDB.Driver;
 using Pole.Features.Request;
 using Pole.Features.ResourceGroups.Application.Common;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.Tests.Integration.Http;
 using Pole.Tests.Integration.Infrastructure;
@@ -81,6 +84,64 @@ public sealed class ResourceRegistrationApiTests(
         Assert.Equal(expected.Order(), all.Items.Select(item => item.DisplayName).Order());
     }
 
+    /// <summary>
+    ///     The date is only shown, so writing it leaves both fences: an approved Git plan compares them. A registration
+    ///     that was stored before the date existed has none.
+    /// </summary>
+    [Fact]
+    public async Task List_says_until_when_a_deleted_resource_is_kept_and_no_fence_moves()
+    {
+        var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
+        var cache = Register(group, "pole/redis", "cache");
+        await Fixture.DbContext.ResourceRegistrations.InsertOneAsync(cache);
+        var stored = await Fixture.Database
+            .GetCollection<BsonDocument>(Fixture.DbContext.ResourceRegistrations.CollectionNamespace.CollectionName)
+            .Find(new BsonDocument("_id", ObjectId.Parse(cache.Id)))
+            .SingleAsync();
+        Assert.False(stored.Contains(nameof(ResourceRegistration.KeptUntilUtc)));
+        Assert.Null(await ListedAsync());
+
+        var until = new DateTime(2099, 1, 6, 10, 0, 0, DateTimeKind.Utc);
+        await RecordAsync(until);
+        Assert.Equal(until, await ListedAsync());
+        await InTransactionAsync((services, session) => services.GetRequiredService<IResourceRegistrar>()
+            .UpdateAsync(
+                new UpdateRegisteredResourceRequest(
+                    group.TenantId,
+                    group.Id,
+                    new ResourceRegistrationDescriptor(
+                        ResourceTypeId.Create("pole/redis"),
+                        cache.ResourceId,
+                        "renamed")),
+                session));
+        Assert.Equal(until, await ListedAsync());
+
+        var before = await FencesAsync();
+        await RecordAsync(null);
+        Assert.Null(await ListedAsync());
+        await RecordAsync(until);
+        Assert.Equal(before, await FencesAsync());
+
+        Task RecordAsync(DateTime? keptUntilUtc) => InTransactionAsync((services, session) =>
+            services.GetRequiredService<RecordResourceRetention>()(
+                new RecordResourceRetentionRequest(
+                    group.TenantId,
+                    ResourceTypeId.Create("pole/redis"),
+                    cache.ResourceId,
+                    keptUntilUtc),
+                session));
+
+        async Task<DateTime?> ListedAsync() => Assert.Single(
+                (await Client.GetFromJsonAsync<PaginatedResponse<ResourceRegistrationDto>>(
+                    $"/api/v1/resource-groups/{group.Id}/resources"))!.Items)
+            .KeptUntilUtc;
+
+        async Task<(long Group, long Registration)> FencesAsync() => (
+            (await Fixture.DbContext.ResourceGroups.Find(item => item.Id == group.Id).SingleAsync()).RegistrationFence,
+            (await Fixture.DbContext.ResourceRegistrations.Find(item => item.Id == cache.Id).SingleAsync())
+            .ReferenceFence);
+    }
+
     [Fact]
     public async Task List_RefusesAnInvalidFilter()
     {
@@ -91,6 +152,15 @@ public sealed class ResourceRegistrationApiTests(
             using var response = await Client.GetAsync($"/api/v1/resource-groups/{group.Id}/resources?{query}");
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         }
+    }
+
+    private async Task InTransactionAsync(Func<IServiceProvider, IClientSessionHandle, Task> work)
+    {
+        await using var scope = ApiServices.CreateAsyncScope();
+        using var session = await Fixture.Database.Client.StartSessionAsync();
+        session.StartTransaction();
+        await work(scope.ServiceProvider, session);
+        await session.CommitTransactionAsync();
     }
 
     private static ResourceRegistration Register(

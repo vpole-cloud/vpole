@@ -17,6 +17,7 @@ import { ResourceStatus } from '../../ui/PlacementSummary'
 import { ResourceList } from '../../ui/ResourceList'
 import { PageHeader } from '../../ui/ResourcePage'
 import { lifecycleLabel } from '../../ui/deletion/retention'
+import { isClosing } from './closing'
 import { diskText, modeLabels, seaweedFSList } from './pages'
 import { seaweedFSPermissions } from './permissions'
 import { seaweedFSType } from './types'
@@ -134,6 +135,8 @@ export function SeaweedFSListPage() {
               label: 'Status',
               render: (instance) => (
                 <ResourceStatus
+                  stopsWhenDeleted
+                  stopping={isClosing}
                   lifecycle={lifecycleLabel(instance, now)}
                   placement={instance.placement}
                 />
