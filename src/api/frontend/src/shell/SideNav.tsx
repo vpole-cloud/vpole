@@ -21,14 +21,17 @@ export function SideNav({
   current,
   href,
   place,
+  back,
   footer,
 }: {
   views: readonly AppView[]
   groups: readonly NavigationGroup[]
   current?: AppView
   href: AppServices['navigation']['href']
-  /** Says where the reader is: the tenant menu, or the name of the area with the way back. */
+  /** Says where the reader is: the tenant menu, or the name of the area. */
   place: ReactNode
+  /** The way from the area to the tenant, for a reader who has one. */
+  back?: { href: string; tenant: string }
   /** Stays at the bottom, also when the entries above it scroll. */
   footer?: ReactNode
 }) {
@@ -43,6 +46,13 @@ export function SideNav({
       </a>
       {place}
       <nav className="side-nav__menu" aria-label="Primary" {...shellPart('navigation')}>
+        {back && (
+          <a className="side-nav__item" href={back.href}>
+            <span>
+              <span aria-hidden="true">← </span>Back to {back.tenant}
+            </span>
+          </a>
+        )}
         {groups.map((group) => {
           const items = entriesOf(views, group)
           if (!items.length) return null
@@ -72,27 +82,16 @@ export function SideNav({
             </div>
           )
         })}
+        {footer && <div className="side-nav__footer">{footer}</div>}
       </nav>
-      {footer && <div className="side-nav__footer">{footer}</div>}
     </div>
   )
 }
 
-/** Names the administration area and leads back to the tenant, for a reader who has one. */
-export function AdministrationPlace({ back }: { back?: { href: string; tenant: string } }) {
-  return (
-    <>
-      <p className="side-nav__area">
-        <strong>Administration</strong>
-        <small>For the whole installation</small>
-      </p>
-      {back && (
-        <a className="side-nav__item" href={back.href}>
-          <span>
-            <span aria-hidden="true">← </span>Back to {back.tenant}
-          </span>
-        </a>
-      )}
-    </>
-  )
-}
+/** Names the administration area where the tenant menu stands otherwise. */
+export const AdministrationPlace = () => (
+  <p className="side-nav__area">
+    <strong>Administration</strong>
+    <small>For the whole installation</small>
+  </p>
+)

@@ -294,7 +294,7 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
       href={navigation.href}
       place={
         inAdministration ? (
-          <AdministrationPlace back={back} />
+          <AdministrationPlace />
         ) : (
           <TenantMenu
             tenants={tenants}
@@ -305,6 +305,7 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
           />
         )
       }
+      back={back}
       footer={
         administrationView &&
         !inAdministration && (
