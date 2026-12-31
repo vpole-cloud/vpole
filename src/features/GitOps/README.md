@@ -328,6 +328,8 @@ reset adopted PostgreSQL credentials or promise distributed rollback.
 
 A resource never changes its resource group or isolation scope. When the plan itself creates the declared one, the builder
 does not ask the provider: the resource is replaced, and an adoption is refused (`GitLifecycleAdoptionPlacementNotCreated`).
+A plan for chosen resources is refused while a declared resource that no source manages already exists, because the plan could
+not create it (`DeclarationAdoptionRequired`).
 A provider marks its scope with `DeclaredReference.ToIsolationScope`; the group always counts.
 
 A plan refuses to remove or replace a resource while another one that stays uses it (`GitLifecycleDependencyRetained`). A

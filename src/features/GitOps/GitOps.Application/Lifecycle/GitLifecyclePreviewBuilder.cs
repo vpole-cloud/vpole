@@ -170,19 +170,17 @@ public sealed class GitLifecyclePreviewBuilder(
 
         if (mode == GitLifecyclePreviewMode.ReconciliationDiscovery)
             foreach (var item in desired.Values.ToArray())
-            {
-                if (owned.Any(owner => owner.Kind == item.Kind && owner.Name == item.Name))
-                    continue;
                 // Name lookup detects a conflict; only the reviewed concrete ID can be adopted.
-                var id = await providers.Find(item.Kind)!.ResolveAsync(
-                    new ResolveDeclaredResourceRequest(source.TenantId, item.Name),
-                    session,
-                    ct);
-                if (id is null)
-                    continue;
-                desired[(item.Kind, item.Name)] = item with { ResourceId = id };
-                Select(new GitResourceIdentity(item.Kind, item.Name, id), GitLifecycleAction.Adopt, null);
-            }
+                if (await UnmanagedAsync(item) is { } existing)
+                {
+                    desired[(item.Kind, item.Name)] = item with { ResourceId = existing.ResourceId };
+                    Select(existing, GitLifecycleAction.Adopt, null);
+                }
+
+        // Before the search for users, because the same commit can remove the place that a resource leaves. A plan for chosen
+        // resources never adds a replacement for a move, but the search adds the users of what it replaces.
+        if (mode == GitLifecyclePreviewMode.ReconciliationDiscovery && await MovesAsync() is { } moved)
+            return moved;
 
         var dependencySets = new Dictionary<(string Owner, GitResourceIdentity Target), GitPreviewDependencySet>();
         var inspected = new HashSet<string>(StringComparer.Ordinal);
@@ -271,19 +269,16 @@ public sealed class GitLifecyclePreviewBuilder(
         if (unnamed is not null)
             return Reject(new GitLifecycleDependencyRetained(), unnamed);
 
-        // Nothing can be in a group or a scope that this plan creates, so no provider is asked about the move.
-        var planned = await PlannedAsync(source.TenantId, desired, owned, session, ct);
-        foreach (var item in selected.Values.Where(item => item.Action == GitLifecycleAction.Adopt))
-            if (MovesToPlanned(item.Resource))
-                return Reject(new GitLifecycleAdoptionPlacementNotCreated(), item.Resource);
-        var moved = owned.Where(owner => owner.Materialization == GitResourceMaterialization.Created &&
-                desired.ContainsKey((owner.Kind, owner.Name)) && !selected.ContainsKey(owner.ResourceId) &&
-                MovesToPlanned(Identity(owner)))
-            .ToArray();
-        if (moved.Length > 0)
-            return mode == GitLifecyclePreviewMode.ReconciliationDiscovery
-                ? await ReplaceAsync(moved)
-                : Reject(new DeclarationReplacementRequired(), Identity(moved[0]));
+        // A plan for chosen resources would remove the old ones and then fail to create one that exists. This comes after the
+        // search, which knows better reasons, for example that a resource can never be adopted.
+        if (mode == GitLifecyclePreviewMode.ExplicitSelection)
+            foreach (var item in desired.Values.ToArray())
+                if (await UnmanagedAsync(item) is { } existing)
+                    return Reject(new DeclarationAdoptionRequired(), existing);
+
+        // The search for users can replace a group or a scope that another resource moves into.
+        if (await MovesAsync() is { } movedLater)
+            return movedLater;
 
         if (snapshot is not null)
         {
@@ -562,6 +557,42 @@ public sealed class GitLifecyclePreviewBuilder(
             GitLifecycleAction action,
             GitResourceIdentity? replacement) => selected[resource.ResourceId] = (resource, action, replacement);
 
+        // A declared resource that exists, that this source does not own and that the plan does not adopt yet.
+        async Task<GitResourceIdentity?> UnmanagedAsync(AcceptedDeclaration item)
+        {
+            if (selected.ContainsKey(item.ResourceId) ||
+                owned.Any(owner => owner.Kind == item.Kind && owner.Name == item.Name))
+                return null;
+            var id = await providers.Find(item.Kind)!.ResolveAsync(
+                new ResolveDeclaredResourceRequest(source.TenantId, item.Name),
+                session,
+                ct);
+            return id is null ? null : new GitResourceIdentity(item.Kind, item.Name, id);
+        }
+
+        // Nothing can be in a group or a scope that this plan creates, so no provider is asked about the move.
+        async Task<BuildLifecyclePreviewOutcome?> MovesAsync()
+        {
+            var planned = await PlannedAsync(source.TenantId, desired, owned, session, ct);
+            foreach (var item in selected.Values.Where(item => item.Action == GitLifecycleAction.Adopt))
+                if (MovesToPlanned(item.Resource))
+                    return Reject(new GitLifecycleAdoptionPlacementNotCreated(), item.Resource);
+            var owners = owned.Where(owner => owner.Materialization == GitResourceMaterialization.Created &&
+                    desired.ContainsKey((owner.Kind, owner.Name)) && !selected.ContainsKey(owner.ResourceId) &&
+                    MovesToPlanned(Identity(owner)))
+                .ToArray();
+            if (owners.Length == 0)
+                return null;
+            return mode == GitLifecyclePreviewMode.ReconciliationDiscovery
+                ? await ReplaceAsync(owners)
+                : Reject(new DeclarationReplacementRequired(), Identity(owners[0]));
+
+            bool MovesToPlanned(GitResourceIdentity resource) => providers.Find(resource.Kind)!
+                .Facts(Restore(desired[(resource.Kind, resource.Name)]).Spec)
+                .Placement
+                .Any(planned.Contains);
+        }
+
         // A replacement changes what else has to go, so the plan is built again with it.
         Task<BuildLifecyclePreviewOutcome> ReplaceAsync(IEnumerable<ManagedDeclaration> owners) => BuildCoreAsync(
             source,
@@ -575,11 +606,6 @@ public sealed class GitLifecyclePreviewBuilder(
             ],
             session,
             ct);
-
-        bool MovesToPlanned(GitResourceIdentity resource) => providers.Find(resource.Kind)!
-            .Facts(Restore(desired[(resource.Kind, resource.Name)]).Spec)
-            .Placement
-            .Any(planned.Contains);
 
         // An adopted user has a manifest too. A plan can replace the resource after the adoption, but never only remove it.
         bool IsDeclared(GitBlockingDependency item) => item.Owner is { } owner

@@ -4,10 +4,12 @@
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using Pole.Features.GitOps.Application.Lifecycle;
+using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.GitOps.Primitives;
+using Pole.Features.ResourceGroups.Application.ResourceGroups;
 using Pole.Features.WebServices.Application.Lifecycle;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
@@ -119,6 +121,90 @@ public sealed class GitPlannedScopeTests(
 
         AssertReplaced(plan, kind);
     }
+
+    /// <summary>The commit gives the scope another name, so it removes the scope that the resource leaves.</summary>
+    [Theory]
+    [InlineData("RedisService", GitPreviewRemovalDisposition.Remove)]
+    [InlineData("SeaweedFSService", GitPreviewRemovalDisposition.Remove)]
+    [InlineData("WebService", GitPreviewRemovalDisposition.Remove)]
+    [InlineData("FunctionApp", GitPreviewRemovalDisposition.Remove)]
+    [InlineData("RedisService", GitPreviewRemovalDisposition.Retain)]
+    [InlineData("WebService", GitPreviewRemovalDisposition.Retain)]
+    public async Task A_plan_replaces_a_resource_whose_scope_gets_another_name(
+        string kind,
+        GitPreviewRemovalDisposition removal)
+    {
+        await Fixture.PrepareNamedCatalogAsync();
+        await AssertAppliedAsync(Declared(kind, "other-scope"));
+
+        var plan = await PlanAsync(removal, Renamed(Declared(kind, "other-scope")));
+
+        AssertReplaced(plan, kind);
+        Assert.Contains(
+            ((GitOperationPreview)plan!).Operations,
+            item => item.Resource.Name == "other-scope" && item.Action.ToString() == removal.ToString());
+    }
+
+    /// <summary>The old scope has the same name, and the resource in it still goes to the new one.</summary>
+    [Theory]
+    [InlineData("RedisService")]
+    [InlineData("WebService")]
+    public async Task A_plan_that_replaces_a_scope_replaces_the_resource_in_it(string kind)
+    {
+        await Fixture.PrepareNamedCatalogAsync();
+        var files = Declared(kind, "other-scope");
+        await AssertAppliedAsync(files);
+        var scope = await Services.GetRequiredService<IMongoCollection<ManagedDeclaration>>()
+            .Find(item => item.TenantId == Data.TenantId && item.Kind == "IsolationScope" && item.Name == "other-scope")
+            .SingleAsync();
+
+        var plan = await PlanAsync(
+            new GitPreviewReplacement(
+            [
+                new GitReplacementSelection(
+                    new GitResourceIdentity(scope.Kind, scope.Name, scope.ResourceId),
+                    scope.Kind,
+                    scope.Name),
+            ]),
+            files);
+
+        AssertReplaced(plan, "IsolationScope", kind);
+    }
+
+    [Fact]
+    public async Task An_approved_plan_moves_a_service_to_the_scope_with_another_name()
+    {
+        await Fixture.PrepareNamedCatalogAsync();
+        await AssertAppliedAsync(Declared("WebService", "other-scope"));
+        var old = await WebServices.Find(item => item.TenantId == Data.TenantId).SingleAsync();
+
+        var run = await ConfirmLifecycleAsync(
+            Renamed(Declared("WebService", "other-scope")),
+            "renamed",
+            new GitPreviewResourceChanges(GitPreviewRemovalDisposition.Remove));
+        Assert.True(run.State is GitRunWaitingCleanup, Describe(run));
+        await ConfirmPlacementRemovalAsync(old.Id);
+        Assert.IsType<WebServiceDeletionFinalized>(
+            (await Services.GetRequiredService<FinalizeWebServiceDeletion>()(old.TenantId, old.Id)).Value);
+        await AssertStillWaitingAsync(run);
+        await FinalizeScopeAsync("other-scope");
+        run = await ContinueAsync(run);
+
+        Assert.True(run.State is GitRunFinished { Completion: GitRunCompletion.ConfigurationApplied }, Describe(run));
+        var created = await WebServices.Find(item => item.TenantId == Data.TenantId).SingleAsync();
+        Assert.NotEqual(old.Id, created.Id);
+        await AssertPlacedInNewScopeAsync(created.Id, "renamed-scope");
+        Assert.False(
+            await DbContext.IsolationScopes
+                .Find(item => item.TenantId == Data.TenantId && item.Name == "other-scope")
+                .AnyAsync());
+    }
+
+    private static ManifestFile[] Renamed(ManifestFile[] files) => files.Select(file => file with
+        {
+            Content = file.Content.Replace("other-scope", "renamed-scope", StringComparison.Ordinal),
+        })
+        .ToArray();
 
     [Fact]
     public async Task A_plan_replaces_a_backup_destination_that_moves_to_a_scope_of_the_same_commit()
@@ -257,10 +343,25 @@ public sealed class GitPlannedScopeTests(
         Assert.Equal(owned.ResourceId, ((GitPreviewRejected)plan!).Resource!.ResourceId);
     }
 
-    private async Task AssertPlacedInNewScopeAsync(string resourceId)
+    private async Task FinalizeScopeAsync(string name)
     {
         var scope = await DbContext.IsolationScopes
-            .Find(item => item.TenantId == Data.TenantId && item.Name == "other-scope")
+            .Find(item => item.TenantId == Data.TenantId && item.Name == name)
+            .SingleAsync();
+        foreach (var cell in await DbContext.RuntimeCells.Find(item => item.IsolationScopeId == scope.Id).ToListAsync())
+            await DbContext.RuntimeCells.ReplaceOneAsync(
+                item => item.Id == cell.Id,
+                cell.MarkDeleted(cell.DesiredGeneration, cell.UpdatedAtUtc.AddSeconds(1)));
+        await Services.GetRequiredService<FinalizeResourceGroupDeletion>()(
+            Data.TenantId,
+            scope.ResourceGroupId,
+            scope.Id);
+    }
+
+    private async Task AssertPlacedInNewScopeAsync(string resourceId, string name = "other-scope")
+    {
+        var scope = await DbContext.IsolationScopes
+            .Find(item => item.TenantId == Data.TenantId && item.Name == name)
             .SingleAsync();
         var placement = await DbContext.ResourceDeployments.Find(item => item.ResourceId == resourceId).SingleAsync();
         Assert.Equal(scope.Id, placement.IsolationScopeId);
