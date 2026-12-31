@@ -81,6 +81,14 @@ public sealed class ResourceConnectionEndpointCatalog
         return endpoints;
     }
 
+    /// <summary>The same question as <see cref="IsDeletedAsync" /> for a page. Only the admission of a connection decides.</summary>
+    internal async Task<bool> LooksDeletedAsync(
+        string tenantId,
+        ResourceTypeId type,
+        string resourceId,
+        CancellationToken cancellationToken) => destinations.TryGetValue(type, out var owner) &&
+        !(await owner.LoadAvailableAsync(tenantId, [resourceId], cancellationToken)).ContainsKey(resourceId);
+
     internal async Task<ResolveConnectionEndpointOutcome> ResolveAsync(
         string tenantId,
         ResourceTypeId destinationType,

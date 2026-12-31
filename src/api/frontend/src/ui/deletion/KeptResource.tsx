@@ -15,6 +15,7 @@ export function KeptResource({
   deletedAtUtc,
   keptUntilUtc,
   comesBack,
+  unfinished,
   busy = false,
   onRestore,
   onErase,
@@ -26,6 +27,8 @@ export function KeptResource({
   keptUntilUtc: string
   /** What a restore brings back, as the end of a sentence. */
   comesBack: string
+  /** A sentence about something that is not finished yet. */
+  unfinished?: string
   busy?: boolean
   /** Missing for a reader who may not do it. */
   onRestore?: () => void
@@ -41,10 +44,11 @@ export function KeptResource({
           Kept until {momentText(keptUntilUtc)}, {left} {left === 1 ? 'day' : 'days'} left
         </h2>
         <p>
-          {name} was deleted on {momentText(deletedAtUtc)}. Nobody can reach it. After the date
-          above its data is erased for good.
+          {name} was deleted on {momentText(deletedAtUtc)}. {!unfinished && 'Nobody can reach it. '}
+          After the date above its data is erased for good.
         </p>
         {onRestore && <p>A restore brings back {comesBack}.</p>}
+        {unfinished && <p>{unfinished}</p>}
       </div>
       {(onRestore || onErase) && (
         <div className="row-actions">

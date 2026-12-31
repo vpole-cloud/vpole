@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { buildHeaders, fetchJson, sendJson, sendWithoutResponse } from '../../api/transport'
-import type { ResourceDeletionConnections } from '../../data/resourceDeletion'
+import type { LostConnections, ResourceDeletionConnections } from '../../data/resourceDeletion'
 import type { PaginatedResponse, ResourcePlacement } from '../../types'
 import type { RedisService, RedisInput, RedisUpdateInput } from './types'
 
@@ -113,4 +113,43 @@ export async function deleteRedisService(
       signal,
     },
   )
+}
+
+const retentionPath = (apiBaseUrl: string, service: ReadRedisService, operation: string) =>
+  `${apiBaseUrl}/api/v1/redis-services/${encodeURIComponent(service.name)}/${operation}`
+
+/**
+ * Starts a deleted service again, with its data and connections. The server answers 412 when the service has another
+ * version by then.
+ */
+export function restoreRedisService(
+  apiBaseUrl: string,
+  service: ReadRedisService,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) {
+  return sendJson<{ lostConnections: LostConnections }>(
+    retentionPath(apiBaseUrl, service, 'restore'),
+    {
+      method: 'POST',
+      headers: { ...buildHeaders(token, tenantId), ...ifUnchanged(service) },
+      signal,
+    },
+  )
+}
+
+/** Ends the time to restore, so the data is erased now. */
+export function eraseRedisService(
+  apiBaseUrl: string,
+  service: ReadRedisService,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) {
+  return sendWithoutResponse(retentionPath(apiBaseUrl, service, 'erase'), {
+    method: 'POST',
+    headers: { ...buildHeaders(token, tenantId), ...ifUnchanged(service) },
+    signal,
+  })
 }

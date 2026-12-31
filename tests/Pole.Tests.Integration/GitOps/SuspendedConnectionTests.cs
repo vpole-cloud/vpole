@@ -23,7 +23,6 @@ using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.SeaweedFS.Application.Commands;
-using Pole.Features.SeaweedFS.Application.Endpoints.Services;
 using Pole.Features.SeaweedFS.Application.Lifecycle;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.WebServices.Application.Commands;
@@ -172,15 +171,23 @@ public sealed class SuspendedConnectionTests(
         Assert.Equal((81, 9090), Ports(await ConnectionAsync()));
     }
 
+    /// <summary>A port that only suspended connections use can be renamed, and the last one can be removed.</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_connection_without_its_endpoint_is_lost_and_does_not_stop_the_restore(bool hidden)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task A_connection_without_its_endpoint_is_lost_and_does_not_stop_the_restore(
+        bool hidden,
+        bool withoutPorts)
     {
         var (source, destination) = await ConnectedServicesAsync(hidden ? "hidden" : "objects");
         var connection = await ConnectionAsync();
         await SuspendAsync(source);
-        await ChangeAsync(destination, spec => WithPort(spec, 80, "8080", "renamed"));
+        await ChangeAsync(
+            destination,
+            spec => withoutPorts
+                ? spec with { Config = spec.Config with { PortMappings = [] } }
+                : WithPort(spec, 80, "8080", "renamed"));
 
         var lost = await RestoreAsync(
             source,
@@ -422,16 +429,6 @@ public sealed class SuspendedConnectionTests(
             endpoint: s3
           """);
 
-    /// <summary>A web service that is connected to the instance of the user.</summary>
-    private async Task<WebService> ConnectedServiceAsync()
-    {
-        await ApplyGroupsAsync();
-        Saved(await SendAsync(Creation()));
-        var service = await CreateWebServiceAsync();
-        await ConnectAsync(Name, new ResourceReference("WebService", service.Name));
-        return service;
-    }
-
     private async Task<(WebService Source, WebService Destination)> ConnectedServicesAsync(
         string destinationGroup = "objects")
     {
@@ -449,31 +446,11 @@ public sealed class SuspendedConnectionTests(
         return (source, destination);
     }
 
-    private async Task DeleteInstanceAsync()
-    {
-        var deletion = Assert.IsType<ResourceDeletionConnections>(
-            Assert.IsType<GetSeaweedFSServiceDeletionOutcome>(
-                    (await SendAsync(new GetSeaweedFSServiceDeletionRequest(Requested, Data.TenantId))).Value)
-                .Value);
-        Saved(
-            await SendAsync(
-                new DeleteSeaweedFS(Data.TenantId, Requested, ConfirmedConnections: deletion.Confirmation)));
-    }
-
     private async Task<ResourceDeletionConnections> DeletionOfAsync(WebService service) =>
         Assert.IsType<ResourceDeletionConnections>(
             Assert.IsType<GetWebServiceDeletionOutcome>(
                     (await SendAsync(new GetWebServiceDeletionRequest(service.Name, Data.TenantId))).Value)
                 .Value);
-
-    private async Task<LostResourceConnections> RestoreInstanceAsync(
-        ResourceGroupRoles? groups = null,
-        string name = Requested)
-    {
-        var restored = await SendAsync(new RestoreSeaweedFS(Data.TenantId, name), groups);
-        Saved(restored);
-        return Assert.IsType<SeaweedFSSaved>(((SeaweedFSCommandOutcome)restored.Value!).Value).LostConnections!;
-    }
 
     private Task SuspendAsync(WebService service) => InRequestAsync(async (services, session) =>
     {

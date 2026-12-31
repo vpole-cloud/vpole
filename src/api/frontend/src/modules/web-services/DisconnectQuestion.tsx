@@ -3,7 +3,7 @@
 
 import { useAppServices } from '../../shell/AppContext'
 import { ConfirmationDialog, Notice } from '../../ui/components'
-import { Names } from '../connections/ConnectionsSection'
+import { LostToARestore, Names } from '../connections/ConnectionsSection'
 import { ClosingNetworks, Remaining } from '../connections/DisconnectParts'
 import { secretType, type BoundVariable, type ConnectedResource } from '../connections/model'
 import type { RemovableParts } from '../connections/removable'
@@ -20,6 +20,7 @@ export function DisconnectQuestion({
   connection,
   parts,
   broken,
+  suspended,
   canConfigure,
   seesAll,
   onChanged,
@@ -29,6 +30,8 @@ export function DisconnectQuestion({
   connection: ConnectedResource
   parts: RemovableParts
   broken: readonly BoundVariable[]
+  /** Those of `broken` that a restore would make work again. */
+  suspended: readonly BoundVariable[]
   /** Whether the variables can be removed too. */
   canConfigure: boolean
   seesAll: boolean
@@ -116,6 +119,7 @@ export function DisconnectQuestion({
             It also removes these, which name something that is suspended or not there any more:
           </p>
           <Names variables={others} />
+          <LostToARestore suspended={suspended.filter((variable) => others.includes(variable))} />
         </>
       )}
       <Remaining connection={connection} parts={parts} />

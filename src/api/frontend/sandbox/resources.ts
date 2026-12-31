@@ -439,6 +439,14 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
         placement: cache(`rd-cache-${number}`, `cache-${number}`, cacheGroup(number)),
       }),
     ),
+    redisService('rd-retired', data, {
+      name: 'retired-cache',
+      revision: 3,
+      lifecycle: 'Deleting',
+      deletionRequestedAtUtc: '2098-12-25T00:00:00Z',
+      deletionDeadlineUtc: '2099-01-01T00:00:00Z',
+      placement: cache('rd-retired', 'retired-cache', data),
+    }),
   ]
   const seaweedFS = [
     seaweedFSInstance('sw-media', applications, {

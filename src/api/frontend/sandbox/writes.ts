@@ -413,6 +413,16 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
       202,
       (r) => ({ id: at(known.redis, r).id, placement: pending(at(known.redis, r).id) }),
     ],
+    ...['restore', 'erase'].map((operation): SandboxWrite => [
+      'POST',
+      `/redis-services/*/${operation}`,
+      202,
+      (r) => ({
+        id: at(known.redis, r).id,
+        placement: pending(at(known.redis, r).id),
+        ...(operation === 'restore' && { lostConnections: { visible: [], hiddenCount: 0 } }),
+      }),
+    ]),
     [
       'POST',
       '/seaweedfs',

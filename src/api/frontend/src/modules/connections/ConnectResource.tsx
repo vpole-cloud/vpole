@@ -39,6 +39,7 @@ const list = new Intl.ListFormat('en-GB')
 const obstacles = (noun: string): Record<string, string> => ({
   SourceHasNoPlacements: `This ${noun} does not run yet. Deploy it first.`,
   DestinationHasNoPlacement: 'This resource does not run yet. Its address appears when it does.',
+  SourceDeleted: `This ${noun} is deleted, so it starts no new connections.`,
   SourceUnsupported: `This ${noun} cannot start connections here.`,
   DestinationUnsupported: 'This resource takes no connections.',
 })

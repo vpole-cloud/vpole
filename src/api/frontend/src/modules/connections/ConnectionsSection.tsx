@@ -308,6 +308,19 @@ export function Names({ variables }: { variables: readonly BoundVariable[] }) {
   )
 }
 
+/** Says before a removal which variables a restore would otherwise make work again. */
+export function LostToARestore({ suspended }: { suspended: readonly BoundVariable[] }) {
+  if (!suspended.length) return null
+  const one = suspended.length === 1
+  return (
+    <Notice tone="warning">
+      {suspended.map(({ name }) => name).join(', ')} {one ? 'uses' : 'use'} a suspended connection.
+      A restore of its resource opens the connection again, but does not bring{' '}
+      {one ? 'this variable' : 'these variables'} back.
+    </Notice>
+  )
+}
+
 /** Variables whose connection is not in the list. */
 export function UnavailableVariables({
   variables,

@@ -72,6 +72,8 @@ export {
   createRedisService,
   updateRedisService,
   deleteRedisService,
+  eraseRedisService,
+  restoreRedisService,
 } from './modules/redis/api'
 export {
   fetchPostgresClusters,

@@ -36,9 +36,9 @@ public sealed class ResourceConnectionCommandTests(
     MongoReplicaSetFixture fixture
 ) : ResourceCommandParityTestBase(fixture)
 {
-    private const string Source = "orders";
+    internal const string Source = "orders";
     private const string SourceGroup = "callers";
-    private const string Destination = "cache";
+    internal const string Destination = "cache";
     private const string DestinationGroup = "redis-group";
 
     private readonly CommandInterruption _interruption = new();
@@ -448,7 +448,7 @@ public sealed class ResourceConnectionCommandTests(
         RedisConnectionEndpoints.Redis.Id);
 
     /// <summary>The two services with their groups, without a connection.</summary>
-    private static ManifestFile[] ServiceManifests() =>
+    internal static ManifestFile[] ServiceManifests() =>
     [
         .. RedisSnapshot(),
         .. RedisSnapshot()
@@ -460,7 +460,7 @@ public sealed class ResourceConnectionCommandTests(
                     .Replace(DestinationGroup, SourceGroup, StringComparison.Ordinal))),
     ];
 
-    private static ManifestFile[] Declaration(string? endpoint = null, string destination = Destination) =>
+    internal static ManifestFile[] Declaration(string? endpoint = null, string destination = Destination) =>
     [
         .. ServiceManifests(),
         new ManifestFile(

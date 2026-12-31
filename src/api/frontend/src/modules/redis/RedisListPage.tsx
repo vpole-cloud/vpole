@@ -5,11 +5,13 @@ import { useEffect } from 'react'
 import { fetchRedisServices } from '../../api'
 import { useApiScope } from '../../data/useApiScope'
 import { useScopedQuery } from '../../data/useScopedQuery'
+import { useNow } from '../../hooks/useNow'
 import { useResourceGroupChoices } from '../../hooks/useResourceGroupChoices'
 import { resourceInterests } from '../../realtime/resourceInterests'
 import { useAppServices } from '../../shell/AppContext'
 import { inAnyGroup } from '../../shell/permissions'
 import { readListQuery } from '../../data/listQuery'
+import { lifecycleLabel } from '../../ui/deletion/retention'
 import { InventorySearch, Pagination } from '../../ui/InventoryControls'
 import { listState, mayCreate, showsListTools, type ListKind } from '../../ui/listState'
 import { ResourceStatus } from '../../ui/PlacementSummary'
@@ -58,6 +60,7 @@ export function RedisListPage() {
   })
   const page = query.resource
   const items = page?.items ?? []
+  const now = useNow(items.some(({ lifecycle }) => lifecycle === 'Deleting'))
   const lastPage = Math.max(1, Math.ceil((page?.totalCount ?? 0) / pageSize))
   useEffect(() => {
     if (query.status === 'success' && query.isCurrent && pageNumber > lastPage) {
@@ -137,7 +140,11 @@ export function RedisListPage() {
               id: 'status',
               label: 'Status',
               render: (redis) => (
-                <ResourceStatus lifecycle={redis.lifecycle} placement={redis.placement} />
+                <ResourceStatus
+                  stopsWhenDeleted
+                  lifecycle={lifecycleLabel(redis, now)}
+                  placement={redis.placement}
+                />
               ),
             },
             {

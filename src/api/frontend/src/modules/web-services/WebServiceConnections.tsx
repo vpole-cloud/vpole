@@ -9,7 +9,12 @@ import {
   type ConnectResourceProps,
   type SourceVariables,
 } from '../connections/ConnectResource'
-import { ConnectionsSection, Names, UnavailableVariables } from '../connections/ConnectionsSection'
+import {
+  ConnectionsSection,
+  LostToARestore,
+  Names,
+  UnavailableVariables,
+} from '../connections/ConnectionsSection'
 import { suspendedVariables, type ConnectedResource } from '../connections/model'
 import { removableParts } from '../connections/removable'
 import { useConnectionReads } from '../connections/useConnectionReads'
@@ -132,6 +137,7 @@ export function WebServiceConnections({
           // An accepted deletion makes the current row not removable, and the question still has to end.
           parts={removableParts(asked, source, tenant)}
           broken={broken}
+          suspended={suspended}
           canConfigure={canConfigure}
           seesAll={seesAll}
           onChanged={onChanged}
@@ -165,6 +171,7 @@ export function WebServiceConnections({
         >
           <p>{name} rolls out a new release without:</p>
           <Names variables={forgotten} />
+          <LostToARestore suspended={suspended} />
           {forgetting === 'unknown' && (
             <p>
               If the connection of {unknown.map((variable) => variable.name).join(', ')} exists and
