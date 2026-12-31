@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Runtime.ExceptionServices;
 using DotNet.Testcontainers.Containers;
 
 namespace Pole.Testing;
@@ -24,7 +25,7 @@ public sealed class SharedContainerStart(
     private readonly SharedContainerStartOptions _options = options ?? new SharedContainerStartOptions();
     private int _attempt;
     private TestPhaseJournal? _journal;
-    private IContainer? _owned;
+    private ExceptionDispatchInfo? _removalFailure;
     private int _rounds;
     private Task<IContainer>? _start;
 
@@ -34,9 +35,9 @@ public sealed class SharedContainerStart(
         lock (_lock)
         {
             ObjectDisposedException.ThrowIf(_disposal.IsCancellationRequested, this);
-            // A container that could not be removed is still owned, and another round would add one more.
+            // After a container that could not be removed, another round would add one more.
             if (_start is null || (_start.IsCompleted && !_start.IsCompletedSuccessfully && _rounds < MaximumRounds &&
-                    _owned is null))
+                    _removalFailure is null))
             {
                 _rounds++;
                 _start = Task.Run(StartRoundAsync, CancellationToken.None);
@@ -48,7 +49,7 @@ public sealed class SharedContainerStart(
 
     public async ValueTask DisposeAsync()
     {
-        Task? start;
+        Task<IContainer>? start;
         lock (_lock)
         {
             if (_disposal.IsCancellationRequested)
@@ -58,10 +59,12 @@ public sealed class SharedContainerStart(
         }
 
         if (start is not null)
-            await start.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await ((Task)start).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         _disposal.Dispose();
-        if (_owned is not null)
-            await _owned.DisposeAsync();
+        // The library ignores another disposal of the same container, so the first error is the only report of one that stays.
+        _removalFailure?.Throw();
+        if (start is { IsCompletedSuccessfully: true })
+            await (await start).DisposeAsync();
     }
 
     private async Task<IContainer> StartRoundAsync()
@@ -74,7 +77,7 @@ public sealed class SharedContainerStart(
         {
             _attempt++;
             _journal.Record(TestPhase.ContainerStarting, attempt: _attempt);
-            var container = _owned = build();
+            var container = build();
             try
             {
                 await container.StartAsync(limit.Token);
@@ -107,18 +110,18 @@ public sealed class SharedContainerStart(
         return !cancellationToken.IsCancellationRequested;
     }
 
-    /// <summary>The runtime keeps a container that failed to start. The disposal of the job tries again when this fails.</summary>
+    /// <summary>The runtime keeps a container that failed to start. The disposal of the job reports it when this fails.</summary>
     private async Task<bool> TryRemoveAsync(IContainer container)
     {
         try
         {
             await container.DisposeAsync();
-            _owned = null;
             return true;
         }
         catch (Exception exception)
         {
             // This must not replace the reason why the start failed.
+            _removalFailure = ExceptionDispatchInfo.Capture(exception);
             Console.WriteLine(
                 $"[Pole.Testing] Container start: the failed container could not be removed ({exception.GetType().Name}).");
             return false;
@@ -128,7 +131,10 @@ public sealed class SharedContainerStart(
 
 public sealed record SharedContainerStartOptions
 {
-    /// <summary>The time of all attempts of a round together. A good first start loads the image, about 40 seconds in CI.</summary>
+    /// <summary>
+    ///     The time of all attempts of a round together. A good first start loads the image, about 40 seconds in CI. The
+    ///     library offers no limit for the removal of a failed container, so that can take longer.
+    /// </summary>
     public TimeSpan RoundLimit { get; init; } = TimeSpan.FromMinutes(3);
 
     /// <summary>The pause after the first failed attempt. It is twice as long after the second one.</summary>

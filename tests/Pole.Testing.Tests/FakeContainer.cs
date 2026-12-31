@@ -20,7 +20,9 @@ internal sealed class FakeContainer
     /// <summary>Replaces <see cref="StartFailure" /> when the start must take time.</summary>
     public Func<CancellationToken, Task>? Start { get; init; }
 
+    /// <summary>Only the first disposal fails: the library ignores every later one.</summary>
     public Exception? DisposeFailure { get; set; }
+
     public int Disposals { get; set; }
 }
 
@@ -40,7 +42,7 @@ public class ContainerProxy : DispatchProxy
                 return owner.StartFailure is null ? Task.CompletedTask : Task.FromException(owner.StartFailure);
             case nameof(IAsyncDisposable.DisposeAsync):
                 owner.Disposals++;
-                return owner.DisposeFailure is null
+                return owner.DisposeFailure is null || owner.Disposals > 1
                     ? ValueTask.CompletedTask
                     : ValueTask.FromException(owner.DisposeFailure);
             default:

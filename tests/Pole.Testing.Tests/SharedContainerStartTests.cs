@@ -87,7 +87,7 @@ public sealed class SharedContainerStartTests : IDisposable
     }
 
     [Fact]
-    public async Task StopsWhenTheFailedContainerCannotBeRemovedAndTriesToRemoveItAtTheEnd()
+    public async Task StopsWhenTheFailedContainerCannotBeRemovedAndReportsItAtTheEnd()
     {
         var failed = Fails(HttpStatusCode.InternalServerError);
         failed.DisposeFailure = new InvalidOperationException("removal failed");
@@ -98,9 +98,10 @@ public sealed class SharedContainerStartTests : IDisposable
                 failed.StartFailure,
                 await Assert.ThrowsAsync<DockerApiException>(() => start.GetAsync(CancellationToken.None)));
 
+        Assert.Same(
+            failed.DisposeFailure,
+            await Assert.ThrowsAsync<InvalidOperationException>(() => start.DisposeAsync().AsTask()));
         Assert.Equal(1, failed.Disposals);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => start.DisposeAsync().AsTask());
-        Assert.Equal(2, failed.Disposals);
     }
 
     [Fact]

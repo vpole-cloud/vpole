@@ -189,6 +189,8 @@ internal sealed class FakeContainerRuntime : IAsyncDisposable
                 context.Response.StatusCode = StatusCodes.Status204NoContent;
                 return;
             case "DELETE":
+                if (await FailsAsync(context, $"{Owner(container.Image)} delete"))
+                    return;
                 _containers.TryRemove(id, out _);
                 context.Response.StatusCode = StatusCodes.Status204NoContent;
                 return;

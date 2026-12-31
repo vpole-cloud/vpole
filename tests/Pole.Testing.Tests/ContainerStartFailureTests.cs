@@ -22,6 +22,7 @@ public sealed class ContainerStartFailureTests : IAsyncLifetime
     private const string CollectionName = "container runtime";
     private readonly string _evidence = Directory.CreateTempSubdirectory("pole-container-start-").FullName;
     private readonly bool _helperEnabled = TestcontainersSettings.ResourceReaperEnabled;
+    private FakeContainerRuntime? _runtime;
 
     public Task InitializeAsync()
     {
@@ -31,11 +32,18 @@ public sealed class ContainerStartFailureTests : IAsyncLifetime
         return Task.CompletedTask;
     }
 
-    public Task DisposeAsync()
+    public async Task DisposeAsync()
     {
+        if (_runtime is not null)
+        {
+            // The next test must start with a process that has no helper, also when this one failed.
+            if (!ResourceReaper.IsUnavailable)
+                await StopHelperAsync(_runtime);
+            await _runtime.DisposeAsync();
+        }
+
         TestcontainersSettings.ResourceReaperEnabled = _helperEnabled;
         Directory.Delete(_evidence, recursive: true);
-        return Task.CompletedTask;
     }
 
     // The library itself repeats a pull with a server error twice, and ignores the first failed version request, which is
@@ -55,7 +63,7 @@ public sealed class ContainerStartFailureTests : IAsyncLifetime
         int answers,
         string step)
     {
-        await using var runtime = await FakeContainerRuntime.StartAsync(request, answers);
+        var runtime = _runtime = await FakeContainerRuntime.StartAsync(request, answers);
         await using (var start = Start(runtime))
         {
             var container = await start.GetAsync(CancellationToken.None);
@@ -63,7 +71,6 @@ public sealed class ContainerStartFailureTests : IAsyncLifetime
             Assert.Equal(TestcontainersStates.Running, container.State);
             Assert.False(ResourceReaper.IsUnavailable);
             Assert.Equal(2, runtime.ContainerImages.Count());
-            await StopHelperAsync(runtime);
         }
 
         Assert.Equal(
@@ -82,7 +89,7 @@ public sealed class ContainerStartFailureTests : IAsyncLifetime
     [Fact]
     public async Task ARepeatDoesNotHelpWhenTheRuntimeKeepsTheNameOfTheFailedHelper()
     {
-        await using var runtime = await FakeContainerRuntime.StartAsync("helper start", 1, keepsFailedHelper: true);
+        var runtime = _runtime = await FakeContainerRuntime.StartAsync("helper start", 1, keepsFailedHelper: true);
         await using var start = Start(runtime);
 
         var error = await Assert.ThrowsAsync<DockerApiException>(() => start.GetAsync(CancellationToken.None));
@@ -100,16 +107,31 @@ public sealed class ContainerStartFailureTests : IAsyncLifetime
     [Fact]
     public async Task AContainerThatDoesNotAnswerIsNotRepeated()
     {
-        await using var runtime = await FakeContainerRuntime.StartAsync("", 0);
+        var runtime = _runtime = await FakeContainerRuntime.StartAsync("", 0);
         await using var start = Start(
             runtime,
             Wait.ForUnixContainer()
                 .UntilMessageIsLogged("never", strategy => strategy.WithTimeout(TimeSpan.FromMilliseconds(100))));
 
         await Assert.ThrowsAsync<TimeoutException>(() => start.GetAsync(CancellationToken.None));
-        await StopHelperAsync(runtime);
 
         Assert.Equal(["Started", "ContainerStarting 1", "ContainerAttemptFailed 1 answer unlisted"], Records());
+    }
+
+    [Fact]
+    public async Task ReportsAFailedContainerThatTheRuntimeDidNotRemove()
+    {
+        var runtime = _runtime = await FakeContainerRuntime.StartAsync("container delete", 1);
+        var start = Start(
+            runtime,
+            Wait.ForUnixContainer()
+                .UntilMessageIsLogged("never", strategy => strategy.WithTimeout(TimeSpan.FromMilliseconds(100))));
+
+        await Assert.ThrowsAsync<TimeoutException>(() => start.GetAsync(CancellationToken.None));
+
+        // The library ignores another disposal of the same container, so only the first error can say this.
+        await Assert.ThrowsAsync<DockerApiException>(() => start.DisposeAsync().AsTask());
+        Assert.Equal(2, runtime.ContainerImages.Count());
     }
 
     [Theory]
@@ -143,7 +165,6 @@ public sealed class ContainerStartFailureTests : IAsyncLifetime
         },
         new SharedContainerStartOptions { EvidenceDirectory = _evidence, Pause = TimeSpan.FromMilliseconds(1) });
 
-    /// <summary>The next test must start with a process that has no helper.</summary>
     private static async Task StopHelperAsync(FakeContainerRuntime runtime)
     {
         var helper = await ResourceReaper.GetAndStartDefaultAsync(
