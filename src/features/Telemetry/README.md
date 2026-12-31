@@ -84,6 +84,9 @@ A type whose endpoints differ per resource declares `MetricsEndpointsPerResource
 name in the pod, and the path in the annotation `vpole.cloud/metrics-path` of the Service, so a new path never changes a
 pod. The server does not start when a type or a manifest kind is registered twice.
 
+Declare every type whose pods carry the identity labels. The collector filters only logs and scraped metrics by type: CPU and
+memory metrics and OTLP data of a type without a declaration also go to the default of its group.
+
 ## Contracts
 
 `Telemetry.Contracts` serves the collectors of #197. Its callers are workers, so it takes a tenant ID and does no
@@ -129,7 +132,8 @@ objects.
   learns such a choice with the next revision, so until then a new resource sends to the default of its group.
 - **Defaults that nobody follows** have their queues too, so that the first resource of the group finds them. They get them only
   while every queue on the volume can have its full size of 64 MiB, because a tenant can create any number of groups. Beyond
-  that the first resource of such a group starts a new revision, and its first data is lost.
+  that the exporter leaves such a default out and reports it nowhere. The first resource that follows it then starts a new
+  revision, and its first data is lost.
 - The same input gives the same files. A new revision gets new Secrets, and the pods are replaced one by one, with
   45 seconds between them (`SecondsBetweenPods`), so that the senders always know a pod that runs.
 
