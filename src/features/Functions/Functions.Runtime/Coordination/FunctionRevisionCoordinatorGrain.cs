@@ -30,7 +30,9 @@ public sealed class FunctionRevisionCoordinatorGrain(
     /// <summary>In memory only, so that a call costs no write.</summary>
     private DateTimeOffset lastUsedAtUtc;
 
+    /// <summary>Set only when the coordinator was loaded again, because it does not know the calls before that.</summary>
     private DateTimeOffset scaleDownBlockedUntilUtc;
+
     private FunctionScalerOwnershipToken? scalerOwnership;
 
     public async Task<FunctionAdmissionDecision> AcquireAdmissionAsync(FunctionAdmissionRequest request)
@@ -602,7 +604,7 @@ public sealed class FunctionRevisionCoordinatorGrain(
                 IdleFor(now)));
     }
 
-    public override Task OnActivateAsync(CancellationToken cancellationToken)
+    public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
         if (!FunctionRevisionCoordinationKey.TryParse(this.GetPrimaryKeyString(), out var parsedKey))
             throw new InvalidOperationException(
@@ -611,7 +613,6 @@ public sealed class FunctionRevisionCoordinatorGrain(
         key = parsedKey!;
         coordinatorIncarnation = Guid.NewGuid().ToString("N");
         lastUsedAtUtc = timeProvider.GetUtcNow();
-        scaleDownBlockedUntilUtc = lastUsedAtUtc.AddSeconds(coordinationOptions.RecoveryGraceSeconds);
         if (persistentState.State.SchemaVersion > FunctionRevisionCoordinatorState.CurrentSchemaVersion)
             throw new InvalidOperationException(
                 $"Function revision coordination schema {persistentState.State.SchemaVersion} is newer than " +
@@ -620,7 +621,14 @@ public sealed class FunctionRevisionCoordinatorGrain(
         if (persistentState.State.SchemaVersion == 0)
             persistentState.State.SchemaVersion = FunctionRevisionCoordinatorState.CurrentSchemaVersion;
 
-        return base.OnActivateAsync(cancellationToken);
+        if (persistentState.RecordExists)
+            scaleDownBlockedUntilUtc = lastUsedAtUtc.AddSeconds(coordinationOptions.RecoveryGraceSeconds);
+        else
+            // A new revision has no earlier calls to protect. Calls store nothing, so without this write the next
+            // activation would look like the first one again.
+            await persistentState.WriteStateAsync(cancellationToken);
+
+        await base.OnActivateAsync(cancellationToken);
     }
 
     private bool IsValid(FunctionAdmissionRequest request) => !string.IsNullOrWhiteSpace(request.AdmissionId) &&

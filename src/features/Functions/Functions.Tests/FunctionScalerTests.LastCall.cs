@@ -63,6 +63,21 @@ public sealed partial class FunctionScalerTests
         Assert.Equal([0], used.Scaled);
     }
 
+    [Fact]
+    public async Task New_revision_without_calls_is_stopped_after_its_own_delay()
+    {
+        await using var used = await StartUsedRevisionAsync(recoveryGraceSeconds: 300);
+        await used.LookAsync();
+
+        used.Time.Advance(TimeSpan.FromSeconds(DelaySeconds - 1));
+        await used.LookAsync();
+        Assert.Empty(used.Scaled);
+
+        used.Time.Advance(TimeSpan.FromSeconds(1));
+        await used.LookAsync();
+        Assert.Equal([0], used.Scaled);
+    }
+
     [Theory]
     [InlineData(0, DelaySeconds)]
     [InlineData(300, 300)]
