@@ -272,8 +272,7 @@ public sealed class SeaweedFSHostTests(
         var deployment = await Case.Collection<ResourceDeployment>("ResourceDeployments")
             .Find(item => item.ResourceId == serviceId)
             .FirstAsync();
-        return await Case.Service<CountComputeProfileUsage>()(
-            deployment.ResolvedPlacement.Compute.ComputeProfileId);
+        return await Case.Service<CountComputeProfileUsage>()(deployment.ResolvedPlacement.Compute.ComputeProfileId);
     }
 
     private static Task<SeaweedFSServiceDto> ReadInstanceAsync(HttpResponseMessage response) =>

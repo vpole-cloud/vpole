@@ -29,9 +29,7 @@ internal sealed class MongoCountComputeProfileUsage(
             })
             .ToListAsync(cancellationToken);
         // A resource can have a placement on each of several targets.
-        var resources = placements
-            .GroupBy(placement => (placement.ResourceType, placement.ResourceId))
-            .ToList();
+        var resources = placements.GroupBy(placement => (placement.ResourceType, placement.ResourceId)).ToList();
         var deleted = resources
             .Where(resource => resource.All(placement =>
                 placement.DesiredOperation == ResourceDeploymentOperation.Delete))
@@ -40,8 +38,7 @@ internal sealed class MongoCountComputeProfileUsage(
         foreach (var finder in deletedResources)
         {
             var type = finder.ResourceType.Value;
-            var ids = resources
-                .Where(resource => resource.Key.ResourceType == type)
+            var ids = resources.Where(resource => resource.Key.ResourceType == type)
                 .Select(resource => resource.Key.ResourceId)
                 .ToList();
             if (ids.Count > 0)

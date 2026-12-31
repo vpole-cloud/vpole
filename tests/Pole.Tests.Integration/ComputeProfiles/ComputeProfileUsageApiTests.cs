@@ -28,7 +28,8 @@ public sealed class ComputeProfileUsageApiTests(
     public override async Task InitializeAsync()
     {
         await base.InitializeAsync();
-        await Fixture.Database.GetCollection<ComputeProfile>("ComputeProfiles")
+        await Fixture.Database
+            .GetCollection<ComputeProfile>("ComputeProfiles")
             .InsertOneAsync(ComputeProfileTestData.CreateProfile(TestData.DefaultDeploymentTargetId, id: ProfileId));
     }
 

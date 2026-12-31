@@ -19,8 +19,7 @@ internal sealed class MongoFindDeletedSeaweedFS(
         CancellationToken cancellationToken = default)
     {
         // A platform read over all tenants: it learns only which of the given IDs are deleted.
-        var instances = await services
-            .Find(Builders<SeaweedFSService>.Filter.In(service => service.Id, resourceIds))
+        var instances = await services.Find(Builders<SeaweedFSService>.Filter.In(service => service.Id, resourceIds))
             .ToListAsync(cancellationToken);
         return
         [

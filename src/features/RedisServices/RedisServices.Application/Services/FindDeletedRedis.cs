@@ -19,8 +19,7 @@ internal sealed class MongoFindDeletedRedis(
         CancellationToken cancellationToken = default)
     {
         // A platform read over all tenants: it learns only which of the given IDs are deleted.
-        var services = await redisServices
-            .Find(Builders<Redis>.Filter.In(redis => redis.Id, resourceIds))
+        var services = await redisServices.Find(Builders<Redis>.Filter.In(redis => redis.Id, resourceIds))
             .ToListAsync(cancellationToken);
         return [.. services.Where(redis => redis.IsDeleted).Select(redis => redis.Id)];
     }
