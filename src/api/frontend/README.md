@@ -17,13 +17,13 @@ run the [Aspire graph](../../../docs/aspire-local-development.md).
 
 The **Sandbox** panel in the corner selects what the console meets:
 
-| Option       | Values                                                                                                                                       |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Content      | typical, empty, many (lists with several pages)                                                                                              |
-| User         | owner of Alpha who also views the empty Beta, viewer of Alpha, a user without a tenant, platform administrator                               |
-| Deployments  | healthy, creating, starting, not ready, progressing, retrying, retrying for long, failed                                                     |
-| Requirements | what create forms can choose from: complete, no storage profile, no cluster that takes new applications; empty content has no resource group |
-| API          | normal, slow (two seconds per answer), failing (only the sign-in reads still work)                                                           |
+| Option       | Values                                                                                                                                                                        |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Content      | typical, empty, many (lists with several pages)                                                                                                                               |
+| User         | owner of Alpha who also views the empty Beta, viewer of Alpha, a user without a tenant, platform administrator, owner of Alpha who is also a platform administrator           |
+| Deployments  | healthy, creating, starting, not ready, progressing, retrying, retrying for long, failed                                                                                      |
+| Requirements | what create forms can choose from: complete, no storage profile, no cluster that takes new applications, network isolation not confirmed; empty content has no resource group |
+| API          | normal, slow (two seconds per answer), failing (only the sign-in reads still work)                                                                                            |
 
 `/sandbox/components` shows the shared components in their states, side by side in both themes.
 
@@ -124,6 +124,13 @@ groups. Icons are components in `ui/icons.tsx`. A view that belongs to another o
 Backups, names it with `navigation: { within: 'backups' }`: it has no entry of its own, the outer view links
 to it, and the menu marks the entry of the outer view.
 
+The administration area is for the whole installation and has its own menu, in the order of
+`administrationGroups`. A view with `access: 'platform'` belongs to it; the registry then requires an address
+under `/admin/` and a group of the area. A platform administrator opens the area at the bottom of the tenant's
+menu and returns to the same page of the tenant; without a tenant, the console starts there. The shell checks
+the role once for all views of the area: without it the page is not mounted and requests nothing, so a view
+adds no check of its own. The server checks the role again. Requests of the area name no tenant.
+
 Actions are authorized only by the effective permissions of `GET /api/v1/tenants/{tenantId}/access`,
 read by `hooks/useTenantAccess.ts` and exposed to modules as `tenant.can(permission, { resourceGroupId })`.
 Each module declares the backend IDs it checks in its own `permissions.ts` with `tenantPermission` or
@@ -138,7 +145,7 @@ so `tenant-access` hints refresh it; a read overtaken by an access change is rep
 accepted, and a revocation drops the held read.
 
 The Members view manages invitations and membership with the `pole/tenants.members.manage` and
-`pole/tenants.owners.manage` permissions; a platform administrator has only the permissions of their own tenant membership. Platform administrators restore an Owner to a tenant from the Owner recovery view. A signed-in account with no memberships sees “You have no tenant yet” instead of the console, where they can check again and sign out; a platform administrator also gets a link to the platform pages, which keep the console's menu.
+`pole/tenants.owners.manage` permissions; a platform administrator has only the permissions of their own tenant membership. Platform administrators restore an Owner to a tenant from the Owner recovery view. A signed-in account with no memberships sees “You have no tenant yet” instead of the console, where they can check again and sign out; a platform administrator starts in the administration area instead.
 See [tenant invitations](../../features/Tenants/README.md) for the explicit onboarding and acceptance flow.
 
 Modules can register dirty forms with the shell's navigation service. Leaving a module, selecting
