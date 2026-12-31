@@ -480,6 +480,8 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
         {
             ActiveResourceConnection active => active.Target.Snapshot.PolicyLocation != snapshot.PolicyLocation &&
                 active.RetiringTargets.Any(target => target.Snapshot.PolicyLocation == snapshot.PolicyLocation),
+            SuspendedResourceConnection suspended => suspended.Targets.Any(target =>
+                target.Snapshot.PolicyLocation == snapshot.PolicyLocation),
             DeletingResourceConnection deleting => deleting.Targets.Any(target =>
                 target.Snapshot.PolicyLocation == snapshot.PolicyLocation),
         };

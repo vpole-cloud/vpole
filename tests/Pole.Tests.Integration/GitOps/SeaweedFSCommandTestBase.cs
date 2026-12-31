@@ -3,13 +3,20 @@
 
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.Postgres.Domain;
+using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.SeaweedFS.Application.Commands;
 using Pole.Features.SeaweedFS.Domain;
+using Pole.Features.WebServices.Application.Common;
+using Pole.Features.WebServices.Application.Endpoints;
+using Pole.Features.WebServices.Domain;
 using Pole.Mediator;
 using Pole.Tests.Integration.Infrastructure;
+using Pole.Tests.Integration.ResourceConnections;
+using Pole.Workloads;
 using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
@@ -100,6 +107,54 @@ public abstract class SeaweedFSCommandTestBase(
             })
             .ToArray();
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(groups, commit: "groups")).Status);
+    }
+
+    private protected Task ConnectAsync(
+        string name,
+        ResourceReference source,
+        string destination = Requested) => Services.ConnectAsync(
+        Data,
+        name,
+        source,
+        new ResourceReference("SeaweedFSService", destination),
+        "s3");
+
+    private protected Task<List<ResourceConnection>> ConnectionsAsync() =>
+        Connections.Find(FilterDefinition<ResourceConnection>.Empty).ToListAsync();
+
+    private protected async Task<WebService> CreateWebServiceAsync(
+        string name = "web-api",
+        string groupName = "objects")
+    {
+        var group = await DbContext.ResourceGroups.Find(item => item.Name == groupName).SingleAsync();
+        var request = Data.CreateWebServiceRequest(group.Name, name);
+        var created = (await SendAsync(
+                (request with { Body = request.Body with { Exposure = WebServiceExposureMode.Private } }).ToCommand()))
+            .AssertSuccess();
+        return await WebServices.Find(item => item.Id == created.WebServiceId).SingleAsync();
+    }
+
+    /// <summary>A change of the service resolves its connections again.</summary>
+    private protected Task ChangeAsync(WebService service, string value) => ChangeAsync(
+        service,
+        spec => spec with
+        {
+            Config = spec.Config with
+            {
+                EnvironmentVariables = spec.Config.EnvironmentVariables.SetItem("MODE", value),
+            },
+        });
+
+    private protected async Task ChangeAsync(WebService service, Func<WebServiceSpecDto, WebServiceSpecDto> change)
+    {
+        var current = await WebServices.Find(item => item.Id == service.Id).SingleAsync();
+        (await SendAsync(
+            Data.UpdateWebService(
+                current.Name,
+                change(current.Spec.ToDto()),
+                exposure: current.Exposure.Mode,
+                tags: current.Tags,
+                seen: current))).AssertSuccess();
     }
 
     private protected static void Saved(MediatorResult<SeaweedFSCommandOutcome> result)

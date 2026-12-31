@@ -46,19 +46,74 @@ public sealed record ResourceConnection(
         if (Lifecycle is DeletingResourceConnection)
             return this;
 
-        var active = (ActiveResourceConnection)Lifecycle;
-        var cleanupTargets = active.RetiringTargets
-            .Select(target => target with { Status = new PendingConnectionCleanup() })
-            .Prepend(new CleanupConnectionTarget(active.Target.Snapshot, new PendingConnectionCleanup()))
-            .ToImmutableList();
         return this with
         {
             Lifecycle = new DeletingResourceConnection(
                 RequireUtc(requestedAtUtc, nameof(requestedAtUtc)),
-                cleanupTargets),
+                PendingCleanup()),
             Revision = checked(Revision + 1),
             Generation = checked(Generation + 1),
         };
+    }
+
+    /// <summary>
+    ///     Closes the connection while the resource at one of its ends, or at both, is deleted but can still be restored.
+    /// </summary>
+    public ResourceConnection Suspend(
+        ResourceTypeId resourceType,
+        string resourceId,
+        DateTime restorableUntilUtc)
+    {
+        var until = RequireUtc(restorableUntilUtc, nameof(restorableUntilUtc));
+        var (source, destination) = EndsAt(resourceType, resourceId);
+        return Lifecycle switch
+        {
+            DeletingResourceConnection => this,
+            // The policies are closed already, so the generation of the desired policy stays.
+            SuspendedResourceConnection suspended => this with
+            {
+                Lifecycle = suspended with
+                {
+                    SourceRestorableUntilUtc = source ? until : suspended.SourceRestorableUntilUtc,
+                    DestinationRestorableUntilUtc = destination ? until : suspended.DestinationRestorableUntilUtc,
+                },
+                Revision = checked(Revision + 1),
+            },
+            ActiveResourceConnection => this with
+            {
+                Lifecycle = new SuspendedResourceConnection(
+                    source ? until : null,
+                    destination ? until : null,
+                    PendingCleanup()),
+                Revision = checked(Revision + 1),
+                Generation = checked(Generation + 1),
+            },
+        };
+    }
+
+    /// <summary>The resource is back. The connection still has to be opened with <see cref="Resume" />.</summary>
+    public ResourceConnection RestoreEnd(ResourceTypeId resourceType, string resourceId)
+    {
+        var suspended = RequireSuspended();
+        var (source, destination) = EndsAt(resourceType, resourceId);
+        return this with
+        {
+            Lifecycle = suspended with
+            {
+                SourceRestorableUntilUtc = source ? null : suspended.SourceRestorableUntilUtc,
+                DestinationRestorableUntilUtc = destination ? null : suspended.DestinationRestorableUntilUtc,
+            },
+            Revision = checked(Revision + 1),
+        };
+    }
+
+    /// <summary>Opens the connection again when both resources are there. Older acknowledgements cannot win.</summary>
+    public ResourceConnection Resume(ConnectionTargetSnapshot resolvedTarget)
+    {
+        ArgumentNullException.ThrowIfNull(resolvedTarget);
+        if (RequireSuspended().WaitsForRestore)
+            throw new InvalidOperationException("A connection cannot be opened while one of its ends is deleted.");
+        return Open(resolvedTarget);
     }
 
     // A provider may change a port while retaining the same endpoint ID. The connection
@@ -66,13 +121,15 @@ public sealed record ResourceConnection(
     public ResourceConnection RefreshResolvedTarget(ConnectionTargetSnapshot resolvedTarget)
     {
         ArgumentNullException.ThrowIfNull(resolvedTarget);
-        if (Lifecycle is not ActiveResourceConnection active)
-            throw new InvalidOperationException("A deleting connection cannot be reactivated.");
+        if (Lifecycle is not ActiveResourceConnection)
+            throw new InvalidOperationException("Only an active connection can be refreshed.");
+        return Open(resolvedTarget);
+    }
 
+    private ResourceConnection Open(ConnectionTargetSnapshot resolvedTarget)
+    {
         var copied = resolvedTarget.Copy();
-        var retiring = active.RetiringTargets
-            .Select(target => target with { Status = new PendingConnectionCleanup() })
-            .Append(new CleanupConnectionTarget(active.Target.Snapshot, new PendingConnectionCleanup()))
+        var retiring = PendingCleanup()
             .Where(target => target.Snapshot.PolicyLocation != copied.PolicyLocation)
             .ToImmutableList();
 
@@ -84,6 +141,30 @@ public sealed record ResourceConnection(
             Revision = checked(Revision + 1),
             Generation = checked(Generation + 1),
         };
+    }
+
+    /// <summary>Every location where a policy of this connection can still exist, to be cleaned up.</summary>
+    private ImmutableList<CleanupConnectionTarget> PendingCleanup() => (Lifecycle switch
+        {
+            ActiveResourceConnection active => active.RetiringTargets
+                .Select(target => target.Snapshot)
+                .Prepend(active.Target.Snapshot),
+            SuspendedResourceConnection suspended => suspended.Targets.Select(target => target.Snapshot),
+            DeletingResourceConnection deleting => deleting.Targets.Select(target => target.Snapshot),
+        }).Select(snapshot => new CleanupConnectionTarget(snapshot, new PendingConnectionCleanup()))
+        .ToImmutableList();
+
+    private SuspendedResourceConnection RequireSuspended() => Lifecycle as SuspendedResourceConnection ??
+        throw new InvalidOperationException("The connection is not suspended.");
+
+    /// <summary>A resource can be both ends of its own connection.</summary>
+    private (bool Source, bool Destination) EndsAt(ResourceTypeId resourceType, string resourceId)
+    {
+        var source = SourceResourceTypeId == resourceType.Value && SourceResourceId == resourceId;
+        var destination = DestinationResourceTypeId == resourceType.Value && DestinationResourceId == resourceId;
+        return source || destination
+            ? (source, destination)
+            : throw new ArgumentException("The connection does not start or end at this resource.", nameof(resourceId));
     }
 
     public ConnectionApplyOutcome RecordApplied(long expectedGeneration, DateTime appliedAtUtc) => ChangeApplyStatus(
@@ -172,6 +253,7 @@ public sealed record ResourceConnection(
         var targets = Lifecycle switch
         {
             ActiveResourceConnection current => current.RetiringTargets,
+            SuspendedResourceConnection suspended => suspended.Targets,
             DeletingResourceConnection deleting => deleting.Targets,
         };
         var existing = targets.FirstOrDefault(target => target.Snapshot.PolicyLocation == location);
@@ -191,6 +273,10 @@ public sealed record ResourceConnection(
                     ActiveResourceConnection current => current with
                     {
                         RetiringTargets = updatedTargets,
+                    },
+                    SuspendedResourceConnection suspended => suspended with
+                    {
+                        Targets = updatedTargets,
                     },
                     DeletingResourceConnection deleting => deleting with
                     {
@@ -288,7 +374,10 @@ public sealed record ConnectionTargetSnapshot(
 }
 
 [BsonDiscriminator(RootClass = true)]
-[BsonKnownTypes(typeof(ActiveResourceConnection), typeof(DeletingResourceConnection))]
+[BsonKnownTypes(
+    typeof(ActiveResourceConnection),
+    typeof(SuspendedResourceConnection),
+    typeof(DeletingResourceConnection))]
 public closed record ResourceConnectionLifecycle;
 
 /// <summary>
@@ -299,6 +388,20 @@ public sealed record ActiveResourceConnection(
     ApplyConnectionTarget Target,
     ImmutableList<CleanupConnectionTarget> RetiringTargets
 ) : ResourceConnectionLifecycle;
+
+/// <summary>
+///     The connection has no policy, because a resource at one of its ends is deleted, but it keeps its name and opens
+///     again when that resource is restored. A date says until when an end can be restored; an end without one is there.
+/// </summary>
+public sealed record SuspendedResourceConnection(
+    DateTime? SourceRestorableUntilUtc,
+    DateTime? DestinationRestorableUntilUtc,
+    ImmutableList<CleanupConnectionTarget> Targets
+) : ResourceConnectionLifecycle
+{
+    [BsonIgnore]
+    public bool WaitsForRestore => SourceRestorableUntilUtc is not null || DestinationRestorableUntilUtc is not null;
+}
 
 public sealed record DeletingResourceConnection(
     DateTime RequestedAtUtc,

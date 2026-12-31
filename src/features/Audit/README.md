@@ -97,7 +97,9 @@ A connection record names its source and destination resources (once for a loopb
 the connection stored for it, and then the connection. The connection subject records the source's group
 and the destination's as an additional group, so it appears on both resource timelines while the
 connection itself is visible only to readers of both groups. A connection
-removed because its resource is deleted records nothing; nor does a repeated deletion request.
+suspended, opened again or removed because its resource is deleted, restored or purged records nothing;
+nor does a repeated deletion request. A connection that a restore cannot open again is recorded as
+`deletion-requested` by the user who restored the resource.
 Secret records never hold values, key names or key mappings: `version` is the only stored value (0
 for a declared secret whose values are not supplied yet), and a changed purpose, key names or key
 mappings is recorded by field name. Binding actions name the consumer after the Secret; a consumer

@@ -29,7 +29,7 @@ public sealed record ConnectedResourceDto(
 
 /// <param name="Status">
 ///     One status for every place of the connection: <c>Pending</c>, <c>Applied</c>, <c>Failed</c> when it fails in one
-///     of them, or <c>Deleting</c>.
+///     of them, <c>Suspended</c> while it waits for the restore of a deleted end, or <c>Deleting</c>.
 /// </param>
 /// <param name="FailureCode">The first failure among the places, also while the connection is being deleted.</param>
 public sealed record ResourceGroupConnectionDto(
@@ -38,7 +38,8 @@ public sealed record ResourceGroupConnectionDto(
     ConnectedResourceDto Source,
     ConnectedResourceDto Destination,
     string Status,
-    string? FailureCode
+    string? FailureCode,
+    ResourceConnectionSuspensionDto? Suspension
 );
 
 /// <summary>
@@ -106,7 +107,8 @@ public sealed class GetResourceGroupConnectionsHandler(
                 Named(Source(connection), connection.SourceResourceGroupId),
                 Named(Destination(connection), connection.DestinationResourceGroupId),
                 state.Status,
-                state.Targets.Select(target => target.FailureCode).FirstOrDefault(code => code is not null));
+                state.Targets.Select(target => target.FailureCode).FirstOrDefault(code => code is not null),
+                state.Suspension);
         }
 
         ConnectedResourceDto Named(RegisteredResourceIdentity resource, string resourceGroupId) => new(

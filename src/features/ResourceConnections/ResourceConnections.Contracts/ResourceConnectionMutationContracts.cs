@@ -72,7 +72,10 @@ public static class CascadeConnectionsForResourceDeletionOutcomeExtensions
     };
 }
 
-/// <summary>Marks affected declarations deleting using their retained cleanup snapshots.</summary>
+/// <summary>
+///     Closes the connections of a deleted resource, using their retained cleanup snapshots. They are deleted, or
+///     suspended when the resource can be restored. A suspended connection is deleted by a later call without a date.
+/// </summary>
 public delegate Task<CascadeConnectionsForResourceDeletionOutcome> CascadeConnectionsForResourceDeletion(
     CascadeConnectionsForResourceDeletionRequest request,
     IClientSessionHandle session,
@@ -88,7 +91,35 @@ public sealed record CascadeConnectionsForResourceDeletionRequest(
     string TenantId,
     ResourceTypeId ResourceType,
     string ResourceId,
-    IReadOnlyList<ResourceConnectionPlanningVersion>? ReviewedConnections = null
+    IReadOnlyList<ResourceConnectionPlanningVersion>? ReviewedConnections = null,
+    DateTime? RestorableUntilUtc = null
+);
+
+/// <summary>
+///     Connections that did not come back with their resource, because the endpoint that they used no longer exists. Of
+///     those that the caller may not read, only the number is known.
+/// </summary>
+public sealed record LostResourceConnections(
+    IReadOnlyList<ResourceDeletionConnection> Visible,
+    int HiddenCount
+);
+
+public union RestoreConnectionsForResourceOutcome(LostResourceConnections, ResourceConnectionCascadeConflict);
+
+/// <summary>
+///     Opens the suspended connections of a resource that the current user restores. Call it in the transaction of the
+///     restore, after the resource and its placement are stored. A connection whose other end is deleted too stays
+///     suspended. A lost connection is deleted with its own audit record.
+/// </summary>
+public delegate Task<RestoreConnectionsForResourceOutcome> RestoreConnectionsForResource(
+    RestoreConnectionsForResourceRequest request,
+    IClientSessionHandle session,
+    CancellationToken cancellationToken);
+
+public sealed record RestoreConnectionsForResourceRequest(
+    string TenantId,
+    ResourceTypeId ResourceType,
+    string ResourceId
 );
 
 public sealed record LoadResourceConnectionCascadePlanningRequest(

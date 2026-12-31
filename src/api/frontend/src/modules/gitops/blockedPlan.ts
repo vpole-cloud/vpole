@@ -212,6 +212,12 @@ export const isError = (code: string) => !nothingToSolve.has(code)
 export function blockerTexts({ resource, managedBy, presence }: PlanBlocker) {
   if (presence === 'Deleting')
     return { state: 'already being deleted', step: 'Wait until the deletion ends.' }
+  // Only a connection is suspended, and a source cannot adopt it then.
+  if (presence === 'Suspended' && managedBy === 'Manual')
+    return {
+      state: 'suspended until a deleted resource is restored',
+      step: 'Delete it first. Then this plan can go on.',
+    }
   switch (managedBy) {
     case 'Manual':
       return {

@@ -91,6 +91,7 @@ describe('the blockers', () => {
           blocker({ resource: { ...cache, resourceId: '2' }, managedBy: 'ThisSourceDeclared' }),
           blocker({ resource: { ...cache, resourceId: '3' }, managedBy: 'ThisSourceRemoved' }),
           blocker({ resource: { ...cache, resourceId: '4' }, presence: 'Deleting' }),
+          blocker({ presence: 'Suspended' }),
         ],
       }),
     )
@@ -100,6 +101,7 @@ describe('the blockers', () => {
       'Redis cache, still declared in this source. Remove its declaration from this source too.',
       'Redis cache, no longer declared in this source. Remove it first, in a plan of its own.',
       'Redis cache, already being deleted. Wait until the deletion ends.',
+      'Connection api-cache, suspended until a deleted resource is restored. Delete it first. Then this plan can go on.',
     ])
     expect(app.container.querySelector('a[href="/pole/gitops-source/other"]')).not.toBeNull()
   })

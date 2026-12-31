@@ -79,6 +79,7 @@ public static class ResourceConnectionsFeature
             provider.GetRequiredService<ResourceConnectionReferenceProvider>().ResolveAsync);
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IHostedService, ResourceConnectionCapabilityStartupValidator>());
+        services.TryAddScoped<ResourceConnectionSnapshots>();
         services.TryAddScoped<MongoResourceConnectionMutationProvider>();
         services.TryAddScoped<ReconcileConnectionsForResource>(provider => provider
             .GetRequiredService<MongoResourceConnectionMutationProvider>()
@@ -89,6 +90,14 @@ public static class ResourceConnectionsFeature
         services.TryAddScoped<CascadeConnectionsForResourceDeletion>(provider => provider
             .GetRequiredService<MongoResourceConnectionMutationProvider>()
             .CascadeAsync);
+        services.TryAddScoped<MongoOpenSuspendedConnection>();
+        services.TryAddScoped<MongoRestoreResourceConnections>();
+        services.TryAddScoped<RestoreConnectionsForResource>(provider => provider
+            .GetRequiredService<MongoRestoreResourceConnections>()
+            .RestoreAsync);
+        services.TryAddScoped<ResumeResourceConnection>(provider => provider
+            .GetRequiredService<MongoOpenSuspendedConnection>()
+            .ResumeAsync);
         services.TryAddScoped<MongoResourceDeletionConnections>();
         services.TryAddScoped<LoadResourceDeletionConnections>(provider => provider
             .GetRequiredService<MongoResourceDeletionConnections>()

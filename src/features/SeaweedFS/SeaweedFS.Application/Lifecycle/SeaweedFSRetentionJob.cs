@@ -9,6 +9,7 @@ using Pole.Database;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.Quotas.Contracts;
+using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
@@ -40,6 +41,7 @@ public sealed class SeaweedFSRetentionJob(
     PurgeDeletedResourceDeployments purgeDeployments,
     IResourceRegistrar registrar,
     FenceRegisteredResource fence,
+    CascadeConnectionsForResourceDeletion cascadeConnections,
     IQuotaUsageRelease quotaRelease,
     StoreOutboxWrites outbox,
     IGitLifecycleCleanupProofRecorder cleanupProofs,
@@ -144,6 +146,15 @@ public sealed class SeaweedFSRetentionJob(
                         new(service.TenantId, SeaweedFSResourceDeployment.ResourceType, service.Id),
                         tx.Session,
                         token) is null)
+                    return tx.Abort(new SeaweedFSRetentionConflict());
+                // The instance cannot be restored any more, so its suspended connections release their names.
+                if (await cascadeConnections(
+                        new CascadeConnectionsForResourceDeletionRequest(
+                            service.TenantId,
+                            SeaweedFSResourceDeployment.ResourceType,
+                            service.Id),
+                        tx.Session,
+                        token) is ResourceConnectionCascadeConflict)
                     return tx.Abort(new SeaweedFSRetentionConflict());
                 var replacement = service.BeginPurge();
                 var replaced = await services.ReplaceAtRevisionAsync(tx.Session, service, replacement, token);

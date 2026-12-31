@@ -448,6 +448,7 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
       destination: end(destinationType, destination),
       status,
       failureCode: status === 'Failed' ? 'NamespaceUnavailable' : null,
+      suspension: null,
     }
   }
   const storefront = services[2]

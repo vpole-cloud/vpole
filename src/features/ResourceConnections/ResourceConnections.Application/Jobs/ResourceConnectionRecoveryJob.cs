@@ -3,15 +3,18 @@
 
 using Hangfire;
 using Microsoft.Extensions.Logging;
+using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Application.Kubernetes;
 using Pole.Features.ResourceConnections.Application.Reconciliation;
 using Pole.Features.ResourceConnections.Application.Recovery;
+using Pole.Features.ResourceConnections.Domain;
 
 namespace Pole.Features.ResourceConnections.Application.Jobs;
 
 public sealed class ResourceConnectionRecoveryJob(
     LoadResourceConnectionRecoveryPage loadPage,
     LoadResourceConnectionTombstoneRecoveryPage loadTombstones,
+    ResumeResourceConnection resume,
     ResourceConnectionReconciler reconciler,
     IResourceConnectionPolicyTarget policyTarget,
     ILogger<ResourceConnectionRecoveryJob> logger
@@ -31,6 +34,8 @@ public sealed class ResourceConnectionRecoveryJob(
             foreach (var connection in page)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (connection.Lifecycle is SuspendedResourceConnection { WaitsForRestore: false })
+                    await TryResumeAsync(connection, cancellationToken);
                 await reconciler.ReconcileAsync(
                     connection.TenantId,
                     connection.Id,
@@ -60,6 +65,23 @@ public sealed class ResourceConnectionRecoveryJob(
             }
 
             afterId = page[^1].Id;
+        }
+    }
+
+    /// <summary>One connection that cannot be opened must not stop the cleanup of all others.</summary>
+    private async Task TryResumeAsync(ResourceConnection connection, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await resume(connection, cancellationToken);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(
+                exception,
+                "Suspended connection {ConnectionId} of tenant {TenantId} could not be opened again.",
+                connection.Id,
+                connection.TenantId);
         }
     }
 }

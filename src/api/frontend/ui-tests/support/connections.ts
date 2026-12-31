@@ -79,6 +79,7 @@ export const network = (
   destinationResourceGroupId: to.group,
   endpointId: 'postgres',
   status: 'Applied',
+  suspension: null,
   generation: 1,
   targets: [
     {
@@ -167,6 +168,7 @@ function accessOf(
         // This list sums up the targets, unlike the one of a service.
         status: item.targets.length ? 'Applied' : 'Pending',
         failureCode: null,
+        suspension: null,
       })),
     ),
   }))

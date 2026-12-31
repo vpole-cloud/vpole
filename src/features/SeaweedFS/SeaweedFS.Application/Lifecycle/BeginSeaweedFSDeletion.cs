@@ -29,8 +29,8 @@ public union BeginSeaweedFSDeletionOutcome(
     SeaweedFSGitOwnedConfiguration);
 
 /// <summary>
-///     Marks the instance and removes its connections in one transaction. They go now and not at the purge: a connected
-///     service cannot be changed while the other end of its connection is not active.
+///     Marks the instance and suspends its connections in one transaction. They close now and not at the purge: a
+///     connected service cannot be changed while an active connection of it ends at a deleted instance.
 /// </summary>
 public delegate Task<BeginSeaweedFSDeletionOutcome> BeginSeaweedFSDeletion(
     SeaweedFSDeletion request,
@@ -75,7 +75,8 @@ internal sealed class MongoBeginSeaweedFSDeletion(
                     current.TenantId,
                     SeaweedFSResourceDeployment.ResourceType,
                     current.Id,
-                    reviewedConnections),
+                    reviewedConnections,
+                    ((DeletingSeaweedFSLifecycle)replacement.Lifecycle).DeletionDeadlineUtc),
                 session,
                 cancellationToken) is ResourceConnectionCascadeConflict)
             return new SeaweedFSUpdateConflict(current.Id);

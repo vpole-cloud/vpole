@@ -196,7 +196,9 @@ Responses do not expose raw manifests, accepted specs, credentials or Secret val
 A plan that vPole refuses answers `409 gitops.preview-blocked`; an automatic removal stores the same information in the
 diagnostics of its run. Both have a stable `reason` (`code` in a run), the `resource` of the source that it is about, and
 for a resource that is still in use the `blockers`: what uses it, who manages that (by hand, another source, this source),
-whether it is already being deleted, and the page that manages it. One answer names at most 20 blockers and counts the rest
+whether it is active, suspended or already being deleted, and the page that manages it. A suspended connection blocks a
+removal like an active one. It waits for the restore of a deleted resource, so it can block for several days: delete the
+connection to let the removal go on. One answer names at most 20 blockers and counts the rest
 in `omittedBlockerCount`. A reference that cannot be used has its kind and name in `missingReference`. A run describes the
 state when it ended.
 
@@ -338,7 +340,8 @@ The run is `Blocked` with the reason of the kind, and the other changes of that 
 the next synchronization creates a new, empty resource with a new ID. The finished removal needs no new approval for this. As
 for every new resource, the Retain policy asks for one while another removed resource of the same kind is still kept. A retry
 of the blocked run keeps the old resource ID and stays `Blocked`, so start a new synchronization instead. To save the data of
-a SeaweedFS instance before its deadline, detach the source and then restore the instance.
+a SeaweedFS instance before its deadline, pause the source, because its run still waits, detach it and then restore the
+instance. Its connections come back too, except those that the same commit removed.
 
 An automatic removal under the Prune policy keeps its run until the cleanup ends, and a new commit waits for it. It never
 covers resources with protected data, so the wait is normally short. If such a cleanup hangs, new commits wait until it ends

@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using MongoDB.Driver;
 using Pole.Actors;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Services;
@@ -33,6 +35,7 @@ internal sealed class RestoreSeaweedFSHandler(
     ReloadSeaweedFS reloadInstance,
     LoadSinglePlacement loadSinglePlacement,
     SeaweedFSProvisioning provisioning,
+    RestoreConnectionsForResource restoreConnections,
     SeaweedFSCommandTransaction transaction,
     TimeProvider clock
 ) : IMediatorOutcomeHandler<RestoreSeaweedFS, SeaweedFSCommandOutcome>
@@ -90,13 +93,35 @@ internal sealed class RestoreSeaweedFSHandler(
                         session,
                         token) switch
                     {
-                        PlacedSeaweedFS restored => restored with
-                        {
-                            AuditEntry = SeaweedFSAudit.Entry(restored.Instance, SeaweedFSAudit.Restored, []),
-                        },
+                        PlacedSeaweedFS restored => await RestoreConnectionsAsync(restored, session, token),
                         SeaweedFSCommandError error => error,
                     };
             },
             cancellationToken);
+    }
+
+    /// <summary>The instance is stored as active before this, so its connections find its endpoint.</summary>
+    private async Task<SeaweedFSStepOutcome> RestoreConnectionsAsync(
+        PlacedSeaweedFS restored,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken)
+    {
+        var instance = restored.Instance;
+        return await restoreConnections(
+                new RestoreConnectionsForResourceRequest(
+                    instance.TenantId,
+                    SeaweedFSResourceDeployment.ResourceType,
+                    instance.Id),
+                session,
+                cancellationToken) switch
+            {
+                LostResourceConnections lost => restored with
+                {
+                    AuditEntry = SeaweedFSAudit.Entry(instance, SeaweedFSAudit.Restored, []),
+                    LostConnections = lost,
+                },
+                ResourceConnectionCascadeConflict => new SeaweedFSCommandError(
+                    new SeaweedFSUpdateConflict(instance.Id)),
+            };
     }
 }

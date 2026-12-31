@@ -353,6 +353,7 @@ export const deploymentsOf = (api: FakePoleApi, name: DeploymentScene) => {
         destination: to,
         status,
         failureCode: null,
+        suspension: null,
       })),
     ),
   }))

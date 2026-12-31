@@ -18,6 +18,7 @@ const consumerKinds = ['WebService', 'FunctionApp', 'PostgresCluster']
 const blockers: Record<string, string> = {
   OwnershipConflict: 'Another source manages it',
   ResourceDeleting: 'It is being deleted',
+  ResourceSuspended: 'It is suspended until a deleted resource is restored',
 }
 
 /** Finds existing resources by their exact names. A secret binding can have no name, so its secret and user find it. */

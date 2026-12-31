@@ -47,7 +47,7 @@ export interface PlanBlocker {
   required: ResourceIdentity
   managedBy: 'Manual' | 'AnotherSource' | 'ThisSourceDeclared' | 'ThisSourceRemoved'
   sourceId: string | null
-  presence: 'Active' | 'Deleting' | null
+  presence: 'Active' | 'Suspended' | 'Deleting' | null
   /** The resource whose page manages the blocker. */
   page: { resourceTypeId: string; resourceId: string } | null
 }
@@ -205,7 +205,7 @@ export interface AdoptionCandidate {
   ownerSourceId: string | null
   selectable: boolean
   blocker: string | null
-  presence: 'Active' | 'Deleting'
+  presence: 'Active' | 'Suspended' | 'Deleting'
   binding: {
     secret: { name: string; resourceId: string }
     consumer: ResourceIdentity

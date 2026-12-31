@@ -14,6 +14,7 @@ const states = {
   Applied: { tone: 'done', label: 'Connected' },
   Pending: { tone: 'info', label: 'Connecting' },
   Failed: { tone: 'danger', label: 'Not connected' },
+  Suspended: { tone: 'neutral', label: 'Suspended' },
   Deleting: { tone: 'neutral', label: 'Disconnecting' },
 } as const satisfies Record<GroupConnectionDto['status'], object>
 

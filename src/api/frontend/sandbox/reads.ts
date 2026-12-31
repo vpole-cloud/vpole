@@ -534,6 +534,7 @@ export const tenantReads = (
     destinationResourceGroupId: database.resourceGroupId,
     endpointId: 'postgres',
     status: 'Applied',
+    suspension: null,
     generation: 1,
     targets: [
       {

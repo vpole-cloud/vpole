@@ -238,7 +238,13 @@ internal sealed class DeclarativeResourceConnectionProvider(
         return new GitLifecycleResourceSnapshot(
             request.Resource,
             LifecycleVersion(current),
-            current.Lifecycle is ActiveResourceConnection ? GitLifecyclePresence.Active : GitLifecyclePresence.Deleting,
+            current.Lifecycle switch
+            {
+                ActiveResourceConnection => GitLifecyclePresence.Active,
+                // Git can remove it at once. "Deleting" would make a run wait until the deleted resource is erased.
+                SuspendedResourceConnection => GitLifecyclePresence.Suspended,
+                DeletingResourceConnection => GitLifecyclePresence.Deleting,
+            },
             GitLifecycleProtection.ConfigurationOnly,
             GitLifecycleVersionSemantics.ObservedDocuments);
     }

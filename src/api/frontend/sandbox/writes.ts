@@ -435,7 +435,11 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
       'POST',
       '/seaweedfs/*/restore',
       202,
-      (r) => ({ id: at(known.seaweedFS, r).id, placement: pending(at(known.seaweedFS, r).id) }),
+      (r) => ({
+        id: at(known.seaweedFS, r).id,
+        placement: pending(at(known.seaweedFS, r).id),
+        lostConnections: { visible: [], hiddenCount: 0 },
+      }),
     ],
     [
       'POST',
