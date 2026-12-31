@@ -103,6 +103,7 @@ public sealed class RedisRetentionTests(
         Assert.Equal(stopping.Id, starting.Id);
         Assert.Equal(ResourceDeploymentOperation.Apply, starting.DesiredOperation);
         Assert.True(starting.DesiredGeneration > stopping.DesiredGeneration);
+        Assert.Equal(new(Resources: 1, Tenants: 1, DeletedResources: 0), await ComputeUsageAsync(starting));
         (await Mediator.Send(Restore())).AssertRefused<RedisRestoreUnavailable>();
 
         time.Advance(TimeSpan.FromDays(30));
