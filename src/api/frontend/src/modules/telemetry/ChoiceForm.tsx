@@ -130,8 +130,10 @@ export function ChoiceForm({
           event.preventDefault()
           if (writes.busy || !draft.changed) return
           setChecked(true)
-          if (invalid || draft.conflict) focusProblem(form.current)
-          else onSave(close)
+          if (invalid || draft.conflict) return focusProblem(form.current)
+          // A choice without an edit follows the saved one, but what the reader sends stays theirs.
+          draft.change({})
+          onSave(close)
         }}
       >
         <fieldset className="create-layout__fields" disabled={writes.busy}>

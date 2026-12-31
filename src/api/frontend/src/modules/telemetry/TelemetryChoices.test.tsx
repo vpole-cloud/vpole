@@ -1066,4 +1066,7 @@ it('asks which default to keep when a choice without an edit met another one', a
   expect(select().value).toBe('payments')
   await save()
   expect(writes().map(({ version }) => version)).toEqual(['"default.7"', '"default.8"'])
+  // Also the signals are those that the reader sent, not those of the other choice.
+  const delivery = { destinationId: 'payments', signals: all }
+  expect(writes().map(({ body }) => body)).toEqual([{ delivery }, { delivery }])
 })
