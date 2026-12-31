@@ -11,11 +11,11 @@ namespace Pole.Features.WebServices.Application.Commands;
 /// <summary>What a process of a web service can start with. REST and the manifest share these rules.</summary>
 public static class WebServiceProcessRules
 {
-    public static string CommandMessage { get; } =
-        $"Name a program first, then its arguments: up to {ProcessArguments.MaximumCount} in all, each with up to {ProcessArguments.MaximumLength} characters.";
+    public static string CommandMessage { get; }
+        = $"Name a program first, then its arguments: up to {ProcessArguments.MaximumCount} in all, each with up to {ProcessArguments.MaximumLength} characters.";
 
-    public static string ArgumentsMessage { get; } =
-        $"Give 1 to {ProcessArguments.MaximumCount} arguments, each with up to {ProcessArguments.MaximumLength} characters, or leave them out.";
+    public static string ArgumentsMessage { get; }
+        = $"Give 1 to {ProcessArguments.MaximumCount} arguments, each with up to {ProcessArguments.MaximumLength} characters, or leave them out.";
 
     /// <summary>Also accepts null, which keeps the user of the image. Kubernetes has no user above the largest int.</summary>
     public static bool IsNonRootUser(int? userId) => userId is null or > 0;

@@ -223,7 +223,9 @@ internal static class WebServiceDeclarations
             value.Metrics is null || (value.Metrics.Port is >= MinimumPort and <= MaximumPort &&
                 WebServiceMetrics.IsValidPath(value.Metrics.Path)),
             "spec.metrics");
-        DeclarationJson.Require(value.Command is null || ProcessArguments.IsValidCommand(value.Command), "spec.command");
+        DeclarationJson.Require(
+            value.Command is null || ProcessArguments.IsValidCommand(value.Command),
+            "spec.command");
         DeclarationJson.Require(value.Args is null || ProcessArguments.AreValid(value.Args), "spec.args");
         DeclarationJson.Require(WebServiceProcessRules.IsNonRootUser(value.UserId), "spec.userId");
         DeclarationJson.Require(

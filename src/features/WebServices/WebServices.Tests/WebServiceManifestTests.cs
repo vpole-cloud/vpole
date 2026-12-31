@@ -338,9 +338,40 @@ public sealed class WebServiceManifestTests
         Assert.Null(pod.ReadinessProbe);
     }
 
+    [Fact]
+    public void Command_arguments_and_user_replace_those_of_the_image()
+    {
+        var subject = WithProcess(["node"], ["worker.js", ""], 1000) with
+        {
+            NetworkPolicyWaitImage = NetworkPolicyWait.DefaultImage,
+        };
+        var pod = subject.ToDeployment().Spec.Template.Spec;
+        var container = Assert.Single(pod.Containers);
+
+        Assert.Equal(["node"], container.Command);
+        Assert.Equal(["worker.js", ""], container.Args);
+        Assert.Equal((true, 1000L), (pod.SecurityContext.RunAsNonRoot, pod.SecurityContext.RunAsUser));
+        // Without a group setting, the image decides about the group.
+        Assert.Null(pod.SecurityContext.RunAsGroup);
+        Assert.Null(container.SecurityContext.RunAsUser);
+        // The pod waits with an image of vPole, which keeps its own user.
+        Assert.Equal(10001, Assert.Single(pod.InitContainers).SecurityContext.RunAsUser);
+    }
+
+    [Fact]
+    public void Service_without_command_arguments_and_user_keeps_those_of_the_image()
+    {
+        var pod = CreateSubject().ToDeployment().Spec.Template.Spec;
+        var container = Assert.Single(pod.Containers);
+
+        Assert.Null(container.Command);
+        Assert.Null(container.Args);
+        Assert.Null(pod.SecurityContext.RunAsUser);
+    }
+
     /// <summary>
     ///     Kubernetes turns <c>$$</c> into <c>$</c> and replaces <c>$(NAME)</c>, so the text needs an escape to arrive as it
-    ///     was written.
+    ///     was written. A probe has the same rule, but knows fewer variables.
     /// </summary>
     [Theory]
     [InlineData("echo $$", "echo $$$$")]
@@ -349,11 +380,35 @@ public sealed class WebServiceManifestTests
     [InlineData("$$(DB_HOST)", "$$$$(DB_HOST)")]
     [InlineData("costs 5$", "costs 5$$")]
     [InlineData("no dollar", "no dollar")]
-    public void Probe_command_reaches_the_process_as_it_was_written(string written, string rendered)
+    public void Command_reaches_the_process_as_it_was_written(string written, string rendered)
     {
+        var container = Assert.Single(
+            WithProcess(["sh", "-c", written], [written], null).ToDeployment().Spec.Template.Spec.Containers);
         var probe = new ProbeConfig(new CommandProbe(new ProcessArguments(["sh", "-c", written])), 5, 6, 7, 8, 1);
 
+        Assert.Equal(["sh", "-c", rendered], container.Command);
+        Assert.Equal([rendered], container.Args);
         Assert.Equal(["sh", "-c", rendered], Pod(new ProbeSpec(null, null, probe)).ReadinessProbe.Exec.Command);
+    }
+
+    private static WebServiceInKubernetes WithProcess(
+        ImmutableList<string> command,
+        ImmutableList<string> args,
+        int? userId)
+    {
+        var subject = CreateSubject();
+        return subject with
+        {
+            WebService = subject.WebService with
+            {
+                Spec = subject.WebService.Spec with
+                {
+                    Command = new ProcessArguments(command),
+                    Args = new ProcessArguments(args),
+                    UserId = userId,
+                },
+            },
+        };
     }
 
     /// <summary>Without the wait, a version that ends right after its start would replace the running one.</summary>

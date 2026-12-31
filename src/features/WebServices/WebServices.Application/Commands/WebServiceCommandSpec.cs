@@ -64,9 +64,9 @@ public sealed record WebServiceCommandSpec(
     ProbeSpecDto Probes,
     bool InternetAccess,
     WebServiceMetricsDto? Metrics,
-    ImmutableList<string>? Command,
-    ImmutableList<string>? Args,
-    int? UserId
+    ImmutableList<string>? Command = null,
+    ImmutableList<string>? Args = null,
+    int? UserId = null
 )
 {
     internal WebServiceSpec ToDomain(

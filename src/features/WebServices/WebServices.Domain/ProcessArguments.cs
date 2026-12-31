@@ -35,7 +35,6 @@ public sealed record ProcessArguments(
     ///     Whether a process can take these values. The operating system ends an argument at a null character, and
     ///     Kubernetes reads an empty list as no list.
     /// </summary>
-    public static bool AreValid(IReadOnlyCollection<string>? values) =>
-        values is { Count: > 0 and <= MaximumCount } &&
+    public static bool AreValid(IReadOnlyCollection<string>? values) => values is { Count: > 0 and <= MaximumCount } &&
         values.All(value => value is { Length: <= MaximumLength } && !value.Contains('\0'));
 }

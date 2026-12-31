@@ -254,6 +254,35 @@ public sealed class WebServiceSchemaValidationTests(
         }
     }
 
+    [Fact]
+    public async Task Command_arguments_and_user_are_stored_only_with_values_that_can_run()
+    {
+        await new WebServiceSchemaValidationMigration().Up(fixture.Database);
+        await new WebServiceDependencyReferencesSchemaMigration().Up(fixture.Database);
+        await new WebServiceProbeKindsSchemaMigration().Up(fixture.Database);
+        await new WebServiceProcessSchemaMigration().Up(fixture.Database);
+        var contract = CreateContract();
+        var plain = CreateWebService(new ActiveWebServiceLifecycle());
+        var service = CreateWebService(new ActiveWebServiceLifecycle());
+        service = service with
+        {
+            Spec = service.Spec with
+            {
+                Command = new ProcessArguments(["node"]),
+                Args = new ProcessArguments(["worker.js", ""]),
+                UserId = 1000,
+            },
+        };
+
+        await contract.AssertStrictErrorValidationAsync();
+        await contract.AssertAcceptsAsync([service, plain]);
+        await contract.AssertRejectsAsync(service, document => document["Spec"]["UserId"] = 0);
+        await contract.AssertRejectsAsync(service, document => document["Spec"]["Command"]["Values"] = new BsonArray());
+        await contract.AssertRejectsAsync(
+            service,
+            document => document["Spec"]["Args"] = new BsonArray { "worker.js" });
+    }
+
     private async Task MigrateReleasesAsync()
     {
         await new WebServiceReleaseSchemaValidationMigration().Up(fixture.Database);
