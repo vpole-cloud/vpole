@@ -679,6 +679,7 @@ public sealed class TenantAccessRealtimeJourney(
         private readonly ConcurrentDictionary<IRequest, (long StartedAt, int Document)> discoveryStarts = new();
         private readonly ConcurrentQueue<MembershipRead> membershipReads = new();
         private readonly ConcurrentQueue<Task> pending = new();
+        private readonly ConcurrentQueue<IRequest> unreadBodies = new();
         private readonly string subject;
         private readonly string tenantId;
         private int connections;
@@ -769,7 +770,13 @@ public sealed class TenantAccessRealtimeJourney(
         public long LastOwnHint => Interlocked.Read(ref lastOwnHint);
         public int SessionRevocations => Volatile.Read(ref sessionRevocations);
         public int ForeignUserHints => Volatile.Read(ref foreignUserHints);
-        public int ParseFailures => Volatile.Read(ref parseFailures);
+
+        /// <summary>
+        ///     The console may cancel a read after its headers, for example when a newer hint arrives. Such a body never
+        ///     ends, so it is not a wrong one.
+        /// </summary>
+        public int ParseFailures =>
+            Volatile.Read(ref parseFailures) + unreadBodies.Count(request => request.Failure != "net::ERR_ABORTED");
 
         public int DiscoveryReadFailures =>
             discoveryReads.Snapshot()
@@ -810,8 +817,11 @@ public sealed class TenantAccessRealtimeJourney(
                 if (requestDocument == DocumentNavigations)
                     membershipReads.Enqueue(new MembershipRead(started, tenants.Clone()));
             }
-            catch (Exception failure) when
-                (failure is PlaywrightException or JsonException or InvalidOperationException)
+            catch (PlaywrightException)
+            {
+                unreadBodies.Enqueue(response.Request);
+            }
+            catch (Exception failure) when (failure is JsonException or InvalidOperationException)
             {
                 Interlocked.Increment(ref parseFailures);
             }
