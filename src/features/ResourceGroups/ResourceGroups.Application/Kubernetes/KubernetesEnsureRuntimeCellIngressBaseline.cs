@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceGroups.Application.RuntimeCells;
 using Pole.Features.ResourceGroups.Contracts;
@@ -29,7 +30,21 @@ internal sealed class KubernetesEnsureRuntimeCellIngressBaseline(
         if (!cell.ServesObservedGeneration)
             return new RuntimeCellIngressBaselineNotReady(runtimeCellId, cell.FailedOnlyWithoutAnswer);
 
-        var result = await ensureNamespace(cell, cancellationToken);
+        RuntimeCellEnsureOutcome result;
+        try
+        {
+            result = await ensureNamespace(cell, cancellationToken);
+        }
+        catch (Exception exception) when (!KubernetesAnswer.IsMissing(exception))
+        {
+            await persistence.RecordOtherFailureAsync(cell);
+            throw;
+        }
+
+        if (result is not Unit && !RuntimeCellLifecyclePersistence.ClusterDidNotAnswer(result))
+            await persistence.RecordOtherFailureAsync(cell);
+
+        // An earlier check may have seen a failure and ended without a result. A missing answer now does not excuse that.
         return result switch
         {
             Unit => new RuntimeCellIngressBaselineReady(),
@@ -37,7 +52,7 @@ internal sealed class KubernetesEnsureRuntimeCellIngressBaseline(
                 runtimeCellId),
             RuntimeCellNamespaceUnavailable failure => new RuntimeCellIngressBaselineNamespaceUnavailable(
                 runtimeCellId,
-                failure.ClusterDidNotAnswer),
+                failure.ClusterDidNotAnswer && cell.OnlyMissingAnswersSinceReady),
             RuntimeCellDeploymentTargetUnavailable targetUnavailable => targetUnavailable.Reason switch
             {
                 DeploymentTargetUnavailableReason.NotFound => new RuntimeCellIngressBaselineTargetNotFound(
@@ -54,7 +69,7 @@ internal sealed class KubernetesEnsureRuntimeCellIngressBaseline(
                 runtimeCellId),
             RuntimeCellNetworkPolicyUnavailable failure => new RuntimeCellIngressBaselinePolicyUnavailable(
                 runtimeCellId,
-                failure.ClusterDidNotAnswer),
+                failure.ClusterDidNotAnswer && cell.OnlyMissingAnswersSinceReady),
         };
     }
 }

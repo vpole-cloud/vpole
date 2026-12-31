@@ -29,6 +29,17 @@ public sealed class RuntimeCellLifecyclePersistence(
         .Find(RuntimeCellFilters.ByTenantAndId(tenantId, runtimeCellId))
         .FirstOrDefaultAsync(cancellationToken);
 
+    /// <summary>
+    ///     Records that something other than a missing answer is wrong with the cell. The check that saw it need not be
+    ///     the one of the cell itself. The state of the cell does not change. Its own checks may only get no answer from
+    ///     now on, and that must not hide what is already known.
+    /// </summary>
+    public Task RecordOtherFailureAsync(RuntimeCell runtimeCell) => runtimeCells.UpdateOneAsync(
+        RuntimeCellFilters.OnlyMissingAnswers(runtimeCell),
+        Builders<RuntimeCell>.Update.Set(cell => cell.OnlyMissingAnswersSinceReady, false),
+        // The caller may already be stopping, and the next check may see nothing.
+        cancellationToken: CancellationToken.None);
+
     public Task PersistReconciliationAsync(
         RuntimeCell runtimeCell,
         long generation,
@@ -180,7 +191,7 @@ public sealed class RuntimeCellLifecyclePersistence(
                 ClusterDidNotAnswer(outcome));
     }
 
-    private static bool ClusterDidNotAnswer(RuntimeCellEnsureOutcome outcome) => outcome is
+    internal static bool ClusterDidNotAnswer(RuntimeCellEnsureOutcome outcome) => outcome is
         RuntimeCellNamespaceUnavailable { ClusterDidNotAnswer: true } or RuntimeCellNetworkPolicyUnavailable
         {
             ClusterDidNotAnswer: true,

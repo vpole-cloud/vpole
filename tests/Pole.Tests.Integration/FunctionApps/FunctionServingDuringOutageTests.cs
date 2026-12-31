@@ -3,6 +3,10 @@
 
 using System.Collections.Immutable;
 using System.Net;
+using System.Security.Authentication;
+using System.Text.RegularExpressions;
+using k8s.Autorest;
+using k8s.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -41,10 +45,10 @@ namespace Pole.Tests.Integration.FunctionApps;
 ///     A function whose pods run keeps serving when a check of its deployment only got no answer from the cluster.
 ///     The reconciler, the network policy writers and the check of the runtime cell are the real ones.
 /// </summary>
-[Collection(IntegrationTestCollection.Global)]
-public sealed class FunctionServingDuringOutageTests(
+[Collection(IntegrationTestCollection.Tenant2)]
+public sealed partial class FunctionServingDuringOutageTests(
     MongoReplicaSetFixture fixture
-) : RuntimeCellLifecycleTestBase(fixture, true), IIsolatedIntegrationTest
+) : RuntimeCellLifecycleTestBase(fixture)
 {
     private readonly FakeKubernetesApi _api = new();
     private readonly ResourceDeploymentMetrics _metrics = new();
@@ -55,6 +59,10 @@ public sealed class FunctionServingDuringOutageTests(
     };
 
     private k8s.Kubernetes _kubernetes = null!;
+    private Func<DeploymentTargetLookupDto, LookupDeploymentTargetOutcome> _target = target => target;
+    private Func<EnsureRuntimeCellIngressBaselineOutcome>? _baseline;
+    private Func<ReconcileResourceEgressPolicyOutcome>? _egress;
+    private ResourcePlacementCapability _capability = ResourcePlacementCapability.SingleTarget;
     private CreateFunctionAppResponse _created = null!;
 
     public override async Task InitializeAsync()
@@ -62,6 +70,21 @@ public sealed class FunctionServingDuringOutageTests(
         await base.InitializeAsync();
         Services.ActAs(Data.User);
         _kubernetes = _api.CreateClient();
+        _api.AddNamespace("default")
+            .Seed(
+                new V1EndpointSlice
+                {
+                    ApiVersion = "discovery.k8s.io/v1",
+                    Kind = "EndpointSlice",
+                    Metadata = new V1ObjectMeta
+                    {
+                        Name = "kubernetes",
+                        NamespaceProperty = "default",
+                        Labels = new Dictionary<string, string> { ["kubernetes.io/service-name"] = "kubernetes" },
+                    },
+                    AddressType = "IPv4",
+                    Endpoints = [new V1Endpoint { Addresses = ["192.0.2.1"] }],
+                });
         await CreateServingAsync();
     }
 
@@ -112,6 +135,399 @@ public sealed class FunctionServingDuringOutageTests(
         await AssertServesAsync();
     }
 
+    /// <summary>Answers that are no missing answer, so a failure with one of them stops the function.</summary>
+    public enum Refusal
+    {
+        Unauthorized,
+        Forbidden,
+        Conflict,
+        Invalid,
+        ServerError,
+        Certificate,
+        Unreadable,
+    }
+
+    [Theory]
+    [InlineData(Refusal.Unauthorized)]
+    [InlineData(Refusal.Forbidden)]
+    [InlineData(Refusal.Conflict)]
+    [InlineData(Refusal.Invalid)]
+    [InlineData(Refusal.ServerError)]
+    [InlineData(Refusal.Certificate)]
+    [InlineData(Refusal.Unreadable)]
+    public async Task Function_stops_after_any_other_failure_of_a_check(Refusal refusal)
+    {
+        await RequestCheckAsync();
+        Refuse(refusal, IsEgressPolicy);
+
+        await ReconcileAsync();
+
+        await AssertFailedAsync("EgressPolicyReconciliationFailed");
+        await AssertStoppedAsync();
+    }
+
+    [Theory]
+    [InlineData(Refusal.Unauthorized)]
+    [InlineData(Refusal.Forbidden)]
+    [InlineData(Refusal.Conflict)]
+    [InlineData(Refusal.Invalid)]
+    [InlineData(Refusal.ServerError)]
+    [InlineData(Refusal.Certificate)]
+    [InlineData(Refusal.Unreadable)]
+    public async Task Function_stops_after_its_cell_failed_with_any_other_failure(Refusal refusal)
+    {
+        Refuse(refusal, request => request.Resource == "networkpolicies");
+        await FailCellAsync();
+        await RequestCheckAsync();
+
+        await ReconcileAsync();
+
+        await AssertFailedAsync("RuntimeCellNotReady");
+        await AssertStoppedAsync();
+    }
+
+    [Theory]
+    [InlineData("egress", Outage.Connection)]
+    [InlineData("egress", Outage.Timeout)]
+    [InlineData("egress", Outage.ServiceUnavailable)]
+    [InlineData("function-gateway", Outage.Connection)]
+    [InlineData("function-gateway", Outage.Timeout)]
+    [InlineData("function-gateway", Outage.ServiceUnavailable)]
+    public async Task Function_stops_when_the_repair_of_a_changed_rule_gets_no_answer(string purpose, Outage outage)
+    {
+        await RequestCheckAsync();
+        var name = $"pole-{purpose}-{_created.Placement.DeploymentId}";
+        await ChangePolicyAsync(name);
+        Break(outage, request => request.Is("update", "networkpolicies", name));
+
+        await ReconcileAsync();
+
+        Assert.IsType<FailedResourceDeploymentState>((await DeploymentAsync()).State);
+        await AssertStoppedAsync();
+    }
+
+    [Theory]
+    [InlineData(Outage.Connection)]
+    [InlineData(Outage.Timeout)]
+    [InlineData(Outage.ServiceUnavailable)]
+    public async Task Function_stops_when_a_missing_rule_is_only_restored_without_its_content(Outage outage)
+    {
+        await RequestCheckAsync();
+        var name = $"pole-egress-{_created.Placement.DeploymentId}";
+        _api.Delete<V1NetworkPolicy>((await CellAsync()).KubernetesNamespace, name);
+        Break(outage, request => request.Is("update", "networkpolicies", name));
+
+        await ReconcileAsync();
+
+        await AssertFailedAsync("EgressPolicyReconciliationFailed");
+        await AssertStoppedAsync();
+    }
+
+    [Theory]
+    [InlineData(Outage.Connection)]
+    [InlineData(Outage.Timeout)]
+    [InlineData(Outage.ServiceUnavailable)]
+    public async Task Function_stops_when_the_cell_sees_a_changed_rule_and_the_repair_gets_no_answer(Outage outage)
+    {
+        await ChangePolicyAsync("pole-default-deny-ingress");
+        Break(outage, request => request.Is("update", "networkpolicies"));
+        await FailCellAsync();
+        await RequestCheckAsync();
+
+        await ReconcileAsync();
+
+        await AssertFailedAsync("RuntimeCellNotReady");
+        await AssertStoppedAsync();
+    }
+
+    /// <summary>The checks of the cell never see the changed rule, because the whole cluster is silent by then.</summary>
+    [Theory]
+    [InlineData(Outage.Connection)]
+    [InlineData(Outage.Timeout)]
+    [InlineData(Outage.ServiceUnavailable)]
+    public async Task Function_stops_when_only_a_check_of_the_deployment_saw_a_changed_rule_of_the_cell(Outage outage)
+    {
+        await RequestCheckAsync();
+        await ChangePolicyAsync("pole-default-deny-ingress");
+        Break(outage, request => request.Is("update", "networkpolicies"));
+        await Record.ExceptionAsync(ReconcileAsync);
+
+        _api.Disconnect();
+        await FailCellAsync();
+        await RetryAsync();
+        await ReconcileAsync();
+
+        await AssertFailedAsync("RuntimeCellNotReady");
+        await AssertStoppedAsync();
+    }
+
+    /// <summary>The cell is still ready, and only an earlier check that ended without a result saw the change.</summary>
+    [Theory]
+    [InlineData(Outage.Connection)]
+    [InlineData(Outage.Timeout)]
+    public async Task Function_stops_when_an_interrupted_check_saw_a_changed_rule_and_the_next_gets_no_answer(
+        Outage outage)
+    {
+        await RequestCheckAsync();
+        await ChangePolicyAsync("pole-default-deny-ingress");
+        Break(outage, request => request.Is("update", "networkpolicies"));
+        await Record.ExceptionAsync(ReconcileAsync);
+        Assert.IsType<ReconcilingResourceDeploymentState>((await DeploymentAsync()).State);
+
+        _api.Fail(_ => true, HttpStatusCode.ServiceUnavailable, int.MaxValue);
+        await RetryAsync();
+        await ReconcileAsync();
+
+        await AssertFailedAsync("IngressBaselineUnavailable");
+        await AssertStoppedAsync();
+    }
+
+    [Fact]
+    public async Task Outage_does_not_release_a_function_that_was_stopped_for_its_network_rules()
+    {
+        await RequestCheckAsync();
+        _api.Fail(IsEgressPolicy, HttpStatusCode.Forbidden);
+        await ReconcileAsync();
+        await AssertStoppedAsync();
+
+        _api.Disconnect(IsEgressPolicy, times: 1);
+        await RetryAsync();
+        await ReconcileAsync();
+        await AssertStoppedAsync();
+
+        // The next success starts again from the beginning.
+        await RetryAsync();
+        await ReconcileAsync();
+        Assert.IsType<AppliedResourceDeploymentState>((await DeploymentAsync()).State);
+        await RequestCheckAsync();
+        _api.Disconnect(IsEgressPolicy);
+        await ReconcileAsync();
+        await AssertServesAsync();
+    }
+
+    private static readonly HttpOperationException Overloaded = Refused(HttpStatusCode.ServiceUnavailable);
+
+    /// <summary>
+    ///     Every failure code of a check, with a cause that produces it and what it means for a serving function. Most
+    ///     codes stop it even when their cause sounds temporary, because they are not an answer of the cluster.
+    /// </summary>
+    private static readonly (string Code, bool Serves, Func<FunctionServingDuringOutageTests, Task> Cause)[] Codes =
+    [
+        ("KubernetesTransportFailed", true, test => test.BreakSecondBaseline(Outage.Connection)),
+        ("KubernetesRequestTimedOut", true, test => test.BreakSecondBaseline(Outage.Timeout)),
+        ("KubernetesRequestFailed", true, test => test.Egress(() => throw Overloaded)),
+        ("KubernetesRequestFailed", false, test => test.Egress(() => throw Refused(HttpStatusCode.Forbidden))),
+        ("IngressBaselineUnavailable", true, test => test.FailCreate("namespaces", HttpStatusCode.ServiceUnavailable)),
+        ("IngressBaselineUnavailable", true,
+            test => test.FailCreate("networkpolicies", HttpStatusCode.TooManyRequests)),
+        ("IngressBaselineUnavailable", false, test => test.FailCreate("namespaces", HttpStatusCode.Forbidden)),
+        ("IngressBaselineUnavailable", false, test => test.FailCreate("networkpolicies", HttpStatusCode.Forbidden)),
+        ("IngressBaselineUnavailable", false, test => test.Baseline(id => new RuntimeCellIngressBaselineNotReady(id))),
+        ("EgressPolicyReconciliationFailed", true,
+            test => test.Fail("endpointslices", HttpStatusCode.ServiceUnavailable)),
+        ("EgressPolicyReconciliationFailed", false,
+            test => test.Egress(() => new ResourceEgressPolicyNotApplied(OwnershipConflict: true))),
+        ("KubernetesApiAddressUnavailable", false, test => test.Fail("endpointslices", HttpStatusCode.Forbidden)),
+        ("NetworkDestinationUnavailable", false,
+            test => test.Egress(() => new ResourceEgressPolicyDestinationUnavailable("telemetry/collector"))),
+        ("MetricsPolicyReconciliationFailed", true, test => test.FailPolicy("telemetry-metrics", HttpStatusCode.BadGateway)),
+        ("MetricsPolicyReconciliationFailed", false, test => test.FailPolicy("telemetry-metrics", HttpStatusCode.Forbidden)),
+        ("FunctionGatewayIngressUnavailable", true,
+            test => test.FailPolicy("function-gateway", HttpStatusCode.GatewayTimeout)),
+        ("FunctionGatewayIngressUnavailable", false,
+            test => test.FailPolicy("function-gateway", HttpStatusCode.Forbidden)),
+        ("RuntimeCellNotReady", true, test => test.FailCellAsync(() => test._api.Disconnect())),
+        ("RuntimeCellNotReady", false, test => test.FailCellAsync(() => test._api.Fail(
+            _ => true,
+            HttpStatusCode.Forbidden,
+            int.MaxValue))),
+        ("DeploymentTargetNotFound", false, test => test.Unavailable(DeploymentTargetUnavailableReason.NotFound)),
+        ("DeploymentTargetDisabled", false, test => test.Unavailable(DeploymentTargetUnavailableReason.Disabled)),
+        ("DeploymentTargetDefaultNotConfigured", false,
+            test => test.Unavailable(DeploymentTargetUnavailableReason.DefaultNotConfigured)),
+        ("DeploymentTargetConnectionUnavailable", false,
+            test => test.Unavailable(DeploymentTargetUnavailableReason.ConnectionUnavailable)),
+        ("DeploymentTargetDisabled", false, test => test.Target(target => target with { Enabled = false })),
+        ("NetworkPolicyEnforcementRequired", false,
+            test => test.Target(target => target with
+            {
+                NetworkPolicy = target.NetworkPolicy with { Readiness = NetworkPolicyReadiness.EnforcementRequired },
+            })),
+        ("PlacementOwnershipMismatch", false,
+            test => test.ChangeCellAsync(cell => cell with { KubernetesNamespace = "pole-other" })),
+        ("IngressBaselinePlacementMismatch", false,
+            test => test.Baseline(id => new RuntimeCellIngressBaselinePlacementMismatch(id))),
+        ("PlacementCapabilityMismatch", false, test =>
+        {
+            test._capability = ResourcePlacementCapability.MultiTarget;
+            return Task.CompletedTask;
+        }),
+        ("FunctionAppNotFound", false,
+            test => test.DbContext.FunctionApps.DeleteOneAsync(app => app.Id == test._created.FunctionAppId)),
+        ("FunctionConfigurationPending", false,
+            test => test.ChangeAppAsync(app => app with { DesiredState = FunctionAppDesiredState.Prepared })),
+        ("FunctionPlacementMismatch", false,
+            test => test.ChangeAppAsync(app => app with
+            {
+                Placement = app.Placement with { RuntimeCellId = "507f1f77bcf86cd799439099" },
+            })),
+    ];
+
+    /// <summary>These codes only end a deletion, and a function that is being deleted never serves.</summary>
+    private static readonly string[] DeletionCodes =
+    [
+        "NetworkPolicyRemovalPending", "FunctionGatewayIngressCleanupUnavailable", "FunctionRevisionDeleteFailed",
+    ];
+
+    [Fact]
+    public async Task Failure_code_and_its_cause_decide_whether_the_function_serves()
+    {
+        await RequestCheckAsync();
+        var (deployment, cell, app) = (await DeploymentAsync(), await CellAsync(), await AppAsync());
+        var actual = new List<string>();
+        foreach (var (_, _, cause) in Codes)
+        {
+            await cause(this);
+            await ReconcileAsync();
+            var checkedDeployment = await DeploymentAsync();
+            actual.Add(
+                Describe(
+                    (checkedDeployment.State as FailedResourceDeploymentState)?.FailureCode ??
+                    checkedDeployment.State.GetType().Name,
+                    checkedDeployment.KeepsServingWithoutAnswer));
+
+            // The next cause starts from the same serving function.
+            _api.Restore();
+            (_target, _baseline, _egress) = (target => target, null, null);
+            _capability = ResourcePlacementCapability.SingleTarget;
+            await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == deployment.Id, deployment);
+            await DbContext.RuntimeCells.ReplaceOneAsync(item => item.Id == cell.Id, cell);
+            await DbContext.FunctionApps.ReplaceOneAsync(
+                item => item.Id == app.Id,
+                app,
+                new ReplaceOptions { IsUpsert = true });
+        }
+
+        Assert.Equal(Codes.Select(item => Describe(item.Code, item.Serves)), actual);
+    }
+
+    private static string Describe(string code, bool serves) => $"{code}: {(serves ? "serves" : "stops")}";
+
+    [Fact]
+    public void Every_failure_code_of_a_check_has_a_decision()
+    {
+        var sources = new[]
+        {
+            "src/features/ResourceDeployments/ResourceDeployments.Application/Reconciliation/ResourceDeploymentReconciler.cs",
+            "src/features/Functions/Functions.Runtime/Kubernetes/FunctionResourceDeploymentAdapter.cs",
+        };
+        var codes = sources.SelectMany(source => FailureCode()
+                .Matches(File.ReadAllText(Path.Combine(FindRepositoryRoot(), source)))
+                .Select(match => match.Groups[1].Value))
+            .Concat(Enum.GetNames<DeploymentTargetUnavailableReason>().Select(reason => $"DeploymentTarget{reason}"));
+
+        Assert.Equal(
+            Codes.Select(item => item.Code).Concat(DeletionCodes).Distinct().Order(StringComparer.Ordinal),
+            codes.Distinct().Order(StringComparer.Ordinal));
+    }
+
+    // A code is the only kind of string there that is one capitalized word of several parts.
+    [GeneratedRegex("\"([A-Z][a-z]+(?:[A-Z][a-z]+)+)\"")]
+    private static partial Regex FailureCode();
+
+    private static string FindRepositoryRoot()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory);
+             directory is not null;
+             directory = directory.Parent)
+            if (File.Exists(Path.Combine(directory.FullName, "Pole.slnx")))
+                return directory.FullName;
+        throw new DirectoryNotFoundException("Could not locate the repository root.");
+    }
+
+    /// <summary>The first call of the baseline is not part of a failure code when the connection is lost.</summary>
+    private Task BreakSecondBaseline(Outage outage)
+    {
+        var calls = 0;
+        Break(outage, request => request.Is("create", "namespaces") && ++calls > 1);
+        return Task.CompletedTask;
+    }
+
+    private Task Egress(Func<ReconcileResourceEgressPolicyOutcome> outcome)
+    {
+        _egress = outcome;
+        return Task.CompletedTask;
+    }
+
+    private Task Baseline(Func<string, EnsureRuntimeCellIngressBaselineOutcome> outcome)
+    {
+        _baseline = () => outcome(_created.Placement.RuntimeCellId);
+        return Task.CompletedTask;
+    }
+
+    private Task Unavailable(DeploymentTargetUnavailableReason reason) =>
+        Egress(() => throw new DeploymentTargetUnavailableException(_created.Placement.DeploymentTargetId, reason));
+
+    private Task Target(Func<DeploymentTargetLookupDto, LookupDeploymentTargetOutcome> change)
+    {
+        _target = change;
+        return Task.CompletedTask;
+    }
+
+    private Task Fail(string resource, HttpStatusCode status)
+    {
+        _api.Fail(request => request.Resource == resource, status, int.MaxValue);
+        return Task.CompletedTask;
+    }
+
+    private Task FailCreate(string resource, HttpStatusCode status)
+    {
+        _api.Fail(request => request.Is("create", resource), status, int.MaxValue);
+        return Task.CompletedTask;
+    }
+
+    private Task FailPolicy(string purpose, HttpStatusCode status)
+    {
+        _api.Fail(request => IsPolicy(request, purpose), status, int.MaxValue);
+        return Task.CompletedTask;
+    }
+
+    private static HttpOperationException Refused(HttpStatusCode status) => new("Refused.")
+    {
+        Response = new HttpResponseMessageWrapper(new HttpResponseMessage(status), ""),
+    };
+
+    private void Refuse(Refusal refusal, Func<FakeKubernetesRequest, bool> match)
+    {
+        switch (refusal)
+        {
+            case Refusal.Certificate:
+                _api.Break(
+                    match,
+                    () => new HttpRequestException(
+                        HttpRequestError.SecureConnectionError,
+                        "The SSL connection could not be established.",
+                        new AuthenticationException("The remote certificate was rejected.")));
+                break;
+            case Refusal.Unreadable:
+                _api.Respond(match, HttpStatusCode.OK, "<html></html>", int.MaxValue);
+                break;
+            default:
+                _api.Fail(
+                    match,
+                    refusal switch
+                    {
+                        Refusal.Unauthorized => HttpStatusCode.Unauthorized,
+                        Refusal.Forbidden => HttpStatusCode.Forbidden,
+                        Refusal.Conflict => HttpStatusCode.Conflict,
+                        Refusal.Invalid => HttpStatusCode.UnprocessableEntity,
+                        _ => HttpStatusCode.InternalServerError,
+                    },
+                    int.MaxValue);
+                break;
+        }
+    }
+
     private void Break(Outage outage, Func<FakeKubernetesRequest, bool> match)
     {
         switch (outage)
@@ -130,15 +546,32 @@ public sealed class FunctionServingDuringOutageTests(
         }
     }
 
-    private bool IsEgressPolicy(FakeKubernetesRequest request) => request.Resource == "networkpolicies" &&
+    private bool IsEgressPolicy(FakeKubernetesRequest request) => IsPolicy(request, "egress");
+
+    private bool IsPolicy(FakeKubernetesRequest request, string purpose) => request.Resource == "networkpolicies" &&
         $"{request.Name}{request.Body}".Contains(
-            $"pole-egress-{_created.Placement.DeploymentId}",
+            $"pole-{purpose}-{_created.Placement.DeploymentId}",
             StringComparison.Ordinal);
 
-    private async Task AssertServesAsync() => Assert.IsType<FunctionResourcePlacement>(
-        (await new FunctionResourcePlacementResolver(
-            Services.GetRequiredService<LoadExactResourceDeploymentRuntimePlacement>()).ResolveForServingAsync(
-            await AppAsync())).Value);
+    /// <summary>Someone else opens a policy that vPole wrote.</summary>
+    private async Task ChangePolicyAsync(string name) => _api.Modify<V1NetworkPolicy>(
+        (await CellAsync()).KubernetesNamespace,
+        name,
+        policy =>
+        {
+            policy.Spec.Ingress = [new V1NetworkPolicyIngressRule()];
+            policy.Spec.PolicyTypes = ["Ingress"];
+        });
+
+    private async Task AssertServesAsync() =>
+        Assert.True(Assert.IsType<FunctionResourcePlacement>(await ServingPlacementAsync()).RunningPodsOnly);
+
+    private async Task AssertStoppedAsync() =>
+        Assert.IsType<FunctionResourcePlacementNotReady>(await ServingPlacementAsync());
+
+    private async Task<object?> ServingPlacementAsync() => (await new FunctionResourcePlacementResolver(
+        Services.GetRequiredService<LoadExactResourceDeploymentRuntimePlacement>()).ResolveForServingAsync(
+        await AppAsync())).Value;
 
     private async Task AssertFailedAsync(string code)
     {
@@ -173,11 +606,16 @@ public sealed class FunctionServingDuringOutageTests(
             _created.RevisionId)).RequireLifecycleSuccess();
     }
 
+    private Task FailCellAsync(Action breakCluster)
+    {
+        breakCluster();
+        return FailCellAsync();
+    }
+
     /// <summary>Runs the checks of the ready cell until it fails.</summary>
     private async Task FailCellAsync()
     {
-        var ready = await CellAsync();
-        await CreateRecoveryJob(ready.UpdatedAtUtc.AddMinutes(6)).RecoverAsync();
+        await ChangeCellAsync(cell => cell.RequestVerification(cell.UpdatedAtUtc.AddMinutes(6)));
         for (var attempt = 0; attempt < RuntimeCell.VerificationAttempts; attempt++)
             await CheckCellAsync();
         Assert.IsType<FailedRuntimeCellState>((await CellAsync()).State);
@@ -189,6 +627,12 @@ public sealed class FunctionServingDuringOutageTests(
         var due = (cell.State as VerifyingRuntimeCellState)?.NextCheckAtUtc ?? cell.UpdatedAtUtc;
         await CreateReconciliationProgress(due, CellManager().EnsureCreatedAsync).HandleAsync(ReconciliationEvent(cell));
     }
+
+    /// <summary>Starts the next attempt after a failed one, or after one that ended without a result.</summary>
+    private Task RetryAsync() => ChangeDeploymentAsync(deployment =>
+        deployment.State is ReconcilingResourceDeploymentState
+            ? deployment.RecoverStaleClaim(DateTime.UtcNow)
+            : deployment.Retry(DateTime.UtcNow));
 
     private Task RequestCheckAsync() =>
         ChangeDeploymentAsync(deployment => deployment.RequestVerification(DateTime.UtcNow));
@@ -216,7 +660,9 @@ public sealed class FunctionServingDuringOutageTests(
             (
                 session, writes,
                 ct) => Fixture.StoreOutboxWrites(session, writes, ct));
-        EnsureRuntimeCellIngressBaseline baseline = (request, ct) => new KubernetesEnsureRuntimeCellIngressBaseline(
+        EnsureRuntimeCellIngressBaseline baseline = (request, ct) => _baseline is { } fixedBaseline
+            ? Task.FromResult(fixedBaseline())
+            : new KubernetesEnsureRuntimeCellIngressBaseline(
             CreateLifecyclePersistence(DateTime.UtcNow),
             CellManager().EnsureCreatedAsync).InvokeAsync(
             request.TenantId,
@@ -225,7 +671,7 @@ public sealed class FunctionServingDuringOutageTests(
             request.KubernetesNamespace,
             ct);
         LoadPolicyDeployment loadDeployment = new MongoLoadPolicyDeployment(DbContext.ResourceDeployments).InvokeAsync;
-        LookupDeploymentTarget lookupTarget = (id, _) => Task.FromResult<LookupDeploymentTargetOutcome>(Target(id));
+        LookupDeploymentTarget lookupTarget = (id, _) => Task.FromResult(_target(DefaultTarget(id)));
         var ingress = new KubernetesResourceIngressPolicyManager(
             loadDeployment,
             lookupTarget,
@@ -263,20 +709,22 @@ public sealed class FunctionServingDuringOutageTests(
                 new ResourceDeploymentRetryDelayPolicy(_settings),
                 TimeProvider.System).InvokeAsync,
             Services.GetRequiredService<LoadResourcePlacement>(),
-            _ => (adapter, ResourcePlacementCapability.SingleTarget),
+            _ => (adapter, _capability),
             lookupTarget,
             baseline,
-            new KubernetesResourceEgressPolicyManager(
-                new KubernetesResourcePolicyWriter(loadDeployment, lookupTarget, baseline, provider),
-                provider,
-                TimeProvider.System).InvokeAsync,
+            (request, ct) => _egress is { } egress
+                ? Task.FromResult(egress())
+                : new KubernetesResourceEgressPolicyManager(
+                    new KubernetesResourcePolicyWriter(loadDeployment, lookupTarget, baseline, provider),
+                    provider,
+                    TimeProvider.System).InvokeAsync(request, ct),
             ingress.InvokeMetricsAsync,
             new KubernetesResourcePolicyRemover(baseline, provider).InvokeAsync,
             _metrics,
             NullLogger<ResourceDeploymentReconciler>.Instance);
     }
 
-    private static DeploymentTargetLookupDto Target(string id)
+    private static DeploymentTargetLookupDto DefaultTarget(string id)
     {
         var target = DeploymentTargetNetworkPolicyTests.Target().ToLookupDto();
         return target with
@@ -307,6 +755,18 @@ public sealed class FunctionServingDuringOutageTests(
         await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == current.Id, change(current));
     }
 
+    private async Task ChangeCellAsync(Func<RuntimeCell, RuntimeCell> change)
+    {
+        var current = await CellAsync();
+        await DbContext.RuntimeCells.ReplaceOneAsync(item => item.Id == current.Id, change(current));
+    }
+
+    private async Task ChangeAppAsync(Func<FunctionApp, FunctionApp> change)
+    {
+        var current = await AppAsync();
+        await DbContext.FunctionApps.ReplaceOneAsync(item => item.Id == current.Id, change(current));
+    }
+
     private Task<ResourceDeployment> DeploymentAsync() =>
         DbContext.ResourceDeployments.Find(item => item.Id == _created.Placement.DeploymentId).SingleAsync();
 
@@ -328,7 +788,8 @@ public sealed class FunctionServingDuringOutageTests(
                 "webhook",
                 4,
                 new HttpFunctionTriggerRequest("orders", ["POST"], FunctionExposure.Internal)),
-        ]);
+        ],
+        InternetAccess: true);
 
     public enum Outage
     {

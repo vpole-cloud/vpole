@@ -158,6 +158,13 @@ public sealed partial class FakeKubernetesApi
                 new Interception(match, FakeKubernetesGatePoint.BeforeHandling, times, null, null, failure));
     }
 
+    /// <summary>Handles every request normally again.</summary>
+    public void Restore()
+    {
+        lock (_lock)
+            _interceptions.Clear();
+    }
+
     /// <summary>Sets the text returned for the pod's log subresource.</summary>
     public void SetPodLog(
         string ns,
