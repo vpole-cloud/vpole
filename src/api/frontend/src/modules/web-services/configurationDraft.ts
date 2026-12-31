@@ -33,6 +33,11 @@ export interface Settings {
   portName: string
   exposure: 'Private' | 'Public'
   internetAccess: boolean
+  /** One argument in each line. Empty for what the image has. */
+  command: string
+  args: string
+  /** Empty for the user of the image. */
+  userId: string
   startupKind: ProbeKind
   startupPath: string
   startupPort: string
@@ -119,6 +124,9 @@ export function savedSettings({ spec, exposure, placement }: WebService): Settin
     portName: port?.name ?? 'http',
     exposure: exposure.mode,
     internetAccess: spec.internetAccess,
+    command: (spec.command ?? []).join('\n'),
+    args: (spec.args ?? []).join('\n'),
+    userId: String(spec.userId ?? ''),
     startupKind: kindOf(startup),
     startupPath: path(startup),
     startupPort: checkPort(startup),
@@ -417,6 +425,10 @@ export function problemsOf(service: WebService, draft: ConfigurationDraft): Prob
     if (!after.listens && /^(targetPort|servicePort|portName)$/.test(name)) continue
     if (name === 'instances' && !isWholeNumber(String(to), 1, 1000))
       settings[name] = 'Use a whole number from 1 to 1000.'
+    // Empty means what the image has.
+    else if (/^(command|args|userId)$/.test(name) && !String(to).trim()) continue
+    else if (name === 'userId' && !isWholeNumber(String(to), 1, 2147483647))
+      settings[name] = 'Use a whole number from 1 to 2147483647. An application cannot run as root.'
     // Without a port there are no metrics, so an empty path is no mistake either.
     else if (/^metrics/.test(name) && !hasMetrics && !String(to).trim()) continue
     else if (
@@ -495,8 +507,18 @@ export function specOf(service: WebService, draft: ConfigurationDraft): WebServi
         return null
     }
   }
+  const lines = (name: 'command' | 'args') => {
+    const values = linesOf(settings[name])
+    return values.length ? values : null
+  }
   return {
     ...spec,
+    // An untouched list keeps what lines cannot show.
+    ...('command' in draft.settings && { command: lines('command') }),
+    ...('args' in draft.settings && { args: lines('args') }),
+    ...('userId' in draft.settings && {
+      userId: text('userId') ? Number(text('userId')) : null,
+    }),
     image: spec.image && {
       ...spec.image,
       server: text('imageServer'),
@@ -549,6 +571,9 @@ const names: Record<SettingName, string> = {
   portName: 'Port name',
   exposure: 'Who can open it',
   internetAccess: 'Calls to the internet',
+  command: 'Command',
+  args: 'Arguments',
+  userId: 'User ID',
   startupKind: 'Startup check',
   startupPath: 'Startup check path',
   startupPort: 'Startup check port',
@@ -584,6 +609,7 @@ export function settingText(
   if (name === 'listens') return value ? 'answers requests' : 'works in the background'
   if (/Kind$/.test(name)) return kindText[value as ProbeKind]
   if (name === 'computeProfileId') return profileName(String(value))
+  if (name === 'userId') return String(value) || 'the one of the image'
   return String(value) || 'none'
 }
 
@@ -617,7 +643,7 @@ export function describeChanges(
         ? [`Metrics from port ${after.metricsPort}, path ${after.metricsPath}`]
         : ['no metrics of the application']
     const label = oneCheck ? names[name].replace('Readiness', 'Health') : names[name]
-    if (/Command$/.test(name)) return [`${label} changed`]
+    if (/Command$|^(command|args)$/.test(name)) return [`${label} changed`]
     const [from, to] = [saved[name], after[name]].map((value) =>
       settingText(name, value, profileName),
     )

@@ -258,6 +258,43 @@ describe('checks of another kind', () => {
   })
 })
 
+describe('the command, the arguments and the user', () => {
+  const script = ['sh', '-c', 'if true\nthen exit 0\nfi']
+  const own: WebService = {
+    ...service,
+    spec: { ...spec, command: script, args: ['work', '--queue=mail'], userId: 1000 },
+  }
+  const sent = (of: WebService, change: Parameters<typeof changeSettings>[2]) => {
+    const { command, args, userId } = specOf(of, changeSettings(of, emptyDraft, change))
+    return { command, args, userId }
+  }
+
+  it('have one argument in each line, without a shell', () =>
+    expect(
+      sent(service, { command: 'node\n', args: 'worker.js\r\n\n two words ', userId: ' 1000 ' }),
+    ).toEqual({ command: ['node'], args: ['worker.js', ' two words '], userId: 1000 }))
+
+  it('are those of the image when they are empty', () => {
+    expect(specOf(service, emptyDraft)).toEqual(spec)
+    expect(sent(own, { command: '', args: ' ', userId: '' })).toEqual({
+      command: null,
+      args: null,
+      userId: null,
+    })
+    const draft = changeSettings(own, emptyDraft, { command: '', args: '', userId: '' })
+    expect(problemsOf(own, draft).settings).toEqual({})
+  })
+
+  it('keep what lines cannot show when another setting changes', () =>
+    expect(sent(own, { args: 'work' })).toEqual({ command: script, args: ['work'], userId: 1000 }))
+
+  it.each(['0', '-1', '1.5', 'node', '2147483648'])('refuse the user %s', (userId) =>
+    expect(problemsOf(service, changeSettings(service, emptyDraft, { userId })).settings).toEqual({
+      userId: expect.stringContaining('cannot run as root'),
+    }),
+  )
+})
+
 describe('a draft while somebody else changes the service', () => {
   const later = (change: Partial<WebService['spec']>) => ({
     ...service,

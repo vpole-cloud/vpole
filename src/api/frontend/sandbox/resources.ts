@@ -370,6 +370,8 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
           readiness: null,
         },
         metrics: { port: 9090, path: '/metrics' },
+        args: ['work', '--queue=mail'],
+        userId: 1000,
       },
     }),
     // A server without an HTTP page.

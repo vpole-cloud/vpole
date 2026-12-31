@@ -62,6 +62,12 @@ export interface WebServiceSpec {
     connectionEnvironmentReferences?: Record<string, ConnectionEnvironmentReference>
     secretEnvironmentReferences?: Record<string, SecretEnvironmentReference>
   }
+  /** Replaces the entrypoint of the image and drops its arguments. */
+  command?: string[] | null
+  /** Replaces the arguments of the image. */
+  args?: string[] | null
+  /** Replaces the user of the image. */
+  userId?: number | null
   /** A check that is missing does not run. */
   probes: {
     startup?: ProbeConfig | null

@@ -93,7 +93,7 @@ for (const theme of ['light', 'dark'] as const)
     await page.setViewportSize(mobile)
     await page.goto(settingsPage)
     await page.getByLabel('Instances').fill('3')
-    await page.getByText('Advanced: health check, ports').click()
+    await page.getByText('Advanced: start, health check, ports').click()
     await expect(page.getByLabel('Service port')).toBeVisible()
     await expect(saveButton(page)).toBeInViewport()
     await expectFitsViewport(page)
@@ -204,9 +204,9 @@ test('pasted lines become variables, and a name that is taken cannot be saved', 
 test('a field under Advanced opens when it stops the save', async ({ page, api }) => {
   world(api)
   await page.goto(settingsPage)
-  await page.getByText('Advanced: health check, ports').click()
+  await page.getByText('Advanced: start, health check, ports').click()
   await page.getByLabel('Service port').fill('70000')
-  await page.getByText('Advanced: health check, ports').click()
+  await page.getByText('Advanced: start, health check, ports').click()
   await expect(page.getByLabel('Service port')).toBeHidden()
   await saveButton(page).click()
   await expect(page.getByLabel('Service port')).toBeFocused()
@@ -225,7 +225,7 @@ test('the health check moves with the application port, and the bar says so', as
   await expect(page.locator('.save-bar')).toContainText(
     'Application port from 80 to 3000, Health check port from 80 to 3000',
   )
-  await page.getByText('Advanced: health check, ports').click()
+  await page.getByText('Advanced: start, health check, ports').click()
   await page.getByLabel('Port', { exact: true }).fill('9000')
   await expect(page.getByText('The application has to listen on both.')).toBeVisible()
 })
@@ -237,7 +237,7 @@ test('a check can ask for a connection, and a connected port cannot go away', as
   world(api)
   accepts(api)
   await page.goto(settingsPage)
-  await page.getByText('Advanced: health check, ports').click()
+  await page.getByText('Advanced: start, health check, ports').click()
   await page.getByLabel('Check', { exact: true }).selectOption('TCP connection')
   await expect(page.getByLabel('Path', { exact: true })).toHaveCount(0)
   await saveButton(page).click()
@@ -386,7 +386,7 @@ test('a reader sees every value and no control', async ({ page, api }) => {
   world(api, checkout, { ...alpha, role: 'Viewer' })
   await page.goto(settingsPage)
   const settings = page.locator('.settings')
-  await page.getByText('Advanced: health check, ports').click()
+  await page.getByText('Advanced: start, health check, ports').click()
   for (const text of ['library/nginx', 'Small: 100 mCPU, 128 MiB', 'LOG_LEVEL', 'ORDERS_DB_HOST'])
     await expect(settings).toContainText(text)
   await expect(settings.locator('input, select, textarea, button')).toHaveCount(0)
@@ -575,11 +575,54 @@ test('an address that is not added yet survives the save of the settings', async
   ).toContainText('unsaved changes')
 })
 
+test('the command, the arguments and the user are saved, and go back to those of the image', async ({
+  page,
+  api,
+}) => {
+  world(api)
+  accepts(api)
+  await page.goto(settingsPage)
+  await page.getByText('Advanced: start, health check, ports').click()
+  const warning = page.getByText('Everyone who can see this service can read the command')
+  await expect(warning).toHaveCount(0)
+  await page.getByLabel('User ID').fill('0')
+  await page.getByLabel('Command', { exact: true }).fill('node')
+  await page.getByLabel('Arguments').fill('worker.js\n--queue=mail and more')
+  await expect(warning).toBeVisible()
+  await saveButton(page).click()
+  await expect(page.getByText('An application cannot run as root.')).toBeVisible()
+  await expect(page.getByLabel('User ID')).toBeFocused()
+  expect(api.requestsTo('PUT', written)).toEqual([])
+
+  await page.getByLabel('User ID').fill('1000')
+  await expect(page.locator('.save-bar')).toContainText(
+    'Command changed, Arguments changed, User ID from the one of the image to 1000',
+  )
+  await saveButton(page).click()
+  await expect(page.getByText('The changes of checkout are saved and roll out now.')).toBeVisible()
+  expect(api.requestsTo('PUT', written)[0].body).toMatchObject({
+    spec: { command: ['node'], args: ['worker.js', '--queue=mail and more'], userId: 1000 },
+  })
+})
+
+test('a refused command is explained at its field', async ({ page, api }) => {
+  world(api)
+  api.on('PUT', written, () => ({
+    status: 400,
+    body: { title: 'Invalid', status: 400, errors: { 'spec.command': ['Name a program first.'] } },
+  }))
+  await page.goto(settingsPage)
+  await page.getByText('Advanced: start, health check, ports').click()
+  await page.getByLabel('Command', { exact: true }).fill('node')
+  await saveButton(page).click()
+  await expect(page.getByText('Name a program first.', { exact: true })).toBeVisible()
+})
+
 test('the save bar never covers the field with the focus', async ({ page, api }) => {
   world(api)
   await page.setViewportSize(mobile)
   await page.goto(settingsPage)
-  await page.getByText('Advanced: health check, ports').click()
+  await page.getByText('Advanced: start, health check, ports').click()
   const covered = () =>
     page.evaluate(() => {
       const field = document.activeElement!.getBoundingClientRect()

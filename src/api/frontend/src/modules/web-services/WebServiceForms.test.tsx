@@ -1769,6 +1769,16 @@ describe('a service that was made through the API', () => {
     expect((await saved()).probes).toEqual(probes)
   })
 
+  it('shows a command that a field cannot show as text of the API', async () => {
+    const start = { command: ['sh', '-c', 'first\nsecond'], args: ['work'], userId: 1000 }
+    records.set(service.id, { ...service, activeRevision: 2, spec: { ...spec, ...start } })
+    await reread()
+    await openAdvanced()
+    expect(visibleText()).toContain('a value is empty or has several lines.')
+    await fill(setting('Tag'), 'new-tag')
+    expect(await saved()).toMatchObject(start)
+  })
+
   it('gives no port to a service without one', async () => {
     const config = { ...spec.config, portMappings: [] }
     records.set(service.id, { ...service, activeRevision: 2, spec: { ...spec, config } })

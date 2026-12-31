@@ -17,9 +17,11 @@ lost when the instance is replaced, and each instance has its own files.
   repository or branch, you need the role Admin there.
 - For a repository, a Dockerfile. When you choose a branch, vPole can take the file from it or suggest one for a .NET or
   Node.js project. Otherwise, write it yourself. vPole keeps its own copy and builds with that.
-- An image that does not run as root. Its user must be a number: `USER 1000` works, `USER app` does not.
-- A path that answers over HTTP when the application is healthy. vPole sends traffic to an instance only while this
-  path answers. The default is `/`.
+- An image that does not run as root. `USER 1000` in the Dockerfile works. When the image names its user, such as
+  `USER app`, or runs as root, enter a number above 0 in **User ID**, for example the number of that user.
+- A way to see that the application is healthy: a path that answers over HTTP, a port that accepts connections, or a
+  command. vPole sends traffic to an instance only while this check succeeds. The default is the path `/`. You can turn the
+  check off, but then vPole cannot know whether the application works.
 
 ## Create a service
 
@@ -27,7 +29,7 @@ lost when the instance is replaced, and each instance has its own files.
 2. Enter the image, or select the repository, the branch and how to build it.
 3. Enter a name and select the group. In **Application port**, enter the port that the application listens on.
 4. Open **More settings** to choose the number of **Instances**, the **Compute profile**, which sets CPU and memory for
-   each of them, and the path of the health check.
+   each of them, the command that starts, and the health check.
 5. Choose **Create service**, or **Create and build** for a repository.
 
 Only connected resources can open the service, unless you choose otherwise in **Who can open it**. See
