@@ -64,7 +64,8 @@ export function SearchPalette({
     ...views.map((view) => ({
       id: `view:${view.id}`,
       label: `Open ${view.label.toLocaleLowerCase()}`,
-      detail: 'View',
+      // Two views can have one name, such as the activity of a tenant and of the installation.
+      detail: view.access === 'platform' ? 'Administration' : 'View',
       run: () => navigation.goTo(view.id),
     })),
     ...articles.map(({ id, title }) => ({

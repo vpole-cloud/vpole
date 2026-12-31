@@ -105,9 +105,7 @@ const examples: Record<string, string> = {
  * `hidden` names the views the user has no permission for.
  */
 const openViews = async (page: Page, access: 'tenant' | 'platform', hidden: string[] = []) => {
-  const views = (await catalog(page)).views.filter(
-    (view) => !view.topBar && (view.access === 'authenticated') === (access === 'platform'),
-  )
+  const views = (await catalog(page)).views.filter((view) => !view.topBar && view.access === access)
   expect(views.map((view) => view.id)).toEqual(expect.arrayContaining(hidden))
   expect(views.length).toBeGreaterThan(hidden.length)
   for (const view of views) {
@@ -149,9 +147,24 @@ test('every registered tenant view opens for the owner, also in the empty second
 test('every registered platform view opens for the administrator', async ({ page }) => {
   await page.goto('/')
   await select(page, 'User', 'administrator')
-  // The administrator has no tenant, so only views without one are theirs.
-  await page.getByRole('link', { name: 'Open the platform pages' }).click()
+  // The administrator has no tenant, so the console starts in the administration area.
+  await expect(page).toHaveURL(/^[^?#]*\/admin\//)
   await openViews(page, 'platform')
+  for (const address of ['medium', 'new?from=large']) {
+    await page.goto(`/admin/compute-profiles/${address}`)
+    await expectLoaded(page, address)
+    await expectReadableInBothThemes(page, address)
+  }
+})
+
+test('the owner of a tenant who is also an administrator has both menus', async ({ page }) => {
+  await page.goto('/')
+  await select(page, 'User', 'owner-administrator')
+  const menu = page.getByRole('navigation', { name: 'Primary' })
+  await menu.getByRole('link', { name: 'Administration' }).click()
+  await openViews(page, 'platform')
+  await menu.getByRole('link', { name: 'Back to Alpha' }).click()
+  await openViews(page, 'tenant')
 })
 
 test('the Guide and every article open', async ({ page }) => {

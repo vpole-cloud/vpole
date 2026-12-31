@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { useAppServices } from '../shell/AppContext'
 import { inAnyGroup, type Permission } from '../shell/permissions'
 import { EmptyState } from './components'
@@ -159,7 +159,12 @@ export function ResourceNotFound({
   /** The resource was open here while it was being deleted. */
   deleted?: boolean
 }) {
-  const { tenant } = useAppServices()
+  const { navigation, tenant } = useAppServices()
+  // The reader asked for the tenant and not for this resource, which has gone meanwhile.
+  const leadsToList = Boolean(navigation.returned) && !deleted
+  useEffect(() => {
+    if (leadsToList) navigation.goTo(navigation.viewId, undefined, { replace: true })
+  }, [leadsToList, navigation])
   const others = deleted ? [] : tenant.others
   return (
     <div className="page">

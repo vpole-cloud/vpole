@@ -7,6 +7,7 @@ import { act, useLayoutEffect, type ComponentType } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useQuerySession, type QuerySession } from '../data/querySession'
+import { computeProfilesModule } from '../modules/compute-profiles/ComputeProfilesModule'
 import { NewPostgresPage } from '../modules/postgres/NewPostgresPage'
 import { postgresModule } from '../modules/postgres/PostgresModule'
 import { resourceGroupsModule, storageModule } from '../modules/platform/PlatformModules'
@@ -44,6 +45,7 @@ const registry = createAppRegistry([
   observed(redisModule, NewRedisPage),
   observed(seaweedFSModule, NewSeaweedFSPage),
   resourceGroupsModule,
+  computeProfilesModule,
   storageModule,
 ])
 const forms = [
@@ -222,10 +224,20 @@ describe.each(forms)('$resource form', ({ path, resource, create }) => {
     )
   })
 
+  it('links the missing compute profile for a platform administrator', async () => {
+    answers['/compute-profiles/available'] = () => jsonResponse([])
+    await open(path, true)
+    expect(notes()).toEqual({
+      'Compute profile': `No compute profile is available for ${resource}. A platform administrator can add one. Open compute profiles`,
+    })
+    expect(link('Open compute profiles')).toBe('/admin/compute-profiles')
+  })
+
   it('gives no link to a page that the user cannot open', async () => {
+    answers['/compute-profiles/available'] = () => jsonResponse([])
     answers['/storage-profiles'] = () => jsonResponse([])
     await open(path)
-    expect(Object.keys(notes())).toEqual(['Storage profile'])
+    expect(Object.keys(notes()).sort()).toEqual(['Compute profile', 'Storage profile'])
     expect(container.querySelector('.field-missing a')).toBeNull()
   })
 

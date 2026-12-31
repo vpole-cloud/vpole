@@ -18,20 +18,27 @@ import { AppContext } from './AppContext'
 import { guideViewId } from './articles'
 import { Button, ConfirmationDialog, EmptyState, Notice } from '../ui/components'
 import { LogoMark } from '../ui/Logo'
-import type { AppRegistry, AppServices, AppView } from './contracts'
+import {
+  administrationGroups,
+  navigationGroups,
+  type AppRegistry,
+  type AppServices,
+  type AppView,
+} from './contracts'
 import { Introduction } from './Introduction'
 import { IntroductionContext, shellPart, useIntroduction } from './introductionSteps'
 import { NoTenantPage } from './NoTenantPage'
-import type { PageRoute } from './routes'
+import { matchRoute, pageKey, viewIdOf, type PageRoute } from './routes'
 import { SearchPalette } from './SearchPalette'
 import { NavigationDrawer } from './NavigationDrawer'
-import { SideNav } from './SideNav'
+import { AdministrationPlace, SideNav } from './SideNav'
 import './shell.css'
+import { readTenantPage, storeTenantPage } from './tabTenant'
 import { TenantMenu } from './TenantMenu'
 import { initialTheme, showTheme, storeTheme } from './theme'
 import { UserMenu } from './UserMenu'
-import { MenuIcon, SearchIcon } from '../ui/icons'
-import { firstPlatformView, viewAvailable } from './viewAccess'
+import { MenuIcon, SearchIcon, SettingsIcon } from '../ui/icons'
+import { firstAdministrationView, viewAvailable } from './viewAccess'
 import { ModuleViewBoundary } from './ModuleViewBoundary'
 import { clickedConsoleHref, useConsoleNavigation } from './useConsoleNavigation'
 
@@ -99,7 +106,7 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
     route,
     view,
     page,
-    navigation,
+    navigation: consoleNavigation,
     open,
     write,
     runGuarded,
@@ -107,6 +114,9 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
     pending,
     setPending,
   } = useConsoleNavigation(registry, scopeKey, clearNotification)
+  // The page that the link back from the administration area opened.
+  const [returnedTo, setReturnedTo] = useState('')
+  const navigation = { ...consoleNavigation, returned: returnedTo === page }
   const introduction = useIntroduction(auth.userId, `${scopeKey}:${page}`)
   const introducing = Boolean(introduction.shown)
   const showsMenu = introduction.shown?.steps[introduction.shown.index].inMenu
@@ -116,7 +126,7 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
       clearNotification()
       tenants.selectTenant(id)
       // A resource belongs to one tenant, so its page is left for the list. An article belongs to none.
-      if (!keepPage && 'viewId' in route && view?.access !== 'authenticated')
+      if (!keepPage && 'viewId' in route && view?.access === 'tenant')
         write(navigation.href(route.viewId))
     })
   }
@@ -133,10 +143,16 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
   // that opened it is gone. The first tenant of a session arrives after the page and changes nothing.
   const tenantId = activeTenant?.id
   const shown = useRef({ page, tenantId })
+  /** The console itself chose the page, so the reader has left nothing. */
+  const redirected = useRef(false)
   // Before the effects of the page, which can then show another place, such as a section of an article.
   useLayoutEffect(() => {
     const previous = shown.current
     shown.current = { page, tenantId }
+    if (redirected.current) {
+      redirected.current = false
+      return
+    }
     if (previous.page === page && (!previous.tenantId || previous.tenantId === tenantId)) return
     window.scrollTo?.(0, 0)
     if (document.activeElement === document.body)
@@ -145,10 +161,29 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
   // Known from the last answer, so a background read or its failure does not replace the page.
   const zeroTenantAccess = Boolean(tenants.none)
   const noTenantPage = view?.access === 'tenant' ? tenants.none : undefined
+  const administrationView = auth.isPlatformAdmin
+    ? firstAdministrationView(registry.views)
+    : undefined
+  // Without a tenant only the area is left for the menu, also beside an article.
+  const inAdministration = Boolean(
+    administrationView && (view?.access === 'platform' || zeroTenantAccess),
+  )
+  // An administrator without a tenant starts in the area. The page without a tenant is for everybody else.
+  const startHref =
+    zeroTenantAccess && administrationView && view?.path === '/'
+      ? navigation.href(administrationView.id)
+      : ''
+  useLayoutEffect(() => {
+    if (!startHref) return
+    redirected.current = true
+    write(startHref, true)
+  }, [startHref, write])
   // The page without a tenant names itself.
   const title = noTenantPage
     ? undefined
-    : [view?.label, activeTenant?.name, 'vPole'].filter(Boolean).join(' · ')
+    : [view?.label, inAdministration ? 'Administration' : activeTenant?.name, 'vPole']
+        .filter(Boolean)
+        .join(' · ')
   useEffect(() => {
     if (title) document.title = title
   }, [title])
@@ -180,7 +215,33 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
     views: registry.views,
     articles: registry.articles,
   }
-  const permitted = view && (view.access === 'authenticated' || (!zeroTenantAccess && activeTenant))
+  // The one check of the area: without the role its page is not even mounted, so it requests nothing.
+  const needsPlatformRole = view?.access === 'platform' && !auth.isPlatformAdmin
+  const permitted =
+    view &&
+    !needsPlatformRole &&
+    (view.access !== 'tenant' || (!zeroTenantAccess && Boolean(activeTenant)))
+  const showsTenantPage = permitted && view.access === 'tenant'
+  useEffect(() => {
+    if (showsTenantPage && tenantId)
+      storeTenantPage(auth.userId, tenantId, `${window.location.pathname}${window.location.search}`)
+  }, [showsTenantPage, tenantId, auth.userId, route, navigation.search])
+  /** The remembered page of the tenant, or its overview when there is none or the console lost it. */
+  const tenantPageHref = () => {
+    const { origin } = window.location
+    const { pathname, search } = new URL(
+      (tenantId && readTenantPage(auth.userId, tenantId)) || '/',
+      origin,
+    )
+    const viewId = viewIdOf(matchRoute(registry.views, pathname, search))
+    return registry.views.some(({ id, access }) => id === viewId && access === 'tenant')
+      ? pathname + search
+      : '/'
+  }
+  const back =
+    inAdministration && activeTenant
+      ? { href: tenantPageHref(), tenant: activeTenant.name }
+      : undefined
   const commands = permitted
     ? registry.commands.filter(
         (command) =>
@@ -201,17 +262,18 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
     if (!href) return
     event.preventDefault()
     closeMenu()
+    if (href === back?.href)
+      setReturnedTo(pageKey(matchRoute(registry.views, ...splitAddress(href))))
     open(href)
   }
   if (noTenantPage) {
-    const platformView = firstPlatformView(registry.views, { auth, tenant: tenantContext })
     const guide = registry.views.find((item) => item.id === guideViewId)
     return (
       <div onClick={openLink}>
         <NoTenantPage
           email={auth.email}
           none={noTenantPage}
-          platformHref={platformView && navigation.href(platformView.id)}
+          administrationHref={administrationView && navigation.href(administrationView.id)}
           guideHref={guide && navigation.href(guide.id)}
           onSignOut={() => runGuarded(auth.logout)}
         />
@@ -221,6 +283,7 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
 
   const sideNav = (
     <SideNav
+      groups={inAdministration ? administrationGroups : navigationGroups}
       views={registry.views.filter(
         // Hides unusable views; a deep link still opens the view, which explains access.
         (item) =>
@@ -229,20 +292,32 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
       )}
       current={view}
       href={navigation.href}
-      tenantMenu={
-        <TenantMenu
-          tenants={tenants}
-          onSelect={(id) => {
-            closeMenu()
-            selectTenant(id)
-          }}
-        />
+      place={
+        inAdministration ? (
+          <AdministrationPlace back={back} />
+        ) : (
+          <TenantMenu
+            tenants={tenants}
+            onSelect={(id) => {
+              closeMenu()
+              selectTenant(id)
+            }}
+          />
+        )
+      }
+      footer={
+        administrationView &&
+        !inAdministration && (
+          <a className="side-nav__item" href={navigation.href(administrationView.id)}>
+            <SettingsIcon />
+            Administration
+          </a>
+        )
       }
     />
   )
 
-  // Without a tenant only the platform pages are left for the menu.
-  const menu = !zeroTenantAccess || auth.isPlatformAdmin
+  const menu = !zeroTenantAccess || inAdministration
 
   return (
     <AppContext.Provider value={services}>
@@ -273,7 +348,9 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
                 vPole
               </a>
             )}
-            <span className="app-shell__tenant">{activeTenant?.name}</span>
+            <span className="app-shell__tenant">
+              {inAdministration ? 'Administration' : activeTenant?.name}
+            </span>
             {activeTenant && (
               <button
                 type="button"
@@ -346,6 +423,11 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
                 )}
                 <a href={navigation.href(registry.views[0].id)}>Open overview</a>
               </EmptyState>
+            ) : needsPlatformRole ? (
+              <EmptyState title="This page needs a platform administrator.">
+                <p>Your account does not have this role.</p>
+                <a href="/">Open overview</a>
+              </EmptyState>
             ) : !permitted ? (
               <EmptyState
                 title={
@@ -367,7 +449,9 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
                     </div>
                   }
                 >
-                  <IntroductionContext value={activeTenant ? introduction.start : null}>
+                  <IntroductionContext
+                    value={activeTenant && !inAdministration ? introduction.start : null}
+                  >
                     <RoutedPage view={view} route={route} />
                   </IntroductionContext>
                 </Suspense>
@@ -403,6 +487,11 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
       </div>
     </AppContext.Provider>
   )
+}
+
+const splitAddress = (address: string): [pathname: string, search: string] => {
+  const { pathname, search } = new URL(address, window.location.origin)
+  return [pathname, search]
 }
 
 /** The component of the current route. A view without pages shows all of its routes itself. */

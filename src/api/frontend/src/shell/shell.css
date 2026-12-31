@@ -173,6 +173,28 @@
   border-radius: 0 var(--corner-inner) var(--corner-inner) 0;
   background: var(--color-sun);
 }
+.side-nav__area {
+  margin: 0;
+  padding: 10px var(--space-3);
+  border: 1px solid var(--color-sun);
+  border-radius: var(--corner);
+}
+.side-nav__area strong {
+  display: block;
+  color: var(--color-sidebar-text-strong);
+}
+.side-nav__area small {
+  font-size: var(--text-small);
+}
+/* Covers the padding of the menu, so the entries scroll behind it. */
+.side-nav__footer {
+  position: sticky;
+  bottom: calc(-1 * var(--space-6));
+  margin: auto calc(-1 * var(--space-3)) calc(-1 * var(--space-6));
+  padding: var(--space-3);
+  border-top: 1px solid var(--color-sidebar-line);
+  background: var(--color-sidebar);
+}
 .side-nav :is(a, button):focus-visible {
   outline-color: var(--color-sun);
 }

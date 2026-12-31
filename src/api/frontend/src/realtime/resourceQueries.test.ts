@@ -228,6 +228,25 @@ it('keeps private profile topics separate from public tenant storage eligibility
   expect(matchesPilotQuery(['secrets', 'projections', 'secret'], publicChange)).toBe(false)
 })
 
+it('refreshes the compute profiles of the administration area for administrators only', () => {
+  const change: RealtimeChange = { version: 1, topic: 'compute-profiles', resourceId: 'medium' }
+  const matches = (key: string[], event = change, privileged = true) =>
+    matchesPilotQuery(['platform-compute', ...key], event, { privileged })
+  expect(matches(['inventory', '1'])).toBe(true)
+  expect(matches(['detail', 'medium'])).toBe(true)
+  expect(matches(['detail', 'small'])).toBe(false)
+  expect(matches(['clusters'])).toBe(false)
+  expect(matches(['inventory', '1'], change, false)).toBe(false)
+  const target: RealtimeChange = { version: 1, topic: 'deployment-targets', resourceId: 'target' }
+  expect(matches(['clusters'], target)).toBe(true)
+  expect(matches(['inventory', '1'], target)).toBe(false)
+  expect(
+    matchesPilotQuery(['eligibility', 'compute-profiles', 'pole/redis'], change, {
+      privileged: true,
+    }),
+  ).toBe(false)
+})
+
 it('refreshes conservative hostname ownership and connection composites without exposing unrelated namespaces', () => {
   const domain: RealtimeChange = {
     version: 1,

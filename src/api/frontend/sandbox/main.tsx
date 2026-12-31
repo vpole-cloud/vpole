@@ -16,6 +16,11 @@ const identities: Record<SandboxState['user'], UiTestIdentity> = {
   // The address that the sandbox invitation is for.
   newcomer: { subject: 'user-new', username: 'new.colleague', email: 'new.colleague@example.com' },
   administrator: { subject: 'user-root', username: 'root', roles: ['pole-platform-admin'] },
+  'owner-administrator': {
+    subject: 'user-ada',
+    username: 'ada',
+    roles: ['pole-platform-admin'],
+  },
 }
 
 const render = (page: ReactNode) => createRoot(document.getElementById('root')!).render(page)

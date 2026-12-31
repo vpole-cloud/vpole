@@ -128,9 +128,7 @@ test('users without the platform role do not see owner recovery', async ({ page,
   await expect(
     page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Owner recovery' }),
   ).toHaveCount(0)
-  await expect(page.getByRole('main')).toContainText(
-    'Owner recovery is available to platform administrators.',
-  )
+  await expect(page.getByRole('main')).toContainText('This page needs a platform administrator.')
 })
 
 test('the form fits a phone and stays readable', async ({ page, signIn }) => {

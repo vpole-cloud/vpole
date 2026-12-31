@@ -3,7 +3,6 @@
 
 import { useApiScope } from '../../data/useApiScope'
 import { useAppServices } from '../../shell/AppContext'
-import { EmptyState } from '../../ui/components'
 import { ActivityPage } from './ActivityPage'
 import { auditApi } from './api'
 import { platformSubjectTypes } from './labels'
@@ -13,15 +12,8 @@ const deniedMessage = 'Platform activity is available to platform administrators
 
 /** Platform operations for platform administrators: catalogs, the cluster, users, tenants and quotas. */
 export function PlatformActivityView() {
-  const { api, auth } = useAppServices()
+  const { api } = useAppServices()
   const scope = useApiScope(api)
-  if (!auth.isPlatformAdmin)
-    return (
-      <section className="panel">
-        <h1>Platform activity</h1>
-        <EmptyState title="Activity unavailable">{deniedMessage}</EmptyState>
-      </section>
-    )
   // Open records belong to one reader.
   return <PlatformActivity key={scope.identity} />
 }

@@ -30,10 +30,9 @@ export const tenantsModule: AppModule = {
       id: 'owner-recovery',
       label: 'Owner recovery',
       path: '/admin/owner-recovery',
-      navigation: { group: 'Platform', icon: RecoveryIcon },
+      navigation: { group: 'People', icon: RecoveryIcon },
       component: OwnerRecoveryView,
-      access: 'authenticated',
-      available: ({ auth }) => auth.isPlatformAdmin,
+      access: 'platform',
     },
   ],
 }

@@ -4,7 +4,7 @@
 import { articleGroups, guideViewId } from '../../shell/articles'
 import { useAppServices } from '../../shell/AppContext'
 import { useIntroductionStart } from '../../shell/introductionSteps'
-import { firstPlatformView } from '../../shell/viewAccess'
+import { firstAdministrationView } from '../../shell/viewAccess'
 import { OverviewIcon } from '../../ui/icons'
 import { PageHeader } from '../../ui/ResourcePage'
 import './guide.css'
@@ -12,7 +12,7 @@ import './guide.css'
 export function GuidePage() {
   const { articles, auth, navigation, tenant, views } = useAppServices()
   const introduction = useIntroductionStart()
-  const platformView = firstPlatformView(views, { auth, tenant })
+  const administration = auth.isPlatformAdmin ? firstAdministrationView(views) : undefined
   return (
     <div className="page">
       <PageHeader title="Guide" />
@@ -52,10 +52,10 @@ export function GuidePage() {
       </div>
       {tenant.none && (
         <p className="guide-tenant">
-          {platformView ? (
+          {administration ? (
             <>
               You are a platform administrator.{' '}
-              <a href={navigation.href(platformView.id)}>Open the platform pages</a>
+              <a href={navigation.href(administration.id)}>Open Administration</a>
             </>
           ) : (
             <>

@@ -102,11 +102,12 @@ export function RequirementNote({
         return (
           <>
             No {singulars[name]} is available for {resource}. A platform administrator can add one.
-            {/* Compute profiles have no page yet. */}
-            {name === 'storage' && auth.isPlatformAdmin && (
+            {auth.isPlatformAdmin && (
               <>
                 {' '}
-                <a href={navigation.href('storage')}>Open storage profiles</a>
+                <a href={navigation.href(name === 'storage' ? 'storage' : 'compute-profiles')}>
+                  Open {singulars[name]}s
+                </a>
               </>
             )}
           </>

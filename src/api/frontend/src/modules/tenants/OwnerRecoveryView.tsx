@@ -6,7 +6,7 @@ import { ApiError, validationMessage } from '../../api/transport'
 import { useApiScope } from '../../data/useApiScope'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
-import { Button, EmptyState, Field, Notice, RequiredFieldsNote } from '../../ui/components'
+import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import { recoverTenantOwner } from './api'
 import type { TenantOwnerRecovery } from './types'
 
@@ -18,15 +18,8 @@ const maximumReasonLength = 500
  * email becomes an Owner, anyone else receives an Owner invitation that replaces one still pending.
  */
 export function OwnerRecoveryView() {
-  const { api, auth } = useAppServices()
+  const { api } = useAppServices()
   const scope = useApiScope(api)
-  if (!auth.isPlatformAdmin)
-    return (
-      <section className="panel">
-        <h1>Owner recovery</h1>
-        <EmptyState title="Owner recovery unavailable">{deniedMessage}</EmptyState>
-      </section>
-    )
   // A draft and its result belong to one administrator session.
   return <OwnerRecovery key={scope.identity} />
 }

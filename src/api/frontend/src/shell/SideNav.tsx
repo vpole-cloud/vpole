@@ -3,7 +3,7 @@
 
 import { useId, type ReactNode } from 'react'
 import { LogoMark } from '../ui/Logo'
-import { navigationGroups, type AppServices, type AppView } from './contracts'
+import type { AppServices, AppView, NavigationGroup } from './contracts'
 import { shellPart } from './introductionSteps'
 
 /** The entries of one group; a view within another one has none. */
@@ -14,17 +14,23 @@ const entriesOf = (views: readonly AppView[], group: string) =>
       : [],
   )
 
-/** The tenant menu and the grouped links to every view the user can open. */
+/** The menu of a tenant or of the administration area: grouped links to every view the user can open. */
 export function SideNav({
   views,
+  groups,
   current,
   href,
-  tenantMenu,
+  place,
+  footer,
 }: {
   views: readonly AppView[]
+  groups: readonly NavigationGroup[]
   current?: AppView
   href: AppServices['navigation']['href']
-  tenantMenu: ReactNode
+  /** Says where the reader is: the tenant menu, or the name of the area with the way back. */
+  place: ReactNode
+  /** Stays at the bottom, also when the entries above it scroll. */
+  footer?: ReactNode
 }) {
   const labels = useId()
   const currentId =
@@ -35,9 +41,9 @@ export function SideNav({
         <LogoMark />
         <span className="side-nav__title">vPole</span>
       </a>
-      {tenantMenu}
+      {place}
       <nav className="side-nav__menu" aria-label="Primary" {...shellPart('navigation')}>
-        {navigationGroups.map((group) => {
+        {groups.map((group) => {
           const items = entriesOf(views, group)
           if (!items.length) return null
           const labelId = `${labels}-${group}`
@@ -67,6 +73,26 @@ export function SideNav({
           )
         })}
       </nav>
+      {footer && <div className="side-nav__footer">{footer}</div>}
     </div>
+  )
+}
+
+/** Names the administration area and leads back to the tenant, for a reader who has one. */
+export function AdministrationPlace({ back }: { back?: { href: string; tenant: string } }) {
+  return (
+    <>
+      <p className="side-nav__area">
+        <strong>Administration</strong>
+        <small>For the whole installation</small>
+      </p>
+      {back && (
+        <a className="side-nav__item" href={back.href}>
+          <span>
+            <span aria-hidden="true">← </span>Back to {back.tenant}
+          </span>
+        </a>
+      )}
+    </>
   )
 }

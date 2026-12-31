@@ -30,6 +30,16 @@ export const storeTabTenant = (userId: string, tenantId: string) =>
 export const readDefaultTenant = () => read(local, defaultKey)
 export const storeDefaultTenant = (tenantId: string) => write(local, defaultKey, tenantId)
 
+/**
+ * The last page of a tenant in this tab, to return to from the administration area. The key names the
+ * user and the tenant, so nobody else and no other tenant is ever led to it.
+ */
+const pageKey = (userId: string, tenantId: string) => `pole.tenantPage.${userId}.${tenantId}`
+export const readTenantPage = (userId: string, tenantId: string) =>
+  read(session, pageKey(userId, tenantId))
+export const storeTenantPage = (userId: string, tenantId: string, address: string) =>
+  write(session, pageKey(userId, tenantId), address)
+
 /** The page to which the server returns the browser from GitHub. */
 export const gitHubReturnPath = '/integrations/connect'
 

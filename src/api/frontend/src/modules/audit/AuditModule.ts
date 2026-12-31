@@ -27,12 +27,11 @@ export const auditModule: AppModule = {
     },
     {
       id: 'platform-activity',
-      label: 'Platform activity',
+      label: 'Activity',
       path: '/admin/activity',
-      navigation: { group: 'Platform', icon: ActivityIcon },
+      navigation: { group: 'History', icon: ActivityIcon },
       component: PlatformActivityView,
-      access: 'authenticated',
-      available: ({ auth }) => auth.isPlatformAdmin,
+      access: 'platform',
     },
   ],
 }

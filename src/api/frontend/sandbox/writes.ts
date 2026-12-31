@@ -13,6 +13,7 @@ import type { Release } from '../ui-tests/support/functions'
 import { member } from '../ui-tests/support/members'
 import type { ResourceIdentity } from '../src/modules/gitops/types'
 import { blockedBy } from './gitOps'
+import { sandboxComputeProfiles } from './computeProfiles'
 import { answerGitHubSetup, gitHubReturn } from './gitHubSetup'
 import type { SandboxResources } from './resources'
 
@@ -558,6 +559,22 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
     ['POST', '/backups/archives/*/restores', 202, () => ({ ...backup, kind: 'Restore' })],
     ['DELETE', '/backups/archives/*', 204],
 
+    [
+      'POST',
+      '/platform/compute-profiles',
+      201,
+      (r) => ({ ...sandboxComputeProfiles[2], ...(sent(r) as object), id: 'medium' }),
+    ],
+    [
+      'PUT',
+      '/platform/compute-profiles/*',
+      200,
+      (r) => {
+        const profile = at(sandboxComputeProfiles, r)
+        return { ...profile, ...sent(r), revision: profile.revision + 1 }
+      },
+    ],
+    ['DELETE', '/platform/compute-profiles/*', 204],
     [
       'POST',
       '/platform/storage/profiles',

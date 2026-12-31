@@ -4,7 +4,7 @@
 /** What the sandbox shows. The first value of each option is its default. */
 export const sandboxOptions = {
   content: ['typical', 'empty', 'many'],
-  user: ['owner', 'viewer', 'newcomer', 'administrator'],
+  user: ['owner', 'viewer', 'newcomer', 'administrator', 'owner-administrator'],
   deployments: [
     'healthy',
     'mixed',
@@ -16,7 +16,7 @@ export const sandboxOptions = {
     'retrying-long',
     'failed',
   ],
-  requirements: ['complete', 'no-profile', 'no-target'],
+  requirements: ['complete', 'no-profile', 'no-target', 'no-isolation'],
   api: ['normal', 'slow', 'failing'],
 } as const
 

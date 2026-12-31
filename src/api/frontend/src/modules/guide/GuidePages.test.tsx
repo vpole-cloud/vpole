@@ -73,7 +73,7 @@ it('says how to get a tenant, and shows an administrator where to start', async 
   expect(container.textContent).not.toContain('Ask an owner')
   const [link, ...others] = [...container.querySelectorAll('.guide-tenant a')]
   expect(others).toEqual([])
-  expect(link.textContent).toBe('Open the platform pages')
+  expect(link.textContent).toBe('Open Administration')
   // A page of the platform, and not the Guide itself, which also needs no tenant.
   expect(link.getAttribute('href')).toMatch(/^\/admin\//)
 })

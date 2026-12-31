@@ -20,6 +20,7 @@ import { seaweedFSModule } from './seaweedfs/SeaweedFSModule'
 import { redisModule } from './redis/RedisModule'
 import { secretModule } from './secrets/SecretModule'
 import { telemetryModule } from './telemetry/TelemetryModule'
+import { computeProfilesModule } from './compute-profiles/ComputeProfilesModule'
 import { auditModule } from './audit/AuditModule'
 
 // All modules are trusted, statically bundled contributions. This is the only composition root.
@@ -39,6 +40,7 @@ export const appRegistry = createAppRegistry([
   backupsModule,
   telemetryModule,
   auditModule,
+  computeProfilesModule,
   storageModule,
   guideModule,
 ])

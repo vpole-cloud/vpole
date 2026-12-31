@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
-import { inMenu } from '../../test/inMenu'
+import { inAdministrationMenu, inMenu } from '../../test/inMenu'
 import { act, useLayoutEffect, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -207,9 +207,9 @@ const registry = createAppRegistry([
         id: 'storage',
         label: 'Storage',
         path: '/admin/storage',
-        navigation: inMenu,
+        navigation: inAdministrationMenu,
         component: StorageView,
-        access: 'authenticated',
+        access: 'platform',
       },
       {
         id: 'tenant-draft',

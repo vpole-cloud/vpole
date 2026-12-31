@@ -17,12 +17,13 @@ const gamma: typeof alpha = {
   isDefault: false,
 }
 
-/** The tenants each user belongs to. A platform administrator has no access to any of them. */
+/** The tenants each user belongs to. The platform role adds none: only a membership gives access. */
 const memberships = {
   owner: [alpha, beta, gamma],
   viewer: [{ ...alpha, role: 'Viewer' as const }],
   newcomer: [],
   administrator: [],
+  'owner-administrator': [alpha, beta, gamma],
 } satisfies Record<SandboxState['user'], (typeof alpha)[]>
 
 /** The members of Alpha the sandbox can sign in as. */
@@ -87,7 +88,7 @@ export const scenario = (
     isAlpha ? typical : none,
   )
   answerWrites(api, typical)
-  if (state.user === 'administrator') platformReads(api, typical)
+  if (state.user.endsWith('administrator')) platformReads(api, state, typical)
   else
     api.on('GET', /^\/api\/v1\/platform\//, () =>
       problem(403, 'Forbidden', 'This operation needs a platform administrator.'),
