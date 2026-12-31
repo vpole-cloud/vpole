@@ -117,10 +117,13 @@ public sealed class ResourceRegistrationApiTests(
         Assert.Equal(until, await ListedAsync());
 
         var before = await FencesAsync();
+        var events = await EventsAsync();
         await RecordAsync(null);
         Assert.Null(await ListedAsync());
         await RecordAsync(until);
         Assert.Equal(before, await FencesAsync());
+        // Open pages of the group read it again after this event.
+        Assert.Equal(events + 2, await EventsAsync());
 
         Task RecordAsync(DateTime? keptUntilUtc) => InTransactionAsync((services, session) =>
             services.GetRequiredService<RecordResourceRetention>()(
@@ -135,6 +138,10 @@ public sealed class ResourceRegistrationApiTests(
                 (await Client.GetFromJsonAsync<PaginatedResponse<ResourceRegistrationDto>>(
                     $"/api/v1/resource-groups/{group.Id}/resources"))!.Items)
             .KeptUntilUtc;
+
+        Task<long> EventsAsync() => Fixture.DbContext.CountOutboxMessagesAsync(
+            group.TenantId,
+            "pole.resource-groups/v1/resource-registration-updated");
 
         async Task<(long Group, long Registration)> FencesAsync() => (
             (await Fixture.DbContext.ResourceGroups.Find(item => item.Id == group.Id).SingleAsync()).RegistrationFence,

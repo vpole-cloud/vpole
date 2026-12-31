@@ -39,9 +39,12 @@ export function GroupOverview({
         {null}
       </ResourceList>
     )
+  // One that could not be stopped counts with those that need attention, as in the list of problems.
+  const isDeleted = (item: (typeof onMap)[number]) =>
+    Boolean(item.deleted) && tileColor(item) !== 'attention'
   const count = (color: ReturnType<typeof tileColor>) =>
-    onMap.filter((item) => !item.otherGroup && !item.deleted && tileColor(item) === color).length
-  const deleted = onMap.filter((item) => item.deleted).length
+    onMap.filter((item) => !item.otherGroup && !isDeleted(item) && tileColor(item) === color).length
+  const deleted = onMap.filter(isDeleted).length
   const own = onMap.filter((item) => !item.otherGroup).length
   return (
     <>

@@ -203,6 +203,11 @@ function explain(
   const next = deployment?.retryNotBeforeUtc
     ? `tries again at ${shortTime(deployment.retryNotBeforeUtc)}`
     : 'keeps trying'
+  if (keptUntilUtc && deployment?.failureCode === 'SeaweedFSAccessClosing')
+    return {
+      title: `${name} is deleted, but its S3 address is still open`,
+      text: `Its gateway has not stopped yet, so applications may still reach its data. vPole ${next}.`,
+    }
   return {
     title:
       deployment?.desiredOperation === 'Delete'

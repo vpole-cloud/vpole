@@ -17,7 +17,7 @@ import { runs } from './mapModel'
 import { NewResourceMenu } from './NewResourceMenu'
 import type { IsolationScope } from './types'
 import type { GroupContents } from './useGroupContents'
-import { useResourceStates } from './useResourceStates'
+import { erasing, useResourceStates } from './useResourceStates'
 
 /** Every resource of the group, page by page. */
 export function GroupResources({
@@ -119,7 +119,9 @@ export function GroupResources({
                 if (!runs(item.resourceTypeId)) return '—'
                 const status = states.statusOf(item)
                 return status ? (
-                  <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
+                  <StatusBadge tone={status.tone}>
+                    {status === erasing ? 'Being erased' : status.label}
+                  </StatusBadge>
                 ) : (
                   'Not known'
                 )

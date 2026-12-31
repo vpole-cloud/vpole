@@ -663,16 +663,16 @@ describe('a deleted resource whose data is kept', () => {
     ...database('orders', deployment('orders', state)),
     keptUntilUtc,
   })
-  const waits: Partial<ResourceDeploymentState> = {
+  const retried: Partial<ResourceDeploymentState> = {
     status: 'Failed',
-    failureCode: 'SeaweedFSAccessClosing',
-    failedAttempts: 9,
+    failureCode: 'TargetUnavailable',
+    failedAttempts: 1,
     retryable: true,
   }
 
   it.each<[string, string, Partial<ResourceDeploymentState>]>([
     ['Deleted', later, {}],
-    ['Deleted', later, waits],
+    ['Deleted', later, retried],
     ['Deleted, its data is being erased', over, {}],
     ['Deleted, its data is being erased', over, { desiredOperation: 'Delete' }],
   ])('says "%s" when it is kept until %s and its deployment is %j', async (label, until, state) => {
@@ -687,22 +687,67 @@ describe('a deleted resource whose data is kept', () => {
   })
 
   it('says it in the list of all resources too', async () => {
-    resources = [deletedCache(later, waits), { ...deletedCache(over), resourceId: 'old' }]
+    resources = [deletedCache(later, retried), { ...deletedCache(over), resourceId: 'old' }]
     await open('/resource-groups/group/resources')
     const row = (id: string) =>
       main().querySelector(`[data-testid="resource-row-${id}"] .status`)?.textContent
-    expect([row('orders'), row('old')]).toEqual(['Deleted', 'Deleted, its data is being erased'])
+    expect([row('orders'), row('old')]).toEqual(['Deleted', 'Being erased'])
   })
 
-  it('needs attention when it could not be stopped', async () => {
-    resources = [
-      deletedCache(later, { status: 'Failed', failureCode: 'OwnershipConflict', retryable: false }),
-    ]
+  it.each<[string, string, Partial<ResourceDeploymentState>]>([
+    ['is deleted, but it could not be stopped', later, { status: 'Failed', retryable: false }],
+    ['is deleted, but it could not be stopped', later, { ...retried, failedAttempts: 5 }],
+    ['could not be deleted', over, { ...retried, desiredOperation: 'Delete', failedAttempts: 5 }],
+  ])('needs attention and "%s" when it is kept until %s with %j', async (title, until, state) => {
+    resources = [deletedCache(until, { failureCode: 'OwnershipConflict', ...state })]
     await open('/resource-groups/group')
     const attention = main().querySelector('[aria-label="Needs attention"]')!
-    expect(attention.textContent).toContain('orders is deleted, but it could not be stopped')
-    expect(attention.textContent).toContain('Reason: OwnershipConflict.')
+    expect(attention.textContent).toContain(`orders ${title}`)
+    expect(attention.textContent).toContain(`Reason: ${state.failureCode ?? 'OwnershipConflict'}.`)
   })
+
+  it('counts one that could not be stopped with those that need attention', async () => {
+    connections = []
+    resources = [
+      deletedCache(later, { status: 'Failed', failureCode: 'OwnershipConflict', retryable: false }),
+      { ...deletedCache(later), resourceId: 'old', displayName: 'old' },
+      ...Array.from({ length: 40 }, (_, index) => service(`service-${index}`)),
+    ]
+    await open('/resource-groups/group')
+    expect(main().textContent).toContain('42 resources: 1 need attention')
+    expect(main().textContent).toContain(', 1 deleted.')
+  })
+
+  it.each<[string | null, string, Partial<ResourceDeploymentState>]>([
+    [null, later, { failureCode: 'SeaweedFSAccessClosing', failedAttempts: 4 }],
+    [
+      'its S3 address is still open',
+      later,
+      { failureCode: 'SeaweedFSAccessClosing', failedAttempts: 5 },
+    ],
+    // A normal erasure takes that many steps.
+    [
+      null,
+      over,
+      { failureCode: 'SeaweedFSStorageCleanup', desiredOperation: 'Delete', failedAttempts: 5 },
+    ],
+    ['could not be deleted', over, { desiredOperation: 'Delete', retryable: false }],
+  ])(
+    'names the problem %j of a SeaweedFS that is kept until %s with %j',
+    async (title, until, state) => {
+      connections = []
+      resources = [
+        { ...deletedCache(until, { ...retried, ...state }), resourceTypeId: 'pole/seaweedfs' },
+      ]
+      await open('/resource-groups/group')
+      const attention = main().querySelector('[aria-label="Needs attention"]')
+      if (title) expect(attention?.textContent).toContain(title)
+      else {
+        expect(attention).toBeNull()
+        expect(tile('orders')).toContain('Deleted')
+      }
+    },
+  )
 })
 
 it('shows every problem in its place', async () => {

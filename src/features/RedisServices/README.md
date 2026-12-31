@@ -207,17 +207,17 @@ Each capability file keeps three closely related elements together when applicab
 
 The current capability surface is:
 
-| Capability              | Responsibility                                                  | Mongo dependencies                                              |
-| ----------------------- | --------------------------------------------------------------- | --------------------------------------------------------------- |
-| `LoadRedisById`         | Tenant-scoped lookup by resource ID                             | Redis collection                                                |
-| `LoadRedisByName`       | Tenant-scoped lookup by technical name                          | Redis collection                                                |
-| `ReloadRedis`           | The same revision again, inside the command's transaction       | Redis collection                                                |
-| `LoadRedisPage`         | Read-scope filtering and pagination                             | Redis collection                                                |
-| `PersistCreatedRedis`   | Insert resource and enqueue its created event                   | Redis collection, outbox writer                                 |
-| `PersistUpdatedRedis`   | Revision-fenced replacement and updated event                   | Redis collection, outbox writer                                 |
-| `BeginRedisDeletion`    | Revision-fenced transition to deleting                          | Redis collection                                                |
-| `RedisRetentionJob`     | Transition to purging and removal of the placement              | Redis/deployment collections, transaction runner, outbox writer |
-| `FinalizeRedisDeletion` | Delete completed resource/deployments and enqueue deleted event | Redis/deployment collections, transaction runner, outbox writer |
+| Capability              | Responsibility                                                   | Mongo dependencies                                              |
+| ----------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------- |
+| `LoadRedisById`         | Tenant-scoped lookup by resource ID                              | Redis collection                                                |
+| `LoadRedisByName`       | Tenant-scoped lookup by technical name                           | Redis collection                                                |
+| `ReloadRedis`           | The same revision again, inside the command's transaction        | Redis collection                                                |
+| `LoadRedisPage`         | Read-scope filtering and pagination                              | Redis collection                                                |
+| `PersistCreatedRedis`   | Insert resource and enqueue its created event                    | Redis collection, outbox writer                                 |
+| `PersistUpdatedRedis`   | Revision-fenced replacement and updated event                    | Redis collection, outbox writer                                 |
+| `BeginRedisDeletion`    | Revision-fenced transition to deleting, kept date, updated event | Redis collection, resource registration, outbox writer          |
+| `RedisRetentionJob`     | Transition to purging and removal of the placement               | Redis/deployment collections, transaction runner, outbox writer |
+| `FinalizeRedisDeletion` | Delete completed resource/deployments and enqueue deleted event  | Redis/deployment collections, transaction runner, outbox writer |
 
 `RedisFilters` is the pure foundation shared by these operations:
 

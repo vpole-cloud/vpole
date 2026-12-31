@@ -21,9 +21,17 @@ const rereadAfter = 10000
 /** Without a newer answer, an observation says nothing about the present after this time. */
 const staleAfter = 150000
 
+/**
+ * The erasure of a SeaweedFS reports each wait for one of its steps as a failed attempt. When all is well it can reach
+ * the number that the console warns from. #500 gives such a wait its own state.
+ */
+const isErasingSeaweedFS = ({ resourceTypeId, deployment }: ResourceRegistration) =>
+  resourceTypeId === 'pole/seaweedfs' && deployment?.desiredOperation === 'Delete'
+
 const startedNow = (changes: string) => ({ changes, startedAt: Date.now() })
 const deleted: DeploymentStatus = { kind: 'normal', label: 'Deleted', tone: 'neutral' }
-const erasing: DeploymentStatus = {
+/** The list of a group has room only for a part of its words. */
+export const erasing: DeploymentStatus = {
   kind: 'normal',
   label: 'Deleted, its data is being erased',
   tone: 'neutral',
@@ -117,9 +125,10 @@ export function useResourceStates({
     )
   const statusOf = (resource: ResourceRegistration): DeploymentStatus | null => {
     if (resource.keptUntilUtc) {
-      // Only a failure that vPole does not retry needs somebody: the resource can go on running.
+      // A stop or an erasure that keeps failing needs somebody: the resource can go on running.
       const stop = resource.deployment && deploymentStatus(resource.deployment)
       if (stop?.kind === 'failed') return stop
+      if (stop?.tone === 'warning' && !isErasingSeaweedFS(resource)) return stop
       return Date.parse(resource.keptUntilUtc) > now ? deleted : erasing
     }
     if (!resource.deployment) return null
