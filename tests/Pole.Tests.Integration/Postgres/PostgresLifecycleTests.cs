@@ -37,7 +37,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Postgres;
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class PostgresLifecycleTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedMediatorIntegrationTestBase(fixture)

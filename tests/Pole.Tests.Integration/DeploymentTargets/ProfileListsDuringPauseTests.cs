@@ -17,7 +17,6 @@ using Xunit;
 namespace Pole.Tests.Integration.DeploymentTargets;
 
 /// <summary>What already runs can change its profile or grow during a pause, so tenants still see the profiles.</summary>
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class ProfileListsDuringPauseTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture, IntegrationSchemaProfile.Catalogs)

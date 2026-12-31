@@ -19,7 +19,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.GitProviders;
 
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class GitHubWebhookTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)

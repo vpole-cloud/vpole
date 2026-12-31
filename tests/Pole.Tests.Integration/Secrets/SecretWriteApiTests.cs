@@ -23,7 +23,6 @@ using Xunit;
 namespace Pole.Tests.Integration.Secrets;
 
 /// <summary>Changes of a Secret by its name: which version they need, what each refusal says, and that none has a value.</summary>
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class SecretWriteApiTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)

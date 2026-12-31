@@ -9,7 +9,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Database;
 
-[Collection(IntegrationTestCollection.Global)]
 public sealed class NativeMongoTypeFilterTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

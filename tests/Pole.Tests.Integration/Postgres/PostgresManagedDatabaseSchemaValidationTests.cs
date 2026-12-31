@@ -12,7 +12,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Postgres;
 
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class PostgresManagedDatabaseSchemaValidationTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

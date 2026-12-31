@@ -28,7 +28,6 @@ using Xunit;
 namespace Pole.Tests.Integration.GitOps;
 
 /// <summary>The deletion of an instance by a user and by Git, and what happens to its connections.</summary>
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class SeaweedFSDeletionTests(
     MongoReplicaSetFixture fixture
 ) : SeaweedFSCommandTestBase(fixture)

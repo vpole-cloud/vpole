@@ -14,7 +14,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
 
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class HostnameBindingGitOpsGlobalTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedDeclarativePipelineTestBase(fixture)

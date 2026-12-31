@@ -27,7 +27,6 @@ using Xunit;
 namespace Pole.Tests.Integration.Tenants;
 
 /// <summary>Assigning roles in single resource groups to members and invitations.</summary>
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class ResourceGroupRoleAssignmentTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)

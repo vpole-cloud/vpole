@@ -26,6 +26,9 @@ public sealed class TestDatabaseScope(
 
     public IMongoDatabase Database { get; } = database;
 
+    /// <summary>False while the database can still be on the server, also after a drop that failed.</summary>
+    public bool IsDropped { get; private set; }
+
     public IntegrationSchemaProfile SchemaProfile { get; } = Enum.IsDefined(schemaProfile)
         ? schemaProfile
         : throw new ArgumentOutOfRangeException(nameof(schemaProfile));
@@ -43,6 +46,7 @@ public sealed class TestDatabaseScope(
         using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var timing = new TestTimings(GetType(), fixture: true).Measure("fixture.database.drop");
         await Client.DropDatabaseAsync(Database.DatabaseNamespace.DatabaseName, cleanup.Token);
+        IsDropped = true;
     }
 
     public Task PrepareAsync()

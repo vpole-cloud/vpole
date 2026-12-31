@@ -20,7 +20,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.GitProviders;
 
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class GitProviderApiTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)

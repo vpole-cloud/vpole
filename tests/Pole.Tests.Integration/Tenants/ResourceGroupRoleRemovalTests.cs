@@ -17,7 +17,6 @@ using Xunit;
 namespace Pole.Tests.Integration.Tenants;
 
 /// <summary>A deleted resource group ends the roles assigned in it, once, and nothing else.</summary>
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class ResourceGroupRoleRemovalTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedMediatorIntegrationTestBase(fixture, IntegrationSchemaProfile.Identity)

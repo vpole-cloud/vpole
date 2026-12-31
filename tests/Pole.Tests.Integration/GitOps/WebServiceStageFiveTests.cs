@@ -185,7 +185,6 @@ public sealed class WebServiceStageFiveTests(
     }
 }
 
-[Collection(IntegrationTestCollection.Global)]
 public sealed class WebServiceStageFiveGlobalTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedDeclarativePipelineTestBase(fixture)

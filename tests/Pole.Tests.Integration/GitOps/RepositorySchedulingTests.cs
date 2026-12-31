@@ -14,7 +14,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
 
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class RepositorySchedulingGlobalTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedDeclarativePipelineTestBase(fixture)

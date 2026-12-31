@@ -159,7 +159,6 @@ public sealed class SearchReadScopeFilterTests
 ///     operational-status document before its snapshot, stores <c>ResourceGroupId: null</c>: only all-groups access
 ///     matches it.
 /// </summary>
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class SearchReadScopeFilterMongoTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

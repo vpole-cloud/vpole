@@ -17,7 +17,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.GitProviders;
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class GitProviderIdentityTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedMediatorIntegrationTestBase(fixture)

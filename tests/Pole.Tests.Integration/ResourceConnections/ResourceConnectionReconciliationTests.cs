@@ -23,7 +23,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.ResourceConnections;
 
-[Collection(IntegrationTestCollection.Global)]
 public sealed class ResourceConnectionReconciliationTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

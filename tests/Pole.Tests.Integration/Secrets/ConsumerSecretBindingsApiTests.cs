@@ -285,7 +285,6 @@ public sealed class ConsumerSecretBindingsApiTests(
         Fixture.Database.GetCollection<SecretProjection>("SecretProjections");
 }
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class ConsumerSecretBindingsIndexTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

@@ -25,7 +25,6 @@ using Xunit;
 namespace Pole.Tests.Integration.GitOps;
 
 /// <summary>A user and a declaration change a Secret in the same way, or are refused for the same reason.</summary>
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class SecretCommandTests(
     MongoReplicaSetFixture fixture
 ) : SecretCommandTestBase(fixture)

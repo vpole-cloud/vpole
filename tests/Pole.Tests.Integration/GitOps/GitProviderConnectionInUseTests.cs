@@ -16,7 +16,6 @@ using Xunit;
 namespace Pole.Tests.Integration.GitOps;
 
 /// <summary>Disconnect of a GitHub connection that GitOps sources read through.</summary>
-[Collection(IntegrationTestCollection.Global3)]
 public sealed partial class GitProviderConnectionInUseTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedRepositorySourceApiTestBase(fixture)

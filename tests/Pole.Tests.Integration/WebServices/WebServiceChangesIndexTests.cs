@@ -17,7 +17,6 @@ using Xunit;
 namespace Pole.Tests.Integration.WebServices;
 
 /// <summary>No page of the changes reads more of either history than it needs, however long the history is.</summary>
-[Collection(IntegrationTestCollection.Global)]
 public sealed class WebServiceChangesIndexTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

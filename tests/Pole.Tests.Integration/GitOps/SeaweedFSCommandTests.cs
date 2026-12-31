@@ -25,7 +25,6 @@ using Xunit;
 namespace Pole.Tests.Integration.GitOps;
 
 /// <summary>What the commands refuse, and which PostgreSQL cluster they write for a user and for Git.</summary>
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class SeaweedFSCommandTests(
     MongoReplicaSetFixture fixture
 ) : SeaweedFSCommandTestBase(fixture)

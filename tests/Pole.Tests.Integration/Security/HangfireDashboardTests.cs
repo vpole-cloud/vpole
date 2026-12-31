@@ -24,7 +24,7 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Security;
 
-[Collection(IntegrationTestCollection.Global2)]
+[Collection(IntegrationTestCollection.HangfireLogging)]
 public sealed class HangfireDashboardTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

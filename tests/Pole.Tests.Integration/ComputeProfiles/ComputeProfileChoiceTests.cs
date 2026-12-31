@@ -11,7 +11,6 @@ using Xunit;
 namespace Pole.Tests.Integration.ComputeProfiles;
 
 /// <summary>What a command gets for the compute profile it chose, by name, by accepted ID or by default.</summary>
-[Collection(IntegrationTestCollection.Global)]
 public sealed class ComputeProfileChoiceTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

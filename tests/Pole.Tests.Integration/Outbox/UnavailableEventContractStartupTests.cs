@@ -12,7 +12,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Outbox;
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class UnavailableEventContractStartupTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)

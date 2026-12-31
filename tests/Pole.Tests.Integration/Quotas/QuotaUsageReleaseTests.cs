@@ -14,7 +14,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Quotas;
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class QuotaUsageReleaseTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedMediatorIntegrationTestBase(fixture)

@@ -16,7 +16,6 @@ using Xunit;
 namespace Pole.Tests.Integration.ResourceGroups;
 
 /// <summary>A verification keeps the cell serving until its failure is confirmed.</summary>
-[Collection(IntegrationTestCollection.Global)]
 public sealed class RuntimeCellVerificationAttemptTests(
     MongoReplicaSetFixture fixture
 ) : RuntimeCellLifecycleTestBase(fixture, true), IIsolatedIntegrationTest

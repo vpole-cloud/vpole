@@ -14,7 +14,7 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Database;
 
-[Collection(IntegrationTestCollection.Global2)]
+[Collection(IntegrationTestCollection.HangfireLogging)]
 public sealed class HangfireDatabaseTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

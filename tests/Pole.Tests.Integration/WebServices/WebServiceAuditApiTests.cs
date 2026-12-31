@@ -17,7 +17,6 @@ using JsonContent = System.Net.Http.Json.JsonContent;
 
 namespace Pole.Tests.Integration.WebServices;
 
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class WebServiceAuditApiTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)

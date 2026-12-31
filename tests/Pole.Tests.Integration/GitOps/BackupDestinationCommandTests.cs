@@ -21,7 +21,6 @@ using Xunit;
 namespace Pole.Tests.Integration.GitOps;
 
 /// <summary>A user and a declaration change a backup destination in the same way, or are refused for the same reason.</summary>
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class BackupDestinationCommandTests(
     MongoReplicaSetFixture fixture
 ) : BackupCommandTestBase(fixture)

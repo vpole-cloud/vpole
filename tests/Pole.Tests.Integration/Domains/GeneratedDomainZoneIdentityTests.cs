@@ -17,7 +17,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Domains;
 
-[Collection(IntegrationTestCollection.Name)]
 public sealed class GeneratedDomainZoneIdentityTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

@@ -15,7 +15,6 @@ using Xunit;
 namespace Pole.Tests.Integration.GitOps;
 
 /// <summary>What a web service cannot do while its variables use a suspended connection.</summary>
-[Collection(IntegrationTestCollection.Global)]
 public sealed class SuspendedConnectionDeploymentTests(
     MongoReplicaSetFixture fixture
 ) : SeaweedFSCommandTestBase(fixture)

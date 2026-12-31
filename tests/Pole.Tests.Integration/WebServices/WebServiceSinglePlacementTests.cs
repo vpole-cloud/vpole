@@ -21,7 +21,6 @@ namespace Pole.Tests.Integration.WebServices;
 ///     No request can ask for a second placement, so these tests call the placement capability directly: storage has to
 ///     refuse it whatever a caller does.
 /// </summary>
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class WebServiceSinglePlacementTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedMediatorIntegrationTestBase(fixture)

@@ -22,7 +22,6 @@ using Xunit;
 namespace Pole.Tests.Integration.GitOps;
 
 /// <summary>Only a user supplies the values of a Secret, and nothing but the encrypted version ever holds them.</summary>
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class SecretValueCommandTests(
     MongoReplicaSetFixture fixture
 ) : SecretCommandTestBase(fixture)

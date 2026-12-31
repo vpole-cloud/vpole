@@ -36,7 +36,6 @@ namespace Pole.Tests.Integration.GitOps;
 ///     A cluster that takes nothing new still accepts a new commit for what already runs there, as REST does. What is
 ///     applied to Kubernetes, and when, stays the decision of the reconciler.
 /// </summary>
-[Collection(IntegrationTestCollection.Global)]
 public sealed class ExistingResourcesDuringPauseTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedDeclarativePipelineTestBase(fixture)

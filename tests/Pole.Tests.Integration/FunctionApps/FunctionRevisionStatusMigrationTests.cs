@@ -12,7 +12,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.FunctionApps;
 
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class FunctionRevisionStatusMigrationTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

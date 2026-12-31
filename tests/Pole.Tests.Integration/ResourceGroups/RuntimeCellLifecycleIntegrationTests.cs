@@ -183,7 +183,6 @@ public sealed class RuntimeCellLifecycleIntegrationTests(
     }
 }
 
-[Collection(IntegrationTestCollection.Global)]
 public sealed class RuntimeCellRecoveryIntegrationTests(
     MongoReplicaSetFixture fixture
 ) : RuntimeCellLifecycleTestBase(fixture, true), IIsolatedIntegrationTest

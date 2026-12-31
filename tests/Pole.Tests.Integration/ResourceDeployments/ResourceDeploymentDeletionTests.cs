@@ -27,7 +27,6 @@ using Xunit;
 namespace Pole.Tests.Integration.ResourceDeployments;
 
 /// <summary>The network policies of a deployment across its apply and deletion, with the stored fences.</summary>
-[Collection(IntegrationTestCollection.Global)]
 public sealed class ResourceDeploymentDeletionTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

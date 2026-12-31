@@ -23,7 +23,6 @@ namespace Pole.Tests.Integration.GitOps;
 ///     A user creates a cluster in one step, with the password in the request. A declaration needs several, because a
 ///     Secret gives its password. Both end in the same state, and both are refused for the same reasons.
 /// </summary>
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class PostgresCreationTests(
     MongoReplicaSetFixture fixture
 ) : PostgresCommandTestBase(fixture)

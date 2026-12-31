@@ -26,7 +26,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Tenants;
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class TenantInvitationTransactionTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedMediatorIntegrationTestBase(fixture, IntegrationSchemaProfile.Identity)

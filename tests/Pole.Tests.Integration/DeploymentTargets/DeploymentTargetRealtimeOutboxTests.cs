@@ -24,7 +24,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.DeploymentTargets;
 
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class DeploymentTargetRealtimeOutboxTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

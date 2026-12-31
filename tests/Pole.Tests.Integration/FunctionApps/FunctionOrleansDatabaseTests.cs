@@ -22,7 +22,6 @@ using TestResourceScope = Pole.Testing.TestResourceScope;
 
 namespace Pole.Tests.Integration.FunctionApps;
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class FunctionOrleansDatabaseTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture), IDisposable

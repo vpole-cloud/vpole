@@ -15,7 +15,6 @@ using Xunit;
 namespace Pole.Tests.Integration.ComputeProfiles;
 
 /// <summary>What a platform administrator learns about the use of a profile, without access to any tenant.</summary>
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class ComputeProfileUsageApiTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)

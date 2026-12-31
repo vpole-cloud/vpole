@@ -36,7 +36,6 @@ using Xunit;
 namespace Pole.Tests.Integration.GitOps;
 
 /// <summary>The newest configuration again as a new revision: what it repeats, why it helps, and when it is refused.</summary>
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class FunctionRedeployTests(
     MongoReplicaSetFixture fixture
 ) : FunctionCommandTestBase(fixture)

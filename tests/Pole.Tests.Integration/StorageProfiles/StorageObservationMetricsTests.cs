@@ -28,7 +28,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.StorageProfiles;
 
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class StorageObservationReadMetricsTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture, IntegrationSchemaProfile.StorageObservation)
@@ -139,7 +138,6 @@ public sealed class StorageObservationReadMetricsTests(
     }
 }
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class StorageObservationOwnerMetricsTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

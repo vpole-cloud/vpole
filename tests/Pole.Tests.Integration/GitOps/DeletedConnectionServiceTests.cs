@@ -15,7 +15,6 @@ using Xunit;
 namespace Pole.Tests.Integration.GitOps;
 
 /// <summary>A connection from Git whose service was deleted. A deleted service keeps its placement.</summary>
-[Collection(IntegrationTestCollection.Global)]
 public sealed class DeletedConnectionServiceTests(
     MongoReplicaSetFixture fixture
 ) : ResourceCommandParityTestBase(fixture)

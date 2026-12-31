@@ -40,7 +40,6 @@ using static Pole.Tests.Integration.FunctionApps.FunctionDeploymentStates;
 namespace Pole.Tests.Integration.ResourceGroups;
 
 /// <summary>Features that use a cell do not notice that it is being verified.</summary>
-[Collection(IntegrationTestCollection.Global)]
 public sealed class RuntimeCellVerificationReaderTests(
     MongoReplicaSetFixture fixture
 ) : RuntimeCellLifecycleTestBase(fixture, true), IIsolatedIntegrationTest

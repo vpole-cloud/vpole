@@ -18,7 +18,6 @@ using Xunit;
 namespace Pole.Tests.Integration.WebServices;
 
 /// <summary>A service that was stored before its name was checked cannot be applied, but it can be deleted.</summary>
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class WebServiceStoredNameTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedMediatorIntegrationTestBase(fixture)

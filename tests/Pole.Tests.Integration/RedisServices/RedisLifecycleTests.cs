@@ -29,7 +29,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.RedisServices;
 
-[Collection(IntegrationTestCollection.Global)]
 public sealed class RedisLifecycleTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedMediatorIntegrationTestBase(fixture)

@@ -10,7 +10,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.ResourceDeployments;
 
-[Collection(IntegrationTestCollection.Global)]
 public sealed class ResourceDeploymentSchemaValidationTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

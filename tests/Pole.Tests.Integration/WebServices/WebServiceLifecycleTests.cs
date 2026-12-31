@@ -37,7 +37,6 @@ using Xunit.Sdk;
 
 namespace Pole.Tests.Integration.WebServices;
 
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class WebServiceLifecycleTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedMediatorIntegrationTestBase(fixture)
