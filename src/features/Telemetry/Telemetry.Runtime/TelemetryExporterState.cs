@@ -21,7 +21,8 @@ internal sealed record AppliedTelemetryDestination(
     long SettingsSince = 0
 );
 
-internal sealed record TelemetryDestinationSignals(
+/// <summary>The signals that the exporter sends to a destination.</summary>
+public sealed record TelemetryDestinationSignals(
     bool Logs,
     bool Metrics,
     bool Traces

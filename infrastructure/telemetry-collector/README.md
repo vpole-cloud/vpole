@@ -87,9 +87,12 @@ vPole creates everything in the namespace of the exporter. Its settings are in t
 | `StorageGib`            | `20`                     | Volume of each of the two pods                                     |
 
 - **Storage.** Every signal of a destination needs 24 MiB on each volume, so 20 GiB hold about 280 destinations with all three
-  signals. When there is no room, the newest destinations are left out and the others go on. The storage settings apply only
-  when vPole creates the exporter: Kubernetes does not change the volumes of an existing one. For another size, delete the
-  StatefulSet `vpole-telemetry-exporter`. Its volumes and the data that waits there go with it, and vPole creates it again.
+  signals. When there is no room, the newest destinations are left out and the others go on. Groups in which no
+  service follows the default take only spare room: a signal that only they would send has a queue while every queue on the
+  volume can have 64 MiB, about 35 destinations with all three signals on 20 GiB. Beyond that vPole leaves the signal out
+  without a report, until a service follows the default. The storage settings apply only when vPole creates the exporter:
+  Kubernetes does not change the volumes of an existing one. For another size, delete the StatefulSet
+  `vpole-telemetry-exporter`. Its volumes and the data that waits there go with it, and vPole creates it again.
 - **Changes** of destinations, bindings and credentials reach the exporter together, after ten quiet seconds and at most a
   minute after the first one. Its pods are replaced one at a time, at most every two minutes.
 - **A rollout** takes about two minutes. The second old pod stays until the first new one has been ready for 45 seconds,
@@ -151,9 +154,15 @@ vPole creates everything in the namespace of the exporter. Its settings are in t
     - the DNS server of the cluster keeps answers for more than about ten seconds;
     - a rollout is not finished after five minutes, and the next one starts;
     - wrong settings of a destination stop a new pod, and vPole replaces the pods again without that destination;
-    - both pods have just restarted, for example with the whole cluster, and a rollout starts within 45 seconds.
-- **New service:** the exporter drops data of a service that its configuration does not know yet. Everything that a new
-  service writes before the next rollout is lost, and most of it until the second pod is replaced.
+    - a pod is not ready or has just restarted, and a rollout starts within 45 seconds.
+- **New service:** when the exporter already knows the default of the group, it delivers from the first line. A new service
+  that sends nothing or has its own destination is an exception for the exporter only after the next rollout. Until then,
+  usually for one or two minutes, its data goes to the default of its group. The first data of a new service is lost when:
+    - its group has no default, and it has its own destination;
+    - the default was chosen just before, and the exporter does not have it yet;
+    - the destination of the default cannot be used, for example because of its settings or credentials;
+    - it is the first one that follows the default, and the volume had [no spare room](#exporter) for it, or the group is not
+      among the 100 oldest with a default in its tenant and the 2,000 oldest of all tenants. Nothing reports this case before.
 - **Exporter killed:** nothing that it accepted was lost in tests. A request that it was reading is sent again.
 - **Exporter not reachable:** logs wait in their files until Kubernetes rotates them, also when the agent is replaced
   meanwhile. The agent keeps metrics for up to two minutes. An application that sends OTLP gets an error after some

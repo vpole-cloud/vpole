@@ -40,6 +40,12 @@ For one service, choose **Change** or **Choose a destination** under **Telemetry
 
 A change restarts nothing. It can take a few minutes until the data arrives at the new place.
 
+A new service in a group with a default sends to it from its first line. When you have just chosen the default, wait one or
+two minutes before you create the service: vPole has to apply the default first.
+
+A new service also sends to the default of its group when you choose **Own destination** or **Nowhere** for it, until vPole
+has applied your choice. This usually takes one or two minutes. If the group has no default, the first data of a new service with its own destination is lost.
+
 ## What is sent
 
 - **Logs**: what the containers write to their output.

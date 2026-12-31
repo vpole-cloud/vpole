@@ -341,6 +341,7 @@ public sealed class TelemetryDeliveryReaderTests
                     []),
                 new TelemetryDestinationCredentials(1, ImmutableDictionary<string, string>.Empty, null),
                 new TelemetryExporterResources([Id(10_000 + index)], [], []))),
+            [],
             10L << 30,
             TelemetryExporterHistory.None);
         using var client = cluster.CreateClient();

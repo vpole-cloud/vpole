@@ -207,7 +207,7 @@ public sealed class TelemetryExporterReconciler(
         var destinations = new List<TelemetryExporterDestination>();
         var revisions = new Dictionary<string, long>(StringComparer.Ordinal);
         var denied = new List<string>();
-        foreach (var route in routes)
+        foreach (var route in routes.Destinations)
         {
             var id = route.Destination.DestinationId;
             TelemetryDestinationCredentials? credentials;
@@ -237,13 +237,20 @@ public sealed class TelemetryExporterReconciler(
                     new TelemetryExporterResources(
                         route.LogResourceIds,
                         route.MetricResourceIds,
-                        route.TraceResourceIds)));
+                        route.TraceResourceIds),
+                    new TelemetryExporterGroups(
+                        route.TenantId,
+                        route.LogGroupIds,
+                        route.MetricGroupIds,
+                        route.TraceGroupIds,
+                        route.FollowedGroupIds)));
         }
 
         state = state.Revoke(revisions.Keys);
         var storage = StorageBytes(statefulSet, settings);
         var configuration = TelemetryExporterConfiguration.Create(
             destinations,
+            routes.OwnChoiceResourceIds,
             storage,
             await HistoryAsync(cluster, state, destinations, revisions, ct));
         state = state with
@@ -278,13 +285,6 @@ public sealed class TelemetryExporterReconciler(
             return new TelemetryExporterPassResult(false, state.Ready);
         }
 
-        var signals = destinations.ToDictionary(
-            destination => destination.DestinationId,
-            destination => new TelemetryDestinationSignals(
-                !destination.Resources.Logs.IsEmpty,
-                !destination.Resources.Metrics.IsEmpty,
-                !destination.Resources.Traces.IsEmpty),
-            StringComparer.Ordinal);
         state = state.Start(
             content,
             configuration.Entries.ToImmutableSortedDictionary(
@@ -292,7 +292,7 @@ public sealed class TelemetryExporterReconciler(
                 entry => new AppliedTelemetryDestination(
                     revisions[entry.Key],
                     entry.Value.Fingerprint(),
-                    signals[entry.Key])),
+                    configuration.SignalsOf[entry.Key])),
             now);
         // First of all: the write fails when another server has started a revision.
         await cluster.WriteStateAsync(stored, state, ct);

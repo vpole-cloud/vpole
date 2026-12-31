@@ -241,6 +241,28 @@ internal sealed class TelemetryTestSetup(
         return id;
     }
 
+    internal static async Task UnregisterServiceAsync(
+        FeatureTestHost host,
+        string groupId,
+        string id,
+        string tenantId)
+    {
+        await using var scope = host.Services.CreateAsyncScope();
+        await scope.ServiceProvider
+            .GetRequiredService<MongoRunTransaction>()
+            .InvokeOutcomeAsync<bool>(async (transaction, ct) =>
+            {
+                var outcome = await scope.ServiceProvider
+                    .GetRequiredService<IResourceRegistrar>()
+                    .UnregisterAsync(
+                        new(tenantId, groupId, ResourceTypeId.Create(TestTelemetryService.Bindable), id),
+                        transaction.Session,
+                        ct);
+                Assert.IsType<ResourceUnregistered>(outcome.Value);
+                return transaction.Commit(true);
+            });
+    }
+
     /// <summary>Which of the requested keys the destination may read: all of them, or none.</summary>
     internal static async Task<bool> CanReadAsync(
         FeatureTestHost host,

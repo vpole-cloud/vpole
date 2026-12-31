@@ -17,18 +17,37 @@ public sealed record TelemetryExporterResources(
     ImmutableArray<string> Traces
 );
 
+/// <summary>
+///     The groups whose default is a destination, for each signal. The exporter also sends it data of resources that it does
+///     not know, so a new resource loses nothing.
+/// </summary>
+/// <param name="TenantId">The tenant of the destination. Only its data can match.</param>
+/// <param name="Logs">IDs of the groups that send their logs.</param>
+/// <param name="Metrics">IDs of the groups that send their metrics.</param>
+/// <param name="Traces">IDs of the groups that send their traces.</param>
+/// <param name="Followed">Those of the groups in which a resource follows the default. The others only wait for one.</param>
+public sealed record TelemetryExporterGroups(
+    string TenantId,
+    ImmutableArray<string> Logs,
+    ImmutableArray<string> Metrics,
+    ImmutableArray<string> Traces,
+    ImmutableArray<string> Followed
+);
+
 /// <summary>One destination of any tenant, with everything that the exporter needs to send data there.</summary>
 /// <param name="DestinationId">ID of the destination.</param>
 /// <param name="Connection">Where and how data is sent.</param>
 /// <param name="Credentials">
 ///     Null while they cannot be decrypted. The exporter then keeps the settings that it already has.
 /// </param>
-/// <param name="Resources">Resources whose data goes to the destination.</param>
+/// <param name="Resources">Resources that have chosen the destination themselves.</param>
+/// <param name="Groups">Null when no group uses the destination.</param>
 public sealed record TelemetryExporterDestination(
     string DestinationId,
     ExternalTelemetryConnection Connection,
     TelemetryDestinationCredentials? Credentials,
-    TelemetryExporterResources Resources
+    TelemetryExporterResources Resources,
+    TelemetryExporterGroups? Groups = null
 );
 
 /// <summary>One exporter of the collector, without its queue.</summary>

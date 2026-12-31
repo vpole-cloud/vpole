@@ -28,7 +28,10 @@ public sealed class ScheduleExporterOnEffectiveDestinationChanged(
         turns.RecordChangeAsync(false, context.CancellationToken);
 }
 
-/// <summary>A new resource can follow the default of its group without a binding of its own.</summary>
+/// <summary>
+///     The first resource that follows a default can need the queues that the exporter had no room for. Every other one finds
+///     the exporter ready, and the turn changes nothing.
+/// </summary>
 public sealed class ScheduleExporterOnResourceRegistered(
     TelemetryExporterTurns turns,
     BindableTelemetryResources bindable

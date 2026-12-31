@@ -20,6 +20,7 @@ public sealed record TelemetryExporterConfiguration(
     IReadOnlyDictionary<string, string> Files,
     IReadOnlyList<string> Queues,
     IReadOnlyDictionary<string, TelemetryExporterEntry> Entries,
+    IReadOnlyDictionary<string, TelemetryDestinationSignals> SignalsOf,
     IReadOnlyList<RejectedTelemetryDestination> Rejected
 )
 {
@@ -28,7 +29,7 @@ public sealed record TelemetryExporterConfiguration(
     public const string TlsDirectory = "/etc/vpole-telemetry/tls";
     public const string StateDirectory = "/var/lib/vpole-telemetry";
 
-    /// <summary>Exporters are split over files of about this size. The signal files grow by about 50 bytes per resource.</summary>
+    /// <summary>Exporters are split over files of about this size. The signal files grow by about 25 bytes per ID.</summary>
     internal const int DestinationsFileCharacters = 512 * 1024;
 
     /// <summary>A queue has to take the largest request of a workload, which is 4 MiB, and more beside it.</summary>
@@ -39,14 +40,28 @@ public sealed record TelemetryExporterConfiguration(
     /// <summary>Destinations refuse requests that are too large, over gRPC those of more than 4 MiB by default.</summary>
     private const int MaximumRequestBytes = 1024 * 1024;
 
+    /// <summary>Groups of one tenant that get a rule before a resource follows their default.</summary>
+    internal const int MaximumGroupsOfTenant = 100;
+
+    /// <summary>The same for all tenants together: about 50 KB in the file of a signal, a twentieth of its limit.</summary>
+    internal const int MaximumGroups = 2_000;
+
     private const string DestinationsFile = "destinations-";
     private const string Queue = "sending_queue";
     private const string Logs = "logs";
     private const string Metrics = "metrics";
     private const string Traces = "traces";
+    private const string ResourceId = "vpole.resource.id";
+    private const string ResourceGroupId = "vpole.resource_group.id";
+    private const string TenantId = "vpole.tenant.id";
+
+    /// <summary>The pipeline of a signal for data that no destination may get.</summary>
+    private const string Dropped = "dropped";
 
     // A full queue needs up to 2.3 times its size on disk, and its file never becomes smaller.
     private const int StorageShare = 3;
+
+    private static readonly string[] Signals = [Logs, Metrics, Traces];
 
     /// <summary>
     ///     The queues that fit on the volume. With a full volume the exporter does not start again once it has to create a
@@ -55,43 +70,61 @@ public sealed record TelemetryExporterConfiguration(
     public static int MaximumQueues(long storageBytes) => (int)(storageBytes / StorageShare / MinimumQueueBytes);
 
     /// <param name="destinations">
-    ///     Destinations of all tenants whose credentials may be used. One without resources is left out.
+    ///     Destinations of all tenants whose credentials may be used. One that no resource and no group uses is left
+    ///     out.
     /// </param>
+    /// <param name="ownChoices">Resources that do not follow the default of their group.</param>
     /// <param name="storageBytes">Size of the volume that holds all queues.</param>
     /// <param name="history">What the exporter used before.</param>
     public static TelemetryExporterConfiguration Create(
         IEnumerable<TelemetryExporterDestination> destinations,
+        IEnumerable<string> ownChoices,
         long storageBytes,
         TelemetryExporterHistory history)
     {
-        var capacity = MaximumQueues(storageBytes);
         var rejected = new List<RejectedTelemetryDestination>();
         var accepted = new List<Exporter>();
         var queues = new List<string>();
-        // IDs begin with their creation time, so a new destination never takes the place of an older one.
-        foreach (var destination in destinations.OrderBy(item => item.DestinationId, StringComparer.Ordinal))
+        var signalsOf = new Dictionary<string, TelemetryDestinationSignals>(StringComparer.Ordinal);
+        Candidate[] ordered =
+        [
+            .. WithGroupLimits([.. destinations])
+                .Select(Candidate.Of)
+                .OrderBy(item => item.Destination.DestinationId, StringComparer.Ordinal),
+        ];
+        var (withRoom, withSpareRoom) = Room(ordered, storageBytes);
+        foreach (var candidate in ordered)
         {
-            var id = Id(destination.DestinationId);
-            var resources = new SortedDictionary<string, string[]>(StringComparer.Ordinal)
-            {
-                [Logs] = Ids(destination.Resources.Logs),
-                [Metrics] = Ids(destination.Resources.Metrics),
-                [Traces] = Ids(destination.Resources.Traces),
-            };
-            string[] signals = [.. resources.Where(signal => signal.Value.Length > 0).Select(signal => signal.Key)];
+            var (destination, resources, groups, used, waiting) = candidate;
+            // Not a problem to report: these signals get their queues with the first resource that follows a group.
+            if (!withSpareRoom.Contains(candidate))
+                foreach (var signal in waiting)
+                    groups[signal] = [];
+            string[] signals = [.. Signals.Where(signal => resources[signal].Length > 0 || groups[signal].Length > 0)];
             if (signals.Length == 0)
                 continue;
 
+            var id = Id(destination.DestinationId);
             var (entry, problem) = Resolve(id, destination, history);
-            if (queues.Count + signals.Length > capacity)
+            if (used.Length > 0 && !withRoom.Contains(candidate))
                 problem = TelemetryDestinationProblem.NoCapacity;
             // Data that already waits stays until the owner repairs the destination, so its queue counts too.
             if (problem != TelemetryDestinationProblem.NoCapacity)
                 queues.AddRange(signals.Select(signal => $"exporter_{entry.Type}_{id}_{signal}"));
             if (problem is { } reason)
+            {
                 rejected.Add(new RejectedTelemetryDestination(id, reason));
-            else
-                accepted.Add(new Exporter(id, entry, resources));
+                continue;
+            }
+
+            accepted.Add(
+                new Exporter(id, entry, resources, destination.Groups is { } own ? Id(own.TenantId) : null, groups));
+            signalsOf.Add(
+                id,
+                new TelemetryDestinationSignals(
+                    signals.Contains(Logs),
+                    signals.Contains(Metrics),
+                    signals.Contains(Traces)));
         }
 
         var queueBytes = Math.Clamp(
@@ -100,12 +133,14 @@ public sealed record TelemetryExporterConfiguration(
             MaximumQueueBytes);
         var files = new Dictionary<string, string>(StringComparer.Ordinal) { ["base.json"] = Base().ToJsonString() };
         AddDestinations(files, accepted, queueBytes);
-        foreach (var signal in (string[])[Logs, Metrics, Traces])
-            files[$"{signal}.json"] = Signal(signal, accepted).ToJsonString();
+        var exceptions = Ids(ownChoices);
+        foreach (var signal in Signals)
+            files[$"{signal}.json"] = Signal(signal, accepted, exceptions).ToJsonString();
         return new TelemetryExporterConfiguration(
             files,
             queues,
             accepted.ToDictionary(exporter => exporter.Id, exporter => exporter.Entry, StringComparer.Ordinal),
+            signalsOf,
             rejected);
     }
 
@@ -124,6 +159,74 @@ public sealed record TelemetryExporterConfiguration(
         }
 
         return entries;
+    }
+
+    /// <summary>
+    ///     All tenants share the file of a signal, and quotas do not limit groups. So a group in which nobody follows the
+    ///     default gets a rule only when it is one of the oldest. Its place does not depend on who follows it: the first
+    ///     resource of a group with a rule then changes nothing, also not for another group.
+    /// </summary>
+    private static IEnumerable<TelemetryExporterDestination> WithGroupLimits(
+        TelemetryExporterDestination[] destinations)
+    {
+        var groups = destinations.Select(item => item.Groups).OfType<TelemetryExporterGroups>().ToArray();
+        // IDs begin with their creation time.
+        var kept = groups.GroupBy(item => item.TenantId, StringComparer.Ordinal)
+            .SelectMany(tenant => tenant.SelectMany(item => item.Logs.Concat(item.Metrics).Concat(item.Traces))
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal)
+                .Take(MaximumGroupsOfTenant))
+            .Order(StringComparer.Ordinal)
+            .Take(MaximumGroups)
+            .Concat(groups.SelectMany(item => item.Followed))
+            .ToHashSet(StringComparer.Ordinal);
+        return destinations.Select(item => item.Groups is { } used
+            ? item with
+            {
+                Groups = used with
+                {
+                    Logs = [.. used.Logs.Where(kept.Contains)],
+                    Metrics = [.. used.Metrics.Where(kept.Contains)],
+                    Traces = [.. used.Traces.Where(kept.Contains)],
+                },
+            }
+            : item);
+    }
+
+    /// <summary>
+    ///     A tenant can create any number of groups with a default, but only as many resources as its quota allows. So a
+    ///     signal that only waits for a first resource gets its queue only while every queue can have its full size. It never
+    ///     makes the queue of another one smaller, and the first resource of its groups then changes nothing.
+    /// </summary>
+    private static (HashSet<Candidate> ForUsed, HashSet<Candidate> ForWaiting) Room(
+        Candidate[] ordered,
+        long storageBytes)
+    {
+        var queues = 0;
+        // IDs begin with their creation time, so a new destination never takes the place of an older one.
+        var used = Take(ordered, item => item.Used.Length, MaximumQueues(storageBytes));
+        var waiting = Take(
+            ordered.Where(item => item.Used.Length == 0 || used.Contains(item)),
+            item => item.Waiting.Length,
+            (int)(storageBytes / StorageShare / MaximumQueueBytes));
+        return (used, waiting);
+
+        HashSet<Candidate> Take(
+            IEnumerable<Candidate> candidates,
+            Func<Candidate, int> size,
+            int capacity)
+        {
+            var taken = new HashSet<Candidate>(ReferenceEqualityComparer.Instance);
+            foreach (var candidate in candidates.Where(item => size(item) > 0))
+            {
+                if (queues + size(candidate) > capacity)
+                    continue;
+                queues += size(candidate);
+                taken.Add(candidate);
+            }
+
+            return taken;
+        }
     }
 
     private static (TelemetryExporterEntry Entry, TelemetryDestinationProblem? Problem) Resolve(
@@ -293,27 +396,42 @@ public sealed record TelemetryExporterConfiguration(
     ///     the destination does, so a full queue drops data of that destination. Without it the agent would get the error
     ///     and send the whole request again, with the data of other destinations in it. Small requests are joined after the
     ///     queue, where a crash cannot lose them.
+    ///     <para>
+    ///         The first condition that matches decides. The groups come last, for resources that the exporter does not know.
+    ///         So a resource with a choice of its own has to be caught before them, also when its destination is left out.
+    ///     </para>
     /// </remarks>
-    private static JsonObject Signal(string signal, List<Exporter> exporters)
+    private static JsonObject Signal(
+        string signal,
+        List<Exporter> exporters,
+        string[] ownChoices)
     {
-        var routed = exporters.Where(exporter => exporter.Resources[signal].Length > 0).ToArray();
+        var chosen = exporters.Where(exporter => exporter.Resources[signal].Length > 0).ToArray();
+        var defaults = exporters.Where(exporter => exporter.Groups[signal].Length > 0).ToArray();
         // An empty routing table is an error, and without a pipeline the senders would keep the data and try again.
-        if (routed.Length == 0)
+        if (chosen.Length == 0 && defaults.Length == 0)
             return Service(new JsonObject { [signal] = Pipeline("otlp", "nop") });
 
         var table = new JsonArray();
         var pipelines = new JsonObject { [signal] = Pipeline("otlp", $"routing/{signal}", "memory_limiter") };
-        foreach (var exporter in routed)
+        foreach (var exporter in chosen)
+            Route(Matches(ResourceId, exporter.Resources[signal]), exporter.Id);
+        string[] dropped = defaults.Length == 0
+            ? []
+            : [.. ownChoices.Except(chosen.SelectMany(exporter => exporter.Resources[signal]), StringComparer.Ordinal)];
+        if (dropped.Length > 0)
         {
-            table.Add(
-                (JsonNode)new JsonObject
-                {
-                    ["condition"] = Literal(
-                        $"IsMatch(resource.attributes[\"vpole.resource.id\"], \"^({string.Join('|', exporter.Resources[signal])})$\")"),
-                    ["pipelines"] = new JsonArray($"{signal}/{exporter.Id}"),
-                });
-            pipelines[$"{signal}/{exporter.Id}"] = Pipeline($"routing/{signal}", exporter.Name, "batch");
+            Route(Matches(ResourceId, dropped), Dropped);
+            pipelines[$"{signal}/{Dropped}"] = Pipeline($"routing/{signal}", "nop");
         }
+
+        // The labels of the pod give both IDs, so nothing leaves its tenant.
+        foreach (var exporter in defaults)
+            Route(
+                $"{Attribute(TenantId)} == \"{exporter.TenantId}\" and {Matches(ResourceGroupId, exporter.Groups[signal])}",
+                exporter.Id);
+        foreach (var exporter in chosen.Union(defaults))
+            pipelines[$"{signal}/{exporter.Id}"] = Pipeline($"routing/{signal}", exporter.Name, "batch");
 
         var configuration = Service(pipelines);
         configuration["connectors"] = new JsonObject
@@ -321,7 +439,19 @@ public sealed record TelemetryExporterConfiguration(
             [$"routing/{signal}"] = new JsonObject { ["table"] = table },
         };
         return configuration;
+
+        void Route(string condition, string pipeline) => table.Add(
+            (JsonNode)new JsonObject
+            {
+                ["condition"] = Literal(condition),
+                ["pipelines"] = new JsonArray($"{signal}/{pipeline}"),
+            });
     }
+
+    private static string Attribute(string name) => $"resource.attributes[\"{name}\"]";
+
+    private static string Matches(string attribute, string[] ids) =>
+        $"IsMatch({Attribute(attribute)}, \"^({string.Join('|', ids)})$\")";
 
     private static JsonObject Service(JsonObject pipelines) =>
         new() { ["service"] = new JsonObject { ["pipelines"] = pipelines } };
@@ -365,10 +495,51 @@ public sealed record TelemetryExporterConfiguration(
         return true;
     }
 
+    /// <summary>A destination with its senders by signal.</summary>
+    /// <param name="Used">Signals that at least one resource sends.</param>
+    /// <param name="Waiting">Other signals, which only groups send in which nobody follows the default.</param>
+    private sealed record Candidate(
+        TelemetryExporterDestination Destination,
+        Dictionary<string, string[]> Resources,
+        Dictionary<string, string[]> Groups,
+        string[] Used,
+        string[] Waiting
+    )
+    {
+        public static Candidate Of(TelemetryExporterDestination destination)
+        {
+            var resources = new Dictionary<string, string[]>(StringComparer.Ordinal)
+            {
+                [Logs] = Ids(destination.Resources.Logs),
+                [Metrics] = Ids(destination.Resources.Metrics),
+                [Traces] = Ids(destination.Resources.Traces),
+            };
+            var groups = new Dictionary<string, string[]>(StringComparer.Ordinal)
+            {
+                [Logs] = Ids(destination.Groups?.Logs ?? []),
+                [Metrics] = Ids(destination.Groups?.Metrics ?? []),
+                [Traces] = Ids(destination.Groups?.Traces ?? []),
+            };
+            var followed = Ids(destination.Groups?.Followed ?? []).ToHashSet(StringComparer.Ordinal);
+            string[] used =
+            [
+                .. Signals.Where(signal => resources[signal].Length > 0 || groups[signal].Any(followed.Contains)),
+            ];
+            return new Candidate(
+                destination,
+                resources,
+                groups,
+                used,
+                [.. Signals.Where(signal => groups[signal].Length > 0).Except(used)]);
+        }
+    }
+
     private sealed record Exporter(
         string Id,
         TelemetryExporterEntry Entry,
-        IReadOnlyDictionary<string, string[]> Resources
+        IReadOnlyDictionary<string, string[]> Resources,
+        string? TenantId,
+        IReadOnlyDictionary<string, string[]> Groups
     )
     {
         public string Name => $"{Entry.Type}/{Id}";

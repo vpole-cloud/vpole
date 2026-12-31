@@ -11,7 +11,10 @@ using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Configurations;
 using Pole.Features.Telemetry.Contracts;
@@ -52,6 +55,7 @@ public sealed class TelemetryExporterImageTests
     {
         var configuration = TelemetryExporterConfiguration.Create(
             Destinations(),
+            [],
             10L << 30,
             TelemetryExporterHistory.None);
         Assert.Empty(configuration.Rejected);
@@ -91,6 +95,7 @@ public sealed class TelemetryExporterImageTests
     {
         var configuration = TelemetryExporterConfiguration.Create(
             Destinations(),
+            [],
             10L << 30,
             TelemetryExporterHistory.None);
         var guilty = configuration.Entries
@@ -175,6 +180,7 @@ public sealed class TelemetryExporterImageTests
                     []),
                 new TelemetryDestinationCredentials(1, ImmutableDictionary<string, string>.Empty, null),
                 new TelemetryExporterResources([Id(1_001 + index)], [], []))),
+            [],
             10L << 30,
             TelemetryExporterHistory.None);
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -262,6 +268,176 @@ public sealed class TelemetryExporterImageTests
                                                  "scopeLogs":[{"logRecords":[{"body":{"stringValue":"text"}}]}]}]}
                                                  """;
     }
+
+    /// <summary>
+    ///     A service that the exporter does not know yet sends to the default of its group, and nothing else does: no service
+    ///     with a choice of its own, no other group and no other tenant.
+    /// </summary>
+    [Fact]
+    public async Task The_default_of_a_group_gets_the_first_data_of_a_new_service_and_of_nobody_else()
+    {
+        const int byDefault = 1, chosen = 2, leftOut = 3;
+        const int tenant = 10, group = 20, known = 101, silent = 102, unusable = 103;
+        var configuration = TelemetryExporterConfiguration.Create(
+            [
+                To(byDefault) with { Groups = new TelemetryExporterGroups(Id(tenant), [Id(group)], [], [], []) },
+                To(chosen, known),
+                To(leftOut, unusable) with
+                {
+                    Credentials = new TelemetryDestinationCredentials(
+                        1,
+                        ImmutableDictionary<string, string>.Empty.Add("x", "line\n"),
+                        null),
+                },
+            ],
+            [Id(known), Id(silent), Id(unusable)],
+            10L << 30,
+            TelemetryExporterHistory.None);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var certificate = Certificate(key, HashAlgorithmName.SHA256);
+        // The test sends without a certificate and reads what arrives.
+        var plain = """{ "encoding": "json", "compression": "none" }""";
+        var test = $$"""
+                     {
+                       "receivers": { "otlp": { "protocols": { "http": { "endpoint": "0.0.0.0:4318" } } } },
+                       "exporters": { "otlp_http/{{Id(byDefault)}}": {{plain}}, "otlp_http/{{Id(chosen)}}": {{plain}} }
+                     }
+                     """;
+        await using var collector = Collector(
+                configuration with
+                {
+                    Files = new Dictionary<string, string>(configuration.Files) { ["test.json"] = test },
+                },
+                key,
+                certificate)
+            .WithPortBinding(4318, true)
+            .WithWaitStrategy(
+                Wait.ForUnixContainer()
+                    .UntilHttpRequestIsSucceeded(request => request.ForPort(TelemetryExporterConfiguration.HealthPort)
+                        .ForStatusCode(HttpStatusCode.OK)))
+            .Build();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        var ct = timeout.Token;
+        await collector.StartAsync(ct);
+        await using var destination = new ContainerBuilder(TelemetryExporterSettings.DefaultCleanupImage)
+            .WithTestOwnership(TestRunIdentity.Create())
+            .WithCreateParameterModifier(parameters => parameters.HostConfig!.NetworkMode = $"container:{collector.Id}")
+            .WithTmpfsMount("/received")
+            .WithResourceMapping(Encoding.ASCII.GetBytes(Keep), FilePath.Of("/keep.sh"))
+            .WithCommand("nc", "-lk", "-p", "9000", "-e", "sh", "/keep.sh")
+            .Build();
+        await destination.StartAsync(ct);
+        using var client = new HttpClient();
+        client.BaseAddress = new Uri($"http://{collector.Hostname}:{collector.GetMappedPublicPort(4318)}");
+
+        // One request, as the agent sends the data of a whole node.
+        await SendAsync(
+            Resource("new", tenant, group, 201),
+            Resource("known", tenant, group, known),
+            Resource("silent", tenant, group, silent),
+            Resource("unusable", tenant, group, unusable),
+            Resource("other-group", tenant, 21, 202),
+            Resource("other-tenant", 11, group, 203),
+            Resource("no-group", tenant, null, 204));
+        await ReceivedAsync(["new"], ["known"]);
+        // What comes later proves that nothing else is still on its way.
+        await SendAsync(Resource("new-end", tenant, group, 201), Resource("known-end", tenant, group, known));
+        await ReceivedAsync(["new", "new-end"], ["known", "known-end"]);
+        return;
+
+        static TelemetryExporterDestination To(int id, params int[] resources) => new(
+            Id(id),
+            new ExternalTelemetryConnection(
+                $"http://127.0.0.1:9000/{id}",
+                TelemetryDestinationProtocol.HttpProtobuf,
+                TelemetryDestinationTlsMode.Insecure,
+                []),
+            new TelemetryDestinationCredentials(1, ImmutableDictionary<string, string>.Empty, null),
+            new TelemetryExporterResources([.. resources.Select(Id)], [], []));
+
+        static JsonObject Resource(
+            string text,
+            int tenantId,
+            int? groupId,
+            int resourceId)
+        {
+            var attributes = new JsonArray();
+            foreach (var (name, id) in new[]
+                     {
+                         ("vpole.tenant.id", (int?)tenantId), ("vpole.resource_group.id", groupId),
+                         ("vpole.resource.id", resourceId),
+                     })
+                if (id is { } value)
+                    attributes.Add(
+                        (JsonNode)new JsonObject
+                        {
+                            ["key"] = name,
+                            ["value"] = new JsonObject { ["stringValue"] = Id(value) },
+                        });
+            return new JsonObject
+            {
+                ["resource"] = new JsonObject { ["attributes"] = attributes },
+                ["scopeLogs"] = new JsonArray(
+                    new JsonObject
+                    {
+                        ["logRecords"] = new JsonArray(
+                            new JsonObject { ["body"] = new JsonObject { ["stringValue"] = $"<{text}>" } }),
+                    }),
+            };
+        }
+
+        async Task SendAsync(params JsonObject[] resources)
+        {
+            var body = new JsonObject { ["resourceLogs"] = new JsonArray([.. resources]) }.ToJsonString(
+                new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+            using var response = await client.PostAsync(
+                "/v1/logs",
+                new StringContent(body, Encoding.UTF8, "application/json"),
+                ct);
+            response.EnsureSuccessStatusCode();
+        }
+
+        async Task ReceivedAsync(string[] ofDefault, string[] ofChosen)
+        {
+            string[] expected =
+            [
+                .. ofDefault.Select(text => $"{byDefault} {text}"), .. ofChosen.Select(text => $"{chosen} {text}"),
+            ];
+            string[] seen = [];
+            for (var attempt = 0;
+                 attempt < 60 && !seen.SequenceEqual(expected.Order(StringComparer.Ordinal));
+                 attempt++)
+            {
+                await Task.Delay(500, ct);
+                List<string> read = [];
+                foreach (var id in (int[])[byDefault, chosen, leftOut])
+                    read.AddRange(await ReadAsync(id));
+                seen = [.. read.Order(StringComparer.Ordinal)];
+            }
+
+            Assert.Equal(expected.Order(StringComparer.Ordinal), seen);
+        }
+
+        async Task<IEnumerable<string>> ReadAsync(int id)
+        {
+            var read = await destination.ExecAsync(["sh", "-c", $"cat /received/{id} 2>/dev/null || true"], ct);
+            return Regex.Matches(read.Stdout, "<([a-z-]+)>").Select(match => $"{id} {match.Groups[1].Value}");
+        }
+    }
+
+    /// <summary>Accepts everything and writes it to a file with the name of the first part of the path.</summary>
+    private const string Keep = """
+                                read -r method path version
+                                length=0
+                                while read -r name value; do
+                                  value=$(printf %s "$value" | tr -d '\r')
+                                  case "$name" in [Cc]ontent-[Ll]ength:) length=$value ;; esac
+                                  [ "$(printf %s "$name" | tr -d '\r')" ] || break
+                                done
+                                path=${path#/}
+                                head -c "$length" >> "/received/${path%%/*}"
+                                printf 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}'
+                                """;
 
     /// <summary>A destination whose answer is the first part of the path.</summary>
     private const string Answer = """
@@ -361,6 +537,7 @@ public sealed class TelemetryExporterImageTests
             1);
         var configuration = TelemetryExporterConfiguration.Create(
             Destinations().Take(1),
+            [],
             1L << 30,
             TelemetryExporterHistory.None);
         var list = TelemetryExporterManifest.BuildConfiguration(settings, 1, configuration)

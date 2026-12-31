@@ -70,6 +70,10 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         var aOverGrpc = Workload.Create(a.TenantId);
         var b = Workload.Create(ObjectId.GenerateNewId().ToString());
         var c = Workload.Create(b.TenantId);
+        // Two more services of the group of a, whose default is the destination of a. The exporter does not know the first
+        // one, as after its creation. The second one sends nothing by its own choice.
+        var created = Workload.Create(a.TenantId) with { ResourceGroupId = a.ResourceGroupId };
+        var silent = Workload.Create(a.TenantId) with { ResourceGroupId = a.ResourceGroupId };
 
         var namespaces = resources.CreateConcurrentCleanupGroup("delete telemetry namespaces", 4);
         var collector = await CreateNamespaceAsync(
@@ -98,7 +102,15 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         // The configuration is as large as the one of an installation with 5,000 resources and 500 destinations.
         TelemetryExporterDestination[] destinations =
         [
-            Destination(DestinationA, $"{sink}/a", a.ResourceId, aOverGrpc.ResourceId),
+            Destination(DestinationA, $"{sink}/a", a.ResourceId, aOverGrpc.ResourceId) with
+            {
+                Groups = new TelemetryExporterGroups(
+                    a.TenantId,
+                    [a.ResourceGroupId],
+                    [a.ResourceGroupId],
+                    [a.ResourceGroupId],
+                    [a.ResourceGroupId]),
+            },
             Destination(DestinationB, $"{sink}/b", b.ResourceId),
             Destination(DestinationC, $"{sink}/c", c.ResourceId),
             .. Enumerable.Range(0, FillerDestinations)
@@ -144,7 +156,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             TelemetryExporterManifest.BuildService(exporter),
             export,
             cancellationToken: ct);
-        var largest = await ApplyExporterAsync(exporter, 1, destinations, ct);
+        var largest = await ApplyExporterAsync(exporter, 1, destinations, [silent.ResourceId], ct);
         Record(Fact.LargestConfigurationObject, largest);
         Assert.True(largest < MaximumObjectBytes);
 
@@ -233,6 +245,19 @@ public sealed partial class TelemetryCollectorKubernetesTests(
                     new Dictionary<string, string>(Environment("a-once", a, receiver, claimedByA, sink))
                         { ["ONCE"] = "1" }),
                 ct));
+        foreach (var (name, workload) in ((string, Workload)[])[("a-created", created), ("a-silent", silent)])
+            podsOfA.Add(
+                await CreatePodAsync(
+                    cellA,
+                    Pod(
+                        name,
+                        workload,
+                        "workload.py",
+                        nodes[^1],
+                        Environment(name, workload, receiver, claimedByA, sink)),
+                    ct));
+        var silentPod = podsOfA[^1];
+        podsOfA.Remove(silentPod);
         // It carries the labels of a resource, but no feature declares that this container has logs or metrics.
         var internalPart = await CreatePodAsync(
             cellA,
@@ -320,7 +345,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         var onceStarted = Stopwatch.GetTimestamp();
         for (var revision = 2; revision <= 3; revision++)
         {
-            await ApplyExporterAsync(exporter, revision, destinations[..^1], ct);
+            await ApplyExporterAsync(exporter, revision, destinations[..^1], [silent.ResourceId], ct);
             await WaitForExporterAsync(export, ct);
             Record(Fact.ExporterReplaced, revision);
         }
@@ -354,17 +379,23 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             (Fact.RecordsOverHttp, "a/stream/a-0"), (Fact.LogLinesBesideHttp, "a/stdout/a-0"),
             (Fact.RecordsSentOnce, "a/stream/a-once"), (Fact.RecordsOverGrpc, "a/stream/a-grpc"),
             (Fact.LogLinesBesideGrpc, "a/stdout/a-grpc"),
+            (Fact.RecordsOfCreatedService, "a/stream/a-created"), (Fact.LogLinesOfCreatedService, "a/stdout/a-created"),
             (Fact.RecordsToRefusingDestination, "b/stream/b"), (Fact.LogLinesToRefusingDestination, "b/stdout/b"),
             (Fact.LongLogLines, "b/long/b"), (Fact.RecordsOfLargeRequest, "b/large/b"),
         ];
         var final = await WaitForAsync(
             Fact.EveryRecordArrived,
             state => streams.All(item => state.Finals.TryGetValue(item.Stream[2..].Replace('/', '.'), out var sent) &&
-                    state.Numbers.TryGetValue(item.Stream, out var numbers) && numbers.Unique == sent &&
-                    numbers.Last == sent - 1) && state.Finals.ContainsKey("scrapes.a-over-limit") &&
-                withoutProof.All(pod => state.Finals.ContainsKey($"stream.{pod.Metadata.Name}")),
+                state.Numbers.TryGetValue(item.Stream, out var numbers) && numbers.Unique == sent &&
+                numbers.Last == sent - 1) && state.Finals.ContainsKey("scrapes.a-over-limit") && withoutProof
+                .Append(silentPod)
+                .All(pod => state.Finals.ContainsKey($"stream.{pod.Metadata.Name}")),
             ct);
         Record(Fact.RecordsWithoutProof, withoutProof.Sum(pod => final.Finals[$"stream.{pod.Metadata.Name}"]));
+        // The service that sends nothing has sent as much as the others, and the default of its group got none of it.
+        Record(Fact.RecordsOfSilentService, final.Finals["stream.a-silent"]);
+        Assert.True(final.Finals["stream.a-silent"] > 0);
+        Assert.DoesNotContain(final.Groups, group => group.Identity["k8s.pod.uid"] == silentPod.Metadata.Uid);
         // The receiver took all of them, and the log lines of the same pods arrived.
         Assert.All(withoutProof, pod => Assert.True(final.Finals[$"stream.{pod.Metadata.Name}"] > 0));
         Assert.All(withoutProof, pod => Assert.True(final.Count("a", pod.Metadata.Uid, "logs/stdout") > 0));
@@ -681,6 +712,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
     private static string Claims(Workload victim, string podUid) => string.Join(
         ',',
         $"vpole.tenant.id={victim.TenantId}",
+        $"vpole.resource_group.id={victim.ResourceGroupId}",
         $"vpole.namespace.tenant.id={victim.TenantId}",
         $"vpole.resource.id={victim.ResourceId}",
         $"vpole.resource_deployment.id={victim.DeploymentId}",
@@ -709,12 +741,14 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         TelemetryExporterSettings settings,
         int revision,
         IReadOnlyList<TelemetryExporterDestination> destinations,
+        IReadOnlyList<string> ownChoices,
         CancellationToken ct)
     {
         var namespaceName = settings.Namespace;
         var configuration = ReadableForSink(
             TelemetryExporterConfiguration.Create(
                 destinations,
+                ownChoices,
                 (long)settings.StorageGib << 30,
                 TelemetryExporterHistory.None));
         Assert.Empty(configuration.Rejected);
@@ -1089,6 +1123,11 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         SlowestMillisecondsOfRequestSentOnce = 43,
         FailedRequestsSentOnce = 44,
         RecordsSentOnce = 45,
+
+        /// <summary>From a service that the exporter knows only by its group.</summary>
+        RecordsOfCreatedService = 46,
+        LogLinesOfCreatedService = 47,
+        RecordsOfSilentService = 48,
     }
 
     [Flags]
@@ -1109,6 +1148,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         string ResourceId,
         string DeploymentId,
         string CellId,
+        string ResourceGroupId,
         string ResourceType = "WebService"
     )
     {
@@ -1116,6 +1156,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             new()
             {
                 [PoleMetadataKeys.TenantId] = TenantId,
+                [PoleMetadataKeys.ResourceGroupId] = ResourceGroupId,
                 [PoleMetadataKeys.ResourceId] = ResourceId,
                 [PoleMetadataKeys.ResourceDeploymentId] = DeploymentId,
                 [PoleMetadataKeys.RuntimeCellId] = CellId,
@@ -1124,6 +1165,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
 
         public static Workload Create(string tenantId) => new(
             tenantId,
+            ObjectId.GenerateNewId().ToString(),
             ObjectId.GenerateNewId().ToString(),
             ObjectId.GenerateNewId().ToString(),
             ObjectId.GenerateNewId().ToString());

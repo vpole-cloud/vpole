@@ -84,6 +84,9 @@ A type whose endpoints differ per resource declares `MetricsEndpointsPerResource
 name in the pod, and the path in the annotation `vpole.cloud/metrics-path` of the Service, so a new path never changes a
 pod. The server does not start when a type or a manifest kind is registered twice.
 
+Declare every type whose pods carry the identity labels. The collector filters only logs and scraped metrics by type: CPU and
+memory metrics and OTLP data of a type without a declaration also go to the default of its group.
+
 ## Contracts
 
 `Telemetry.Contracts` serves the collectors of #197. Its callers are workers, so it takes a tenant ID and does no
@@ -104,7 +107,7 @@ changes of the destination itself, so a consumer that caches settings or credent
 
 The [collector chart](../../../infrastructure/telemetry-collector/README.md) gathers data in the cluster and hands it to one
 exporter for all tenants. `Telemetry.Runtime` builds the exporter: `TelemetryExporterConfiguration` turns destinations,
-credentials and resource IDs into files for the OpenTelemetry Collector, and `TelemetryExporterManifest` into Kubernetes
+credentials, resource IDs and group IDs into files for the OpenTelemetry Collector, and `TelemetryExporterManifest` into Kubernetes
 objects.
 
 - **One tenant must not stop the others.** The collector does not start with a setting that it cannot read. So a
@@ -121,7 +124,22 @@ objects.
   grows with the number of queues up to 4 GiB. Beyond that, many silent destinations together can make the exporter refuse
   data of everyone until it has memory again; the agent and the applications then repeat it.
 - **Size:** each file is one Secret of at most 1 MiB. Destinations are split over several files. The routes of one signal are
-  not, which allows about 19,000 resources.
+  not: with 280 destinations they hold 30,000 IDs, of resources with a choice of their own and of groups whose default a
+  resource follows. The limits below for groups that nobody follows are already counted.
+- **Groups.** Resources that follow the default of their group are not in the configuration. The exporter has a rule for each
+  such group, with the tenant and the group that the collector took from the labels of the pod. So the first data of a new
+  resource arrives, and creating one replaces no pod. Resources with a choice of their own are caught before these rules:
+  their data goes to their destination, or nowhere when they send nothing or their destination cannot be used. The exporter
+  learns such a choice with the next revision, so until then a new resource sends to the default of its group.
+- **Queues before the first resource.** A destination also has queues for signals that only groups would send in which nobody
+  follows the default, so that the first resource finds them. They get them only while every queue on the volume can have its
+  full size of 64 MiB, because a tenant can create any number of groups. Beyond that the exporter leaves such a signal out and
+  reports it nowhere. The first resource that follows the default then starts a new revision, and its first data is lost.
+- **Groups in which nobody follows the default** have a rule too, but only the 100 oldest groups of a tenant and the 2,000
+  oldest of all tenants. Quotas limit resources and not groups, and all tenants share the file: without a limit, one tenant
+  could make it too large, and then no change of anybody would reach the exporter. 100 is more groups than a tenant usually
+  prepares before their first service, and 2,000 IDs take a twentieth of the file. A group beyond the limits is treated like
+  a signal without room.
 - The same input gives the same files. A new revision gets new Secrets, and the pods are replaced one by one, with
   45 seconds between them (`SecondsBetweenPods`), so that the senders always know a pod that runs.
 
