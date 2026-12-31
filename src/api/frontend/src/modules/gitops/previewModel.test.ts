@@ -20,6 +20,12 @@ it('explains what a change of the backups means for the copies', () => {
   expect(warningDescription('BackupWaitsForSchedule')).toContain('next scheduled time')
 })
 
+it('explains what a removal or a replacement does to a kept PostgreSQL', () => {
+  expect(warningDescription('ReplacementWaitsForErasure')).toContain('“Erase now”')
+  expect(warningDescription('PostgresDataRetainedUntilDeletionDeadline')).toContain('deadline')
+  expect(warningDescription('PostgresOperatorManagesStorageCleanup')).toContain('volumes')
+})
+
 it('requires the complete plan and exposes warnings from every page', () => {
   const pages = previewPages()
   const reviewed = validatePreviewPages(pages)

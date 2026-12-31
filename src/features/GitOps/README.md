@@ -343,7 +343,7 @@ A run finishes every removal before it creates or changes anything. A kind that 
 `GitLifecycleResourceSnapshot.Erasure`. The plan then warns on that resource, `ReplacementWaitsForErasure` for its own
 replacement and `PlanWaitsForErasure` when anything else waits, and shows the time and "Erase now".
 
-An approved removal can wait for days, for example until the retention of a deleted Redis or SeaweedFS ends. When the branch gets
+An approved removal can wait for days, for example until the retention of a deleted PostgreSQL, Redis or SeaweedFS ends. When the branch gets
 a new commit and every removal of the plan has started, the waiting run ends as `Superseded` and the next run applies the
 new commit without a new approval of the old plan. A plan with a removal that has not started, or with a replacement or an
 adoption, ends as `Blocked` and needs a new approval. A started removal is proven by its `BeginRemoval` receipt, which

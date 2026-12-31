@@ -7,12 +7,14 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Audit.Domain;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.Postgres.Domain;
 using Pole.Features.PrivateAccess.Application.Endpoints;
 using Pole.Features.PrivateAccess.Domain;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.Tenants.Domain;
+using Pole.Tests.Integration.DeploymentTargets;
 using Pole.Tests.Integration.Http;
 using Pole.Tests.Integration.Infrastructure;
 using Pole.Tests.Integration.ResourceDeployments;
@@ -273,6 +275,42 @@ public sealed class PrivateAccessGrantApiTests(
         var problem = await refused.Content.ReadAsStringAsync();
         Assert.Contains("private-access.deployment-unavailable", problem);
         Assert.Contains("Deployment is unavailable for private access", problem);
+    }
+
+    /// <summary>Its deployment still serves here, as that of a PostgreSQL that cannot stop. The deletion alone refuses.</summary>
+    [Fact]
+    public async Task A_deleted_PostgreSQL_opens_no_session_although_its_deployment_still_serves()
+    {
+        await SetViewerAsync();
+        await Fixture.DbContext.DeploymentTargets.InsertOneAsync(TestData.SeedDeploymentTarget().AttestForTests());
+        var cluster = await Fixture.DbContext.InsertPostgresClusterAsync(
+            Data.TenantId,
+            ObjectId.GenerateNewId().ToString(),
+            "orders");
+        var seeded = await Fixture.DbContext
+            .ResourceDeployments
+            .Find(item => item.ResourceId == cluster.Id)
+            .SingleAsync();
+        var deployment = AppliedDeployment(cluster.Id, seeded.Id, ResourceTypeId.Create("pole/postgresql")) with
+        {
+            ResourceGroupId = cluster.ResourceGroupId,
+        };
+        await Fixture.DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == seeded.Id, deployment);
+        await RegisterAsync("pole/postgresql", cluster.Id, cluster.ResourceGroupId, "orders");
+        var grant = GrantForResource(cluster.Id, deployment.Id, "postgres") with { ResourceType = "pole/postgresql" };
+        await Grants().InsertOneAsync(grant);
+        using (var opened = await Client.PostAsync($"/api/v1/private-access/grants/{grant.Id}/sessions", null))
+            Assert.True(opened.IsSuccessStatusCode, await opened.Content.ReadAsStringAsync());
+
+        await Fixture.Database
+            .GetCollection<PostgresCluster>("Postgres")
+            .ReplaceOneAsync(
+                item => item.Id == cluster.Id,
+                cluster.BeginDeletion(DateTime.UtcNow, TimeSpan.FromDays(7)));
+        using var refused = await Client.PostAsync($"/api/v1/private-access/grants/{grant.Id}/sessions", null);
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Contains("private-access.endpoint-unavailable", await refused.Content.ReadAsStringAsync());
     }
 
     [Fact]

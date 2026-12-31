@@ -31,6 +31,7 @@
         <Compile Include="Mongo\PostgresFilters.fs"/>
         <Compile Include="PostgresPersistenceGuards.fs"/>
         <Compile Include="ManagedDatabases/PostgresManagedDatabaseGuard.fs"/>
+        <Compile Include="ManagedDatabases/DescribePostgresManagedDatabaseOwners.fs"/>
         <Compile Include="ManagedDatabases/ClaimPostgresManagedDatabase.fs"/>
         <Compile Include="ManagedDatabases/ReadPostgresManagedDatabaseCandidates.fs"/>
         <Compile Include="ManagedDatabases/PostgresManagedDatabaseStateStore.fs"/>
@@ -57,6 +58,8 @@
         <Compile Include="Clusters\PersistUpdatedPostgresCluster.fs"/>
         <Compile Include="Clusters\AdoptPostgresCluster.fs"/>
         <Compile Include="Lifecycle\BeginPostgresClusterDeletion.fs"/>
+        <Compile Include="Lifecycle/PostgresCleanupProofs.fs"/>
+        <Compile Include="Lifecycle/PostgresRetentionJob.fs"/>
         <Compile Include="Lifecycle\FinalizePostgresClusterDeletion.fs"/>
         <Compile Include="Lifecycle\FinalizePostgresClusterDeletionConsumer.fs"/>
         <Compile Include="Creation/PostgresCreationErrors.fs"/>
@@ -70,6 +73,8 @@
         <Compile Include="Commands/PreparePostgres.fs"/>
         <Compile Include="Commands/ConfigurePostgres.fs"/>
         <Compile Include="Commands/DeletePostgres.fs"/>
+        <Compile Include="Commands/RestorePostgres.fs"/>
+        <Compile Include="Commands/ErasePostgres.fs"/>
         <Compile Include="Declarations\PostgresDeclaration.fs"/>
         <Compile Include="Declarations\PostgresPlanning.fs"/>
         <Compile Include="Declarations\PostgresDeclarationPlanner.fs"/>
@@ -80,6 +85,7 @@
         <Compile Include="Declarations\DeclarativePostgresProvider.fs"/>
         <Compile Include="PostgresPersistenceRegistration.fs"/>
         <Compile Include="Kubernetes\PostgresBackupNames.fs"/>
+        <Compile Include="Kubernetes/PostgresHibernation.fs"/>
         <Compile Include="Kubernetes\PostgresClusterKubernetesBuilder.fs"/>
         <Compile Include="Kubernetes\PostgresClusterKubernetesResourceManager.fs"/>
         <Compile Include="Kubernetes\PostgresResourceDeploymentAdapter.fs"/>
@@ -88,6 +94,8 @@
         <Compile Include="Endpoints\PostgresRequestBody.fs"/>
         <Compile Include="Endpoints\CreatePostgresCluster.fs"/>
         <Compile Include="Endpoints\DeletePostgresCluster.fs"/>
+        <Compile Include="Endpoints/RestorePostgresCluster.fs"/>
+        <Compile Include="Endpoints/ErasePostgresCluster.fs"/>
         <Compile Include="Endpoints\UpdatePostgresCluster.fs"/>
         <Compile Include="Endpoints\GetPostgresClusterDeletion.fs"/>
         <Compile Include="Endpoints\UpdatePostgresClusterPassword.fs"/>
@@ -168,6 +176,7 @@
         <ProjectReference Include="..\..\..\shared\Mediator\Mediator.csproj"/>
         <ProjectReference Include="..\..\..\shared\Validation\Validation.csproj"/>
         <ProjectReference Include="..\..\..\shared\Workloads\Workloads.csproj"/>
+        <ProjectReference Include="../../../shared/Retention/Retention.csproj"/>
         <ProjectReference Include="../../../shared/Scheduling/Scheduling.csproj"/>
     </ItemGroup>
 </Project>

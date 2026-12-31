@@ -27,6 +27,8 @@ open Pole.Features.Search.Contracts
 open Pole.Features.Realtime.Contracts
 open Pole.Features.Telemetry.Contracts
 open Pole.Features.Postgres.Application.Jobs
+open Pole.Features.Postgres.Application.Lifecycle
+open Pole.Retention
 open System.Linq.Expressions
 open System.Threading
 open System.Threading.Tasks
@@ -117,6 +119,9 @@ type PostgresFeatureRegistration =
         services.AddScoped<IBackupProvider, PostgresBackupProvider>() |> ignore
         services.TryAddScoped<RestoredPostgresCreator>() |> ignore
         services.AddScoped<PostgresManagedDatabaseRecoveryJob>() |> ignore
+        services.AddScoped<PostgresRetentionJob>() |> ignore
+        services.AddDeletedResourceRetention() |> ignore
+        services.TryAddSingleton<TimeProvider>(TimeProvider.System) |> ignore
         services.TryAddScoped<PostgresResourceDeploymentAdapter>() |> ignore
         services.TryAddScoped<PostgresResourceDeploymentObserver>() |> ignore
         services.TryAddScoped<PostgresResourceDeploymentChangeSource>() |> ignore
@@ -147,10 +152,15 @@ type PostgresFeatureRegistration =
 
 
     [<System.Runtime.CompilerServices.Extension>]
-    static member SchedulePostgresManagedDatabaseRecurringJobs(services: IServiceProvider) =
+    static member SchedulePostgresRecurringJobs(services: IServiceProvider) =
         let parameter = Expression.Parameter(typeof<PostgresManagedDatabaseRecoveryJob>, "job")
         let call = Expression.Call(parameter, "RecoverAsync", null, Expression.Constant(CancellationToken.None))
         let expression = Expression.Lambda<Func<PostgresManagedDatabaseRecoveryJob, Task>>(call, parameter)
         RecurringJob.AddOrUpdate<PostgresManagedDatabaseRecoveryJob>(
             "reconcile-postgres-managed-databases", expression, Cron.Minutely)
+
+        let retention = Expression.Parameter(typeof<PostgresRetentionJob>, "job")
+        let erase = Expression.Call(retention, "ProcessAsync", null, Expression.Constant(CancellationToken.None))
+        RecurringJob.AddOrUpdate<PostgresRetentionJob>(
+            "postgres-retention", Expression.Lambda<Func<PostgresRetentionJob, Task>>(erase, retention), Cron.Minutely)
         services

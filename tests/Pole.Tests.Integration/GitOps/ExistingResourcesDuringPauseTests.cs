@@ -16,6 +16,7 @@ using Pole.Features.Functions.Domain;
 using Pole.Features.GitOps.Application.Jobs;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Domain;
+using Pole.Features.Postgres.Domain;
 using Pole.Features.RedisServices.Application.Commands;
 using Pole.Features.RedisServices.Application.Endpoints;
 using Pole.Features.RedisServices.Domain;
@@ -69,7 +70,9 @@ public sealed class ExistingResourcesDuringPauseTests(
         await AssertCreationRefusedAsync(PostgresSnapshot());
         await InitializePostgres();
         await AssertUpdatesPassAsync(change => PostgresSnapshot(size: 5 + change));
-        await AssertRemovalWorksAsync(1);
+        await AssertRemovalWorksAsync(0);
+        Assert.IsType<DeletingPostgresClusterLifecycle>(
+            (await PostgresResources.Find(_ => true).SingleAsync()).Lifecycle);
     }
 
     [Fact]
@@ -183,9 +186,10 @@ public sealed class ExistingResourcesDuringPauseTests(
 
         await ConfirmRemovalAsync([], "remove-everything");
 
-        // These two can be restored, so a deleted one keeps its placement until its retention period ends.
+        // These can be restored, so a deleted one keeps its placement until its retention period ends.
         var placements = await DbContext.ResourceDeployments
-            .Find(item => item.ResourceType != "pole/seaweedfs" && item.ResourceType != "pole/redis")
+            .Find(item => item.ResourceType != "pole/seaweedfs" && item.ResourceType != "pole/redis" &&
+                item.ResourceType != "pole/postgresql")
             .ToListAsync();
         Assert.Equal(workloads, placements.Count);
         Assert.All(placements, item => Assert.Equal(ResourceDeploymentOperation.Delete, item.DesiredOperation));

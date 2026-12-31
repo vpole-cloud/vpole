@@ -4,21 +4,27 @@
 namespace Pole.Features.Postgres.Application.Commands
 
 open System.Collections.Immutable
+open System.Threading
+open System.Threading.Tasks
 open Pole.Actors
 open Pole.Features.Audit.Contracts
 open Pole.Features.ComputeProfiles.Contracts
 open Pole.Features.Core.Multitenancy
 open Pole.Features.Postgres.Application.Clusters
 open Pole.Features.Postgres.Application.Creation
+open Pole.Features.Postgres.Application.ManagedDatabases
 open Pole.Features.Postgres.Domain
 open Pole.Features.Quotas.Contracts
+open Pole.Features.ResourceConnections.Contracts
 open Pole.Features.ResourceDeployments.Contracts
 open Pole.Features.Secrets.Contracts
 open Pole.Features.StorageProfiles.Contracts
 
 type PostgresSaved =
     { ClusterId: string
-      Placement: PlacementSummaryDto }
+      Placement: PlacementSummaryDto
+      /// Only a restore has them.
+      LostConnections: LostResourceConnections option }
 
 /// What a command refers to by name.
 [<RequireQualifiedAccess>]
@@ -34,6 +40,8 @@ type PostgresCommandError =
     | RevisionChanged of clusterId: string
     /// Git owns the cluster, a managed database needs it, a Secret binding is in the way, or it changed meanwhile.
     | Conflict of clusterId: string * reason: PostgresMutationConflictReason
+    /// Other resources keep their data in the cluster, also deleted ones that can still be restored.
+    | KeptByManagedDatabases of clusterId: string * owners: PostgresManagedDatabaseOwners
     | ClusterDeleting of clusterId: string
     | SynchronousHaRequired of clusterId: string
     | StorageShrinkUnsupported of clusterId: string
@@ -50,11 +58,27 @@ type PostgresCommandError =
     | BootstrapValuesTooLarge
     | ConnectionsNotConfirmed of clusterId: string
     | DeletionPlacementMissing of clusterId: string
+    | RestoreUnavailable of clusterId: string
+    | EraseUnavailable of clusterId: string
     | Declined of ActorDeclined
 
 type PostgresCommandOutcome =
     | PostgresCommandSaved of PostgresSaved
     | PostgresCommandRefused of PostgresCommandError
+
+/// The reconciler moves a placement too, so only that conflict is repeated, with every check.
+[<RequireQualifiedAccess>]
+module internal PostgresPlacementRetry =
+    let run (attempt: CancellationToken -> Task<PostgresCommandOutcome>) ct =
+        ResourceDeploymentRevisionRetry.RunAsync(
+            attempt,
+            (fun outcome ->
+                match outcome with
+                | PostgresCommandRefused(PostgresCommandError.Placement error) ->
+                    error.Value :? ResourceDeploymentChanged
+                | _ -> false),
+            ct
+        )
 
 [<RequireQualifiedAccess>]
 module internal PostgresCommandChanges =

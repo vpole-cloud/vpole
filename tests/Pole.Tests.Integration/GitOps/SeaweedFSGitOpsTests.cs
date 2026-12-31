@@ -475,7 +475,7 @@ public sealed class SeaweedFSPreparedPurgeTests(
         Assert.Equal(ResourceDeploymentOperation.Delete, deleting.DesiredOperation);
         Assert.NotEqual(0, await CpuUsageAsync());
 
-        await ConfirmPlacementDeletionAsync(instance);
+        await ConfirmPlacementRemovalAsync(instance.Id);
         await PurgeAsync();
 
         var purged = await LoadSeaweedFSAsync();
@@ -529,7 +529,7 @@ public sealed class SeaweedFSPreparedPurgeTests(
         await PurgeAsync();
         Assert.IsType<PurgingSeaweedFSLifecycle>((await LoadSeaweedFSAsync()).Lifecycle);
         await AssertStillWaitingAsync(waiting);
-        await ConfirmPlacementDeletionAsync(instance);
+        await ConfirmPlacementRemovalAsync(instance.Id);
         await PurgeAsync();
         Assert.IsType<DeletedSeaweedFSLifecycle>((await LoadSeaweedFSAsync()).Lifecycle);
 
@@ -563,7 +563,7 @@ public sealed class SeaweedFSPreparedPurgeTests(
 
         Assert.IsType<SeaweedFSSaved>((await SendAsUserAsync(new EraseSeaweedFS(Data.TenantId, old.Name))).Value);
         await PurgeAsync();
-        await ConfirmPlacementDeletionAsync(old);
+        await ConfirmPlacementRemovalAsync(old.Id);
         await AssertStillWaitingAsync(waiting);
         Assert.Equal(1, await SeaweedFSInstances.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
         await PurgeAsync();
@@ -596,20 +596,6 @@ public sealed class SeaweedFSPreparedPurgeTests(
 
         Assert.True(stopped.State is GitRunFinished { Completion: GitRunCompletion.Blocked });
         Assert.Contains(stopped.Diagnostics, item => item.Code == "GitLifecycleApprovalStale");
-    }
-
-    /// <summary>The reconciler confirms that nothing exists on the target.</summary>
-    private async Task ConfirmPlacementDeletionAsync(SeaweedFSService instance)
-    {
-        var deleting = await LoadPlacementAsync(instance);
-        Assert.Equal(ResourceDeploymentOperation.Delete, deleting.DesiredOperation);
-        await DbContext.ResourceDeployments.ReplaceOneAsync(
-            item => item.Id == deleting.Id,
-            deleting with
-            {
-                State = new DeletedResourceDeploymentState(deleting.DesiredGeneration, DateTime.UtcNow),
-                ObservedGeneration = deleting.DesiredGeneration
-            });
     }
 
     private Task PurgeAsync()

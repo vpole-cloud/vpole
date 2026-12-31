@@ -12,6 +12,7 @@ open Pole.Features.Audit.Contracts
 open Pole.Features.Postgres.Application.Common
 open Pole.Features.Postgres.Domain
 open Pole.Features.Quotas.Contracts
+open Pole.Features.ResourceConnections.Contracts
 open Pole.Features.ResourceDeployments.Contracts
 
 /// What a step wrote. Without an audit entry, Changed says whether the actor still has a change to record.
@@ -19,7 +20,8 @@ type PlacedPostgres =
     { Cluster: PostgresCluster
       Placement: PlacementSummaryDto
       AuditEntry: ActorAuditEntry option
-      Changed: bool }
+      Changed: bool
+      LostConnections: LostResourceConnections option }
 
 type PostgresUsageChange =
     { Cluster: PostgresCluster
@@ -32,10 +34,16 @@ type PostgresCommandTransaction(quotas: IQuotaUsageReservation, transaction: IAc
             ActorCommandWritten<PostgresCommandOutcome>(
                 PostgresCommandSaved
                     { ClusterId = placed.Cluster.Id
-                      Placement = placed.Placement },
+                      Placement = placed.Placement
+                      LostConnections = placed.LostConnections },
                 mutation
             )
         )
+
+    let mutation (tenantId: string) placed =
+        match placed.AuditEntry with
+        | Some entry -> ActorMutation(tenantId, [| entry |])
+        | None -> ActorMutation(tenantId, [||], ChangedWithoutEntry = placed.Changed)
 
     let refused error =
         ActorCommandStep<PostgresCommandOutcome>(
@@ -49,6 +57,22 @@ type PostgresCommandTransaction(quotas: IQuotaUsageReservation, transaction: IAc
                 PostgresCommandRefused(PostgresCommandError.Declined declined)),
             ct
         )
+
+    /// A command that changes no usage.
+    member _.RunAsync
+        (
+            cluster: PostgresCluster,
+            write: IClientSessionHandle -> CancellationToken -> Task<Result<PlacedPostgres, PostgresCommandError>>,
+            ct: CancellationToken
+        ) : Task<PostgresCommandOutcome> =
+        run
+            (fun session token ->
+                task {
+                    match! write session token with
+                    | Error error -> return refused error
+                    | Ok placed -> return saved placed (mutation cluster.TenantId placed)
+                })
+            ct
 
     member _.RunAsync
         (
@@ -86,16 +110,11 @@ type PostgresCommandTransaction(quotas: IQuotaUsageReservation, transaction: IAc
                                 | Ok placed ->
                                     let! applied = usage.ApplyAsync(session, token)
 
-                                    match applied.Value, placed.AuditEntry with
-                                    | (:? QuotaReservationCommitError as notApplied), _ ->
+                                    match applied.Value with
+                                    | :? QuotaReservationCommitError as notApplied ->
                                         return
                                             refused (PostgresCommandError.Quota(QuotaExecutionError notApplied))
-                                    | _, Some entry -> return saved placed (ActorMutation(tenantId, [| entry |]))
-                                    | _, None ->
-                                        return
-                                            saved
-                                                placed
-                                                (ActorMutation(tenantId, [||], ChangedWithoutEntry = placed.Changed))
+                                    | _ -> return saved placed (mutation tenantId placed)
                             })
                         ct
             | _ -> return invalidOp "Unsupported PostgreSQL quota reservation outcome."

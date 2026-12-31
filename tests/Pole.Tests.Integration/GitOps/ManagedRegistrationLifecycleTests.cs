@@ -71,6 +71,7 @@ public sealed class ManagedRegistrationLifecycleTests(
                     default)).Value);
         await Services.GetRequiredService<RepositorySourceJob>()
             .ProcessAsync(new GitSourceIdentity(owner.TenantId, owner.Id), default);
+        await ErasePostgresAsync(postgres.Name);
         var deployment = await DbContext.ResourceDeployments.Find(item => item.ResourceId == postgres.Id).SingleAsync();
         var now = deployment.UpdatedAtUtc.AddSeconds(1);
         var claim = Id();
@@ -113,7 +114,8 @@ public sealed class ManagedRegistrationLifecycleTests(
                 0,
                 await Services.GetRequiredService<IMongoCollection<GitLifecycleCleanupProof>>()
                     .CountDocumentsAsync(item =>
-                        item.RunId == scheduled.RunId && item.Subject.ResourceId == postgres.Id));
+                        item.RunId == scheduled.RunId && item.Subject.ResourceId == postgres.Id &&
+                        item.CleanupId.StartsWith("ResourceRegistration/")));
         }
 
         if (scenario == "external")
@@ -125,7 +127,8 @@ public sealed class ManagedRegistrationLifecycleTests(
             await Services.GetRequiredService<FinalizePostgresClusterDeletion>()
                 .Invoke(postgres.TenantId, postgres.Id, default));
         var proofs = await Services.GetRequiredService<IMongoCollection<GitLifecycleCleanupProof>>()
-            .Find(item => item.RunId == scheduled.RunId && item.Subject.ResourceId == postgres.Id)
+            .Find(item => item.RunId == scheduled.RunId && item.Subject.ResourceId == postgres.Id &&
+                item.CleanupId.StartsWith("ResourceRegistration/"))
             .ToListAsync();
         Assert.Equal(2, proofs.Count);
         var begin = await Services.GetRequiredService<IMongoCollection<GitOperationReceipt>>()

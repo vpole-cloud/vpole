@@ -43,7 +43,8 @@ type DeletePostgresCluster =
             .MapMethod<DeletePostgresCluster>("/{Name}", nameof DeletePostgresCluster.Handle, EndpointHttpMethod.Delete)
             .WithName("DeletePostgresCluster")
             .WithDescription(
-                "Deletes a PostgreSQL database with its data and connections. When it has connections, "
+                "Stops a PostgreSQL database and suspends its connections. Its data stays until the deletion deadline, "
+                + "and a restore before then opens the connections again. When it has connections, "
                 + "confirmedConnections must be the confirmation that GET /postgres/{name}/deletion returned; a missing "
                 + "or outdated one is a 409. With If-Match, only the version that a read returned as its ETag is "
                 + "deleted; otherwise the answer is 412."

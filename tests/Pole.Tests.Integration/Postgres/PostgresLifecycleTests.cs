@@ -76,7 +76,10 @@ public sealed class PostgresLifecycleTests(
         session.StartTransaction();
         var result = await Services.GetRequiredService<BeginPostgresClusterDeletion>()
             .Invoke(
-                new BeginPostgresClusterDeletionRequest(current, current.BeginDeletion(DateTime.UtcNow), null),
+                new BeginPostgresClusterDeletionRequest(
+                    current,
+                    current.BeginDeletion(DateTime.UtcNow, TimeSpan.FromDays(7)),
+                    null),
                 session,
                 default);
         if (gitOwned)
@@ -349,7 +352,8 @@ public sealed class PostgresLifecycleTests(
         Assert.True(await DbContext.OutboxMessages.CountDocumentsAsync(_ => true) > baselineEvents);
         var released = await usages.Find(item => item.TenantId == Data.TenantId).SingleAsync();
         Assert.Equal(0, QuotaValues.GetValue(released.Values, CpuQuota.QuotaKey));
-        Assert.Equal(90, QuotaValues.GetValue(released.Values, StorageQuota.QuotaKey));
+        // The volumes stay until the erasure.
+        Assert.Equal(100, QuotaValues.GetValue(released.Values, StorageQuota.QuotaKey));
         var eventCount = await DbContext.OutboxMessages.CountDocumentsAsync(_ => true);
         session.StartTransaction();
         var pending = Assert.IsType<GitLifecycleResourceSnapshot>(
@@ -395,7 +399,7 @@ public sealed class PostgresLifecycleTests(
     }
 
     [Fact]
-    public async Task Deletion_intent_survives_runtime_claim_and_completion_but_rejects_managed_changes()
+    public async Task Deletion_intent_survives_every_step_of_the_placement_but_rejects_a_change_of_the_cluster()
     {
         var resource = await Seed("PostgresCluster");
         var provider = Services.GetServices<IDeclarativeResourceLifecycleProvider>()
@@ -437,81 +441,29 @@ public sealed class PostgresLifecycleTests(
             .SingleAsync();
         var start = deployment.UpdatedAtUtc.AddSeconds(1);
         var claim = Id();
-        var reconciling = deployment.Start(
+        var reconciling = deployment.MarkRuntimeCellReady(start)
+            .Start(deployment.DesiredGeneration, ResourceDeploymentOperation.Apply, claim, start, start.AddMinutes(2));
+        var stopped = reconciling.Complete(
             deployment.DesiredGeneration,
-            ResourceDeploymentOperation.Delete,
-            claim,
-            start,
-            start.AddMinutes(2));
-        await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == deployment.Id, reconciling);
-        Assert.Equal(baseline.Documents, (await Read()).Documents);
-        var completed = reconciling.Complete(
-            deployment.DesiredGeneration,
-            ResourceDeploymentOperation.Delete,
+            ResourceDeploymentOperation.Apply,
             claim,
             [],
             start.AddSeconds(1));
-        await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == deployment.Id, completed);
-        Assert.Equal(baseline.Documents, (await Read()).Documents);
-
-        var selectors = completed with
+        // The erasure asks for one more generation. Only the cluster itself identifies the reviewed state.
+        var removing = stopped with
         {
-            ResolvedPlacement = completed.ResolvedPlacement with
-            {
-                Compute = completed.ResolvedPlacement.Compute with
-                {
-                    NodeSelector = ImmutableList.Create(
-                        ResolvedComputeNodeSelector.Create("zone", "one"),
-                        ResolvedComputeNodeSelector.Create("pool", "two")),
-                },
-            },
+            DesiredGeneration = stopped.DesiredGeneration + 1, ResourceRevision = stopped.ResourceRevision + 1,
         };
-        await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == deployment.Id, selectors);
-        var ordered = await Read();
-        var reversed = selectors with
+        foreach (var step in new[] { reconciling, stopped, removing })
         {
-            ResolvedPlacement = selectors.ResolvedPlacement with
-            {
-                Compute = selectors.ResolvedPlacement.Compute with
-                {
-                    NodeSelector = selectors.ResolvedPlacement.Compute.NodeSelector.Reverse().ToImmutableList(),
-                },
-            },
-        };
-        await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == deployment.Id, reversed);
-        Assert.Equal(ordered.Documents, (await Read()).Documents);
-
-        var changes = new[]
-        {
-            completed with { DesiredGeneration = completed.DesiredGeneration + 1 },
-            completed with { ResourceRevision = completed.ResourceRevision + 1 },
-            completed with { FixedReplicas = completed.FixedReplicas + 1 },
-            completed with
-            {
-                ResolvedPlacement = completed.ResolvedPlacement with
-                {
-                    Storage = completed.ResolvedPlacement.Storage! with { StorageClassName = "changed" },
-                },
-            },
-            completed with
-            {
-                ResolvedPlacement = completed.ResolvedPlacement with
-                {
-                    Compute = completed.ResolvedPlacement.Compute with { ComputeProfileId = Id() },
-                },
-            },
-        };
-        foreach (var changed in changes)
-        {
-            await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == deployment.Id, changed);
-            Assert.False(baseline.Documents.SequenceEqual((await Read()).Documents));
+            await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == deployment.Id, step);
+            Assert.Equal(baseline.Documents, (await Read()).Documents);
         }
 
-        await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == deployment.Id, completed);
         await Services.GetRequiredService<IMongoCollection<PostgresCluster>>()
             .UpdateOneAsync(
                 item => item.Id == resource.ResourceId,
-                Builders<PostgresCluster>.Update.Set(item => item.Spec.Storage, 99));
+                Builders<PostgresCluster>.Update.Inc(item => item.Revision, 1));
         Assert.False(baseline.Documents.SequenceEqual((await Read()).Documents));
     }
 
@@ -533,7 +485,9 @@ public sealed class PostgresLifecycleTests(
         Assert.Contains("PostgresOperatorManagesStorageCleanup", codes);
         Assert.Contains("PersistentVolumeReclaimPolicyDeterminesDataRetention", codes);
         Assert.Equal(action == GitLifecycleAction.Replace, codes.Contains("PostgresReplacementRequiresBootstrap"));
-        Assert.Equal(action == GitLifecycleAction.Replace ? 3 : 2, codes.Count);
+        Assert.Contains("PostgresDataRetainedUntilDeletionDeadline", codes);
+        Assert.Equal(action == GitLifecycleAction.Replace, codes.Contains("ReplacementWaitsForErasure"));
+        Assert.Equal(action == GitLifecycleAction.Replace ? 5 : 3, codes.Count);
         Assert.Empty(await provider.ReadLifecycleWarningsAsync(request with { TenantId = Id() }, session, default));
         Assert.Empty(await provider.ReadLifecycleWarningsAsync(request with { ResourceId = Id() }, session, default));
         await session.CommitTransactionAsync();

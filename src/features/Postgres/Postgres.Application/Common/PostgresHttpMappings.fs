@@ -213,6 +213,14 @@ module PostgresHttpMappings =
                 "postgres.revision-changed"
                 "PostgreSQL cluster changed after you read it"
                 clusterId
+        | PostgresCommandError.KeptByManagedDatabases(clusterId, owners) ->
+            refusal
+                HttpStatusCode.Conflict
+                "postgres.managed-database-dependency"
+                "Other resources keep their data in this PostgreSQL cluster. Delete them and choose \"Erase now\" first"
+                [ "clusterId", clusterId
+                  "resources", owners.Visible
+                  "hiddenResourceCount", owners.HiddenCount ]
         | PostgresCommandError.Conflict(clusterId, reason) -> mapCommandConflict clusterId reason
         | PostgresCommandError.ClusterDeleting clusterId ->
             problem
@@ -280,6 +288,18 @@ module PostgresHttpMappings =
                 HttpStatusCode.Conflict
                 "postgres.deletion-deployment-missing"
                 "Deleting PostgreSQL cluster has no resource deployment"
+                clusterId
+        | PostgresCommandError.RestoreUnavailable clusterId ->
+            problem
+                HttpStatusCode.Conflict
+                "postgres.restore-unavailable"
+                "Only a deleted PostgreSQL cluster can be restored, and only until its deletion deadline"
+                clusterId
+        | PostgresCommandError.EraseUnavailable clusterId ->
+            problem
+                HttpStatusCode.Conflict
+                "postgres.erase-unavailable"
+                "Only a deleted PostgreSQL cluster can be erased"
                 clusterId
         | PostgresCommandError.Declined declined -> ActorHttpProblemMappings.MapActorDeclined(declined)
 

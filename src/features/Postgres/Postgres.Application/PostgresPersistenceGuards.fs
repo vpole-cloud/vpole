@@ -107,14 +107,15 @@ module PostgresPersistenceGuards =
         sameIdentity current replacement
 
         match current.Lifecycle, replacement.Lifecycle with
-        | :? ActivePostgresClusterLifecycle, :? ActivePostgresClusterLifecycle -> ()
-        | _ -> invalidOp "PostgreSQL updates must replace an active cluster with an active cluster."
+        | (:? ActivePostgresClusterLifecycle | :? DeletingPostgresClusterLifecycle), :? ActivePostgresClusterLifecycle -> ()
+        | _ -> invalidOp "PostgreSQL updates must change an active cluster or restore a deleted one."
 
+    /// Returns until when the deleted cluster can be restored.
     let deletionTransition (current: PostgresCluster) (replacement: PostgresCluster) =
         sameIdentity current replacement
 
         match current.Lifecycle, replacement.Lifecycle with
-        | :? ActivePostgresClusterLifecycle, :? DeletingPostgresClusterLifecycle -> ()
+        | :? ActivePostgresClusterLifecycle, (:? DeletingPostgresClusterLifecycle as deleting) -> deleting.DeletionDeadlineUtc
         | _ -> invalidOp "PostgreSQL deletion must transition an active cluster to deleting."
 
     let transaction (session: IClientSessionHandle) operation =

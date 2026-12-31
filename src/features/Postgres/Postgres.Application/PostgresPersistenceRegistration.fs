@@ -36,6 +36,7 @@ module PostgresPersistenceRegistration =
             Func<IServiceProvider, IMongoCollection<PostgresManagedDatabase>>(fun provider ->
                 provider.GetRequiredService<IMongoDatabase>().GetCollection<PostgresManagedDatabase>("PostgresManagedDatabases"))) |> ignore
         services.AddScoped<PostgresManagedDatabaseGuard>() |> ignore
+        services.AddScoped<DescribePostgresManagedDatabaseOwners>() |> ignore
         services.AddScoped<PostgresManagedDatabaseStateStore>() |> ignore
         services.AddScoped<PostgresManagedDatabaseNative>() |> ignore
         services.AddScoped<PostgresManagedDatabaseProbe>() |> ignore

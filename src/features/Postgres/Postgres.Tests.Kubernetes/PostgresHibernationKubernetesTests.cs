@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -26,8 +27,8 @@ using PostgresCluster = Pole.Features.Postgres.Domain.PostgresCluster;
 namespace Pole.Features.Postgres.Tests.Kubernetes;
 
 /// <summary>
-///     Shows what the hibernation of CloudNativePG does to a cluster that vPole created: its pods go away, its volumes
-///     stay, and the same cluster comes back. How long a step takes is recorded and not asserted.
+///     vPole stops a deleted cluster with the hibernation of CloudNativePG: its pods go away, its volumes stay, and the
+///     same cluster comes back. How long a step takes is recorded and not asserted.
 /// </summary>
 [Trait("Layer", "Kubernetes")]
 [Trait("Concern", "Feature")]
@@ -46,6 +47,9 @@ public sealed class PostgresHibernationKubernetesTests(
     private const string StorageSecret = "archive-access";
     private const string StorageBucket = "backups";
     private const int StoragePort = 9000;
+    private const string Fence = "cnpg.io/fencedInstances";
+    private const string OnePod = "one-pod";
+    private const string Client = "client";
 
     private static readonly TimeSpan StartLimit = TimeSpan.FromMinutes(8);
     private static readonly TimeSpan StopLimit = TimeSpan.FromMinutes(5);
@@ -63,22 +67,17 @@ public sealed class PostgresHibernationKubernetesTests(
         var claim = Assert.Single(claims);
         var service = await ServiceAsync(subject, ct);
 
-        await StopAsync(subject, ct);
+        await StopAsync(subject, generation: 2, ct);
         Step(journal, "stopped");
         Assert.Equal(Uids(claims), Uids(await ClaimsAsync(subject, ct)));
 
-        // An apply keeps an annotation that vPole does not own, so a restore has to write "off".
-        await ApplyAsync(subject, subject.Cluster, generation: 2, ct);
-        var applied = await ReadClusterAsync(subject, ct);
-        Assert.Equal("2", (string?)applied["metadata"]!["labels"]![PoleMetadataKeys.DeploymentGeneration]);
-        Assert.Equal("on", (string?)applied["metadata"]!["annotations"]![Hibernation]);
-        await AssertStaysAsync(
-            async () => await StopReasonAsync(subject, ct) == Hibernated && (await PodsAsync(subject, ct)).Count == 0,
-            TimeSpan.FromSeconds(20),
-            ct);
+        // An update that began before the deletion must not start the cluster.
+        Assert.Equal(PostgresClusterApplyOutcome.StoppedLater, await ApplyAsync(subject, generation: 1, ct));
+        await AssertStaysAsync(IsStoppedAsync, TimeSpan.FromSeconds(20), ct);
 
         Step(journal, "start requested");
-        await SetHibernationAsync(subject, "off", ct);
+        await StartAsync(subject, generation: 3, ct);
+        Assert.Equal(PostgresClusterStopOutcome.StartedLater, await RequestStopAsync(subject, generation: 2, ct));
         await WaitUntilRunningAsync(subject, 1, ct);
         Step(journal, "started");
         Assert.Equal(["before"], await ReadAsync(subject, ct));
@@ -92,9 +91,20 @@ public sealed class PostgresHibernationKubernetesTests(
         // The password is checked at all, so the reads above prove that it is still the same.
         await AssertRefusedPasswordAsync(subject, ct);
 
-        await StopAsync(subject, ct);
+        // An administrator can stop a cluster too, and vPole starts only what it has stopped itself.
+        await SetHibernationAsync(subject, "on", ct);
+        await WaitUntilStoppedAsync(subject, ct);
+        await ApplyAppliedAsync(subject, subject.Cluster, generation: 4, ct);
+        var applied = await ReadClusterAsync(subject, ct);
+        Assert.Equal("4", (string?)applied["metadata"]!["labels"]![PoleMetadataKeys.DeploymentGeneration]);
+        Assert.Equal("on", (string?)applied["metadata"]!["annotations"]![Hibernation]);
+        await AssertStaysAsync(IsStoppedAsync, TimeSpan.FromSeconds(20), ct);
         await DeleteStoppedAsync(subject, [claim], ct);
         Step(journal, "erased");
+        return;
+
+        async Task<bool> IsStoppedAsync() => await StopReasonAsync(subject, ct) == Hibernated &&
+            (await PodsAsync(subject, ct)).Count == 0;
     }
 
     /// <summary>Synchronous replication is the strictest mode: without a second instance nothing can be committed.</summary>
@@ -110,12 +120,12 @@ public sealed class PostgresHibernationKubernetesTests(
         var claims = await ClaimsAsync(subject, ct);
         Assert.Equal(3, claims.Count);
 
-        await StopAsync(subject, ct);
+        await StopAsync(subject, generation: 2, ct);
         Step(journal, "stopped");
         Assert.Equal(Uids(claims), Uids(await ClaimsAsync(subject, ct)));
 
         Step(journal, "start requested");
-        await SetHibernationAsync(subject, "off", ct);
+        await StartAsync(subject, generation: 3, ct);
         await WaitUntilRunningAsync(subject, 3, ct);
         Step(journal, "started");
         Assert.Equal(["before"], await ReadAsync(subject, ct));
@@ -124,14 +134,14 @@ public sealed class PostgresHibernationKubernetesTests(
         Assert.Equal(Uids(claims), Uids(await ClaimsAsync(subject, ct)));
 
         // The operator removes the primary first and the others one after the other.
-        await SetHibernationAsync(subject, "on", ct);
+        Assert.Equal(PostgresClusterStopOutcome.Stopped, await RequestStopAsync(subject, generation: 4, ct));
         await TestWait.UntilAsync(
             async _ => (await PodsAsync(subject, ct)).Any(pod => pod.Metadata.DeletionTimestamp is not null),
             StopLimit,
             "The operator did not begin to stop the cluster.",
             ct);
         Assert.Contains(await PodsAsync(subject, ct), pod => pod.Metadata.DeletionTimestamp is null);
-        await SetHibernationAsync(subject, "off", ct);
+        await StartAsync(subject, generation: 5, ct);
         Step(journal, "stop interrupted");
         await WaitUntilRunningAsync(subject, 3, ct);
         Step(journal, "started after the interruption");
@@ -140,7 +150,7 @@ public sealed class PostgresHibernationKubernetesTests(
         Assert.Equal(["before", "after", "last"], await ReadAsync(subject, ct));
         Assert.Equal(Uids(claims), Uids(await ClaimsAsync(subject, ct)));
 
-        await StopAsync(subject, ct);
+        await StopAsync(subject, generation: 6, ct);
         await DeleteStoppedAsync(subject, claims, ct);
         Step(journal, "erased");
     }
@@ -155,51 +165,21 @@ public sealed class PostgresHibernationKubernetesTests(
         await WriteAsync(subject, "before", ct);
         var pod = Assert.Single(await PodsAsync(subject, ct)).Metadata.Uid;
 
-        // The second instance cannot start, because the namespace allows only the pod that runs already.
-        const string quota = "one-pod";
-        await Kubernetes.CoreV1.CreateNamespacedResourceQuotaAsync(
-            new V1ResourceQuota
-            {
-                Metadata = new V1ObjectMeta { Name = quota },
-                Spec = new V1ResourceQuotaSpec
-                {
-                    Hard = new Dictionary<string, ResourceQuantity> { ["pods"] = new("1") },
-                },
-            },
-            NamespaceName,
-            cancellationToken: ct);
-        await TestWait.UntilAsync(
-            async token => (await Kubernetes.CoreV1.ReadNamespacedResourceQuotaAsync(
-                quota,
-                NamespaceName,
-                cancellationToken: token)).Status?.Used?.ContainsKey("pods") == true,
-            TimeSpan.FromMinutes(1),
-            "The quota did not take effect.",
-            ct);
-        await ApplyAsync(
-            subject,
-            subject.Cluster.UpdateDesiredState(2, 1, PostgresReplicationMode.Asynchronous),
-            generation: 2,
-            ct);
-        await TestWait.UntilAsync(
-            async _ => await PhaseAsync(subject, ct) != Healthy,
-            StopLimit,
-            "The cluster stayed healthy without its second instance.",
-            ct);
+        var enlarged = await MakeUnhealthyAsync(subject, ct);
         Step(journal, "unhealthy");
 
-        await SetHibernationAsync(subject, "on", ct);
+        Assert.Equal(PostgresClusterStopOutcome.Stopped, await RequestStopAsync(subject, generation: 3, ct));
         await WaitForStopReasonAsync(subject, WaitingForHealthy, ct);
         await AssertStaysAsync(RunsUnchangedAsync, TimeSpan.FromSeconds(20), ct);
         Assert.Equal(["before"], await ReadAsync(subject, ct));
 
-        await SetHibernationAsync(subject, "off", ct);
+        await ApplyAppliedAsync(subject, enlarged, generation: 4, ct);
         await WaitForStopReasonAsync(subject, null, ct);
         await AssertStaysAsync(RunsUnchangedAsync, TimeSpan.FromSeconds(10), ct);
 
-        await SetHibernationAsync(subject, "on", ct);
+        Assert.Equal(PostgresClusterStopOutcome.Stopped, await RequestStopAsync(subject, generation: 5, ct));
         await WaitForStopReasonAsync(subject, WaitingForHealthy, ct);
-        await Kubernetes.CoreV1.DeleteNamespacedResourceQuotaAsync(quota, NamespaceName, cancellationToken: ct);
+        await Kubernetes.CoreV1.DeleteNamespacedResourceQuotaAsync(OnePod, NamespaceName, cancellationToken: ct);
         Step(journal, "repaired");
         // Kubernetes tries a job that it could not start again only after a growing delay.
         await TestWait.UntilAsync(
@@ -216,10 +196,173 @@ public sealed class PostgresHibernationKubernetesTests(
             item.Metadata.Uid == pod && item.Metadata.DeletionTimestamp is null);
     }
 
-    [KubernetesFact("cnpg", "cert-manager")]
-    public async Task Scheduled_backups_fail_while_stopped_and_return_after_a_pause()
+    /// <summary>
+    ///     Measures a session that was open before the deletion, while the cluster cannot stop. Whether the removed network
+    ///     policy ends it depends on the network of the cluster, so that is recorded and not asserted.
+    /// </summary>
+    [KubernetesFact("cnpg")]
+    public async Task Fence_ends_an_open_session_of_a_cluster_that_cannot_stop()
     {
-        var journal = new TestPhaseJournal(nameof(Scheduled_backups_fail_while_stopped_and_return_after_a_pause));
+        var journal = new TestPhaseJournal(nameof(Fence_ends_an_open_session_of_a_cluster_that_cannot_stop));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(35));
+        var ct = timeout.Token;
+        using var subject = await CreateAsync(1, PostgresReplicationMode.Asynchronous, ct);
+        await WriteAsync(subject, "before", ct);
+        await AllowClientAsync(subject, ct);
+        await StartWritingAsync(subject, ct);
+        var pod = Assert.Single(await PodsAsync(subject, ct)).Metadata.Uid;
+        await MakeUnhealthyAsync(subject, ct);
+        Assert.Equal(PostgresClusterStopOutcome.Stopped, await RequestStopAsync(subject, generation: 3, ct));
+        await WaitForStopReasonAsync(subject, WaitingForHealthy, ct);
+        Step(journal, "waits for health");
+
+        await Kubernetes.NetworkingV1.DeleteNamespacedNetworkPolicyAsync(Client, NamespaceName, cancellationToken: ct);
+        await WaitForNewSessionsAsync(allowed: false, ct);
+        Step(journal, "new sessions refused");
+        var written = await WrittenAsync(subject, ct);
+        await Task.Delay(TimeSpan.FromSeconds(20), ct);
+        var later = await WrittenAsync(subject, ct);
+        Step(journal, later > written ? "open session writes" : "open session is silent");
+
+        await FenceAsync(subject, ct);
+        Step(journal, "fence requested");
+        await WaitForReadinessAsync(subject, ready: false, ct);
+        Step(journal, "fenced");
+        if (later > written)
+        {
+            await WaitForClientToEndAsync(ct);
+            Step(journal, "open session ended");
+        }
+
+        await AssertStaysAsync(
+            async () => Assert.Single(await PodsAsync(subject, ct)).Metadata.Uid == pod &&
+                await StopReasonAsync(subject, ct) == WaitingForHealthy,
+            TimeSpan.FromSeconds(10),
+            ct);
+        await LiftFenceAsync(subject, ct);
+        await WaitForReadinessAsync(subject, ready: true, ct);
+        Step(journal, "fence lifted");
+        Assert.Equal(["before"], await ReadAsync(subject, ct));
+        Assert.True(await WrittenAsync(subject, ct) >= later);
+    }
+
+    [KubernetesFact("cnpg")]
+    public async Task Fence_in_the_same_write_as_the_stop_lets_a_healthy_cluster_stop_and_return()
+    {
+        var journal = new TestPhaseJournal(
+            nameof(Fence_in_the_same_write_as_the_stop_lets_a_healthy_cluster_stop_and_return));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(25));
+        var ct = timeout.Token;
+        using var subject = await CreateAsync(1, PostgresReplicationMode.Asynchronous, ct);
+        await WriteAsync(subject, "before", ct);
+        var claims = await ClaimsAsync(subject, ct);
+
+        Step(journal, "both requested");
+        await AnnotateAsync(
+            subject,
+            new JsonObject
+            {
+                [Hibernation] = PostgresHibernation.On,
+                [PostgresHibernation.StoppedGenerationKey] = "2",
+                [Fence] = """["*"]""",
+            },
+            ct);
+        await WaitUntilStoppedWithReportAsync(subject, ct);
+        Step(journal, "stopped");
+
+        await LiftFenceAsync(subject, ct);
+        await StartAsync(subject, generation: 3, ct);
+        await WaitUntilRunningAsync(subject, 1, ct);
+        Step(journal, "started");
+        Assert.Equal(["before"], await ReadAsync(subject, ct));
+        await WriteAsync(subject, "after", ct);
+        Assert.Equal(Uids(claims), Uids(await ClaimsAsync(subject, ct)));
+    }
+
+    /// <summary>A fence that follows a slow stop can meet instances that the operator already removes.</summary>
+    [KubernetesFact("cnpg", "topology")]
+    public async Task Fence_during_a_stop_lets_three_synchronous_instances_stop_and_return()
+    {
+        var journal = new TestPhaseJournal(
+            nameof(Fence_during_a_stop_lets_three_synchronous_instances_stop_and_return));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(40));
+        var ct = timeout.Token;
+        using var subject = await CreateAsync(3, PostgresReplicationMode.SynchronousHa, ct);
+        await WriteAsync(subject, "before", ct);
+        var claims = await ClaimsAsync(subject, ct);
+
+        Assert.Equal(PostgresClusterStopOutcome.Stopped, await RequestStopAsync(subject, generation: 2, ct));
+        Step(journal, "stop requested");
+        await TestWait.UntilAsync(
+            async _ => (await PodsAsync(subject, ct)).Any(pod => pod.Metadata.DeletionTimestamp is not null),
+            StopLimit,
+            "The operator did not begin to stop the cluster.",
+            ct);
+        Assert.Contains(await PodsAsync(subject, ct), pod => pod.Metadata.DeletionTimestamp is null);
+        await FenceAsync(subject, ct);
+        Step(journal, "fence requested");
+        await WaitUntilStoppedWithReportAsync(subject, ct);
+        Step(journal, "stopped");
+
+        await LiftFenceAsync(subject, ct);
+        await StartAsync(subject, generation: 3, ct);
+        await WaitUntilRunningAsync(subject, 3, ct);
+        Step(journal, "started");
+        Assert.Equal(["before"], await ReadAsync(subject, ct));
+        await WriteAsync(subject, "after", ct);
+        Assert.Equal(Uids(claims), Uids(await ClaimsAsync(subject, ct)));
+    }
+
+    [KubernetesFact("cnpg")]
+    public async Task Fenced_cluster_that_cannot_stop_is_restored_as_it_was_and_erased_without_waiting()
+    {
+        var journal = new TestPhaseJournal(
+            nameof(Fenced_cluster_that_cannot_stop_is_restored_as_it_was_and_erased_without_waiting));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(35));
+        var ct = timeout.Token;
+        using var subject = await CreateAsync(1, PostgresReplicationMode.Asynchronous, ct);
+        await WriteAsync(subject, "before", ct);
+        var pod = Assert.Single(await PodsAsync(subject, ct)).Metadata.Uid;
+        var enlarged = await MakeUnhealthyAsync(subject, ct);
+        var phase = await PhaseAsync(subject, ct);
+        await StopAndFenceAsync(generation: 3);
+        Step(journal, "fenced");
+
+        await LiftFenceAsync(subject, ct);
+        await ApplyAppliedAsync(subject, enlarged, generation: 4, ct);
+        await WaitForStopReasonAsync(subject, null, ct);
+        await WaitForReadinessAsync(subject, ready: true, ct);
+        await TestWait.UntilAsync(
+            async _ => await PhaseAsync(subject, ct) == phase,
+            StopLimit,
+            $"The restored cluster did not return to '{phase}'.",
+            ct);
+        Step(journal, "restored");
+        Assert.Equal(pod, Assert.Single(await PodsAsync(subject, ct)).Metadata.Uid);
+        Assert.Equal(["before"], await ReadAsync(subject, ct));
+        await WriteAsync(subject, "after", ct);
+
+        await StopAndFenceAsync(generation: 5);
+        var claims = await ClaimsAsync(subject, ct);
+        Step(journal, "erasure requested");
+        await DeleteStoppedAsync(subject, claims, ct);
+        Assert.Empty(await PodsAsync(subject, ct));
+        Step(journal, "erased");
+        return;
+
+        async Task StopAndFenceAsync(long generation)
+        {
+            Assert.Equal(PostgresClusterStopOutcome.Stopped, await RequestStopAsync(subject, generation, ct));
+            await WaitForStopReasonAsync(subject, WaitingForHealthy, ct);
+            await FenceAsync(subject, ct);
+            await WaitForReadinessAsync(subject, ready: false, ct);
+        }
+    }
+
+    [KubernetesFact("cnpg", "cert-manager")]
+    public async Task Scheduled_backups_pause_while_stopped_and_return_after_the_start()
+    {
+        var journal = new TestPhaseJournal(nameof(Scheduled_backups_pause_while_stopped_and_return_after_the_start));
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(35));
         var ct = timeout.Token;
         await CreateStorageAsync(ct);
@@ -227,32 +370,36 @@ public sealed class PostgresHibernationKubernetesTests(
         await WriteAsync(subject, "before", ct);
         // Without a new segment PostgreSQL archives only after some minutes.
         await QueryAsync(subject, subject.Password, "SELECT pg_switch_wal()::text", ct);
-        await TestWait.UntilAsync(
-            async _ => Condition(await ReadClusterAsync(subject, ct), "ContinuousArchiving") is { } archiving &&
-                (string?)archiving["status"] == "True",
-            StartLimit,
-            "The cluster did not archive.",
-            ct,
-            TimeSpan.FromSeconds(1));
-        var uid = (string)(await ReadClusterAsync(subject, ct))["metadata"]!["uid"]!;
-        await Kubernetes.CustomObjects.CreateNamespacedCustomObjectAsync(
-            PostgresBackupManifests.schedule(subject.Archive, new BackupSchedule("* * * * *", false, 1), uid),
-            PostgresBackupNames.Group,
-            "v1",
-            NamespaceName,
-            "scheduledbackups",
-            cancellationToken: ct);
+        await WaitForPolicyAsync();
         var first = await WaitForBackupAsync("completed", []);
         Step(journal, "first backup");
 
-        await StopAsync(subject, ct);
-        // A backup that already ran when the pod stopped can fail for another reason.
+        // A backup begins with a slow checkpoint, so these pages keep the next one running until the stop.
+        var before = (await BackupsAsync()).Select(Name).ToHashSet();
+        await QueryAsync(
+            subject,
+            subject.Password,
+            """
+            CREATE TABLE ballast (id int, value text);
+            INSERT INTO ballast SELECT id, md5(id::text) FROM generate_series(1, 400000) id;
+            SELECT count(*)::text FROM ballast;
+            """,
+            ct);
+        var running = await WaitForAsync(
+            backup => !before.Contains(Name(backup)) && (string?)backup["status"]?["phase"] is "started" or "running",
+            "No new backup runs.");
+        await StopAsync(subject, generation: 2, ct);
+        // It ends without a pod, so nothing waits for it for seven days.
+        await WaitForAsync(
+            backup => Name(backup) == Name(running) && (string?)backup["status"]?["phase"] == "failed",
+            "The backup of the stopped cluster did not end.");
+        Step(journal, "interrupted backup");
         var whenStopped = (await BackupsAsync()).Select(Name).ToHashSet();
         var failed = await WaitForBackupAsync("failed", whenStopped);
         Assert.Contains("hibernated", (string?)failed["status"]!["error"], StringComparison.Ordinal);
         Step(journal, "failed backup");
 
-        await SuspendAsync(true);
+        Assert.IsType<BackupPolicyPending>(await ApplyPolicyAsync());
         // The operator can still finish a pass that it began before the change.
         await Task.Delay(TimeSpan.FromSeconds(5), ct);
         var whenSuspended = (await BackupsAsync()).Select(Name).ToHashSet();
@@ -261,17 +408,43 @@ public sealed class PostgresHibernationKubernetesTests(
             TimeSpan.FromSeconds(75),
             ct);
 
-        await SetHibernationAsync(subject, "off", ct);
+        await StartAsync(subject, generation: 3, ct);
         await WaitUntilRunningAsync(subject, 1, ct);
         Assert.Equal(["before"], await ReadAsync(subject, ct));
-        await SuspendAsync(false);
+        await WaitForPolicyAsync();
         Step(journal, "resumed");
         await WaitForBackupAsync("completed", whenSuspended);
         Step(journal, "backup after the start");
         Assert.Contains(
             await BackupsAsync(),
             backup => Name(backup) == Name(first) && (string?)backup["status"]?["phase"] == "completed");
+
+        // What the page of the backups gets: the interrupted copies failed, but not because of the storage, and a later
+        // good copy ends that state.
+        var history = Assert.IsType<BackupHistoryBatch>(
+            (await subject.Backups.ReadHistoryAsync(
+                new ReadBackupHistoryRequest(
+                    subject.Policy.PolicyId,
+                    subject.Archive,
+                    new LiveNativeBackupHistory(),
+                    new BeginNativeBackupHistory()),
+                ct)).Value);
+        var interrupted = Assert.Single(history.Changes, change => change.NativeUid == Uid(running));
+        Assert.True(
+            interrupted.State is NativeScheduledBackupFailed { Reason: "backup-execution-failed" },
+            $"The interrupted copy is reported as {interrupted.State}. The operator said: {await ErrorOfAsync(running)}");
+        Assert.All(
+            history.Changes.Select(change => change.State).OfType<NativeScheduledBackupFailed>(),
+            state => Assert.Equal("backup-execution-failed", state.Reason));
+        Assert.Contains(
+            history.Changes,
+            change => change.State is NativeScheduledBackupCompleted && change.CreatedAt > interrupted.CreatedAt);
         return;
+
+        static string Uid(JsonNode backup) => (string)backup["metadata"]!["uid"]!;
+
+        async Task<string?> ErrorOfAsync(JsonNode backup) =>
+            (string?)(await BackupsAsync()).Single(item => Uid(item) == Uid(backup))["status"]?["error"];
 
         static string Name(JsonNode backup) => (string)backup["metadata"]!["name"]!;
 
@@ -289,27 +462,31 @@ public sealed class PostgresHibernationKubernetesTests(
             return [.. list["items"]!.AsArray().Select(item => item!)];
         }
 
-        async Task<JsonNode> WaitForBackupAsync(string phase, HashSet<string> known)
+        Task<JsonNode> WaitForBackupAsync(string phase, HashSet<string> known) => WaitForAsync(
+            backup => !known.Contains(Name(backup)) && (string?)backup["status"]?["phase"] == phase,
+            $"No new backup is {phase}.");
+
+        async Task<JsonNode> WaitForAsync(Func<JsonNode, bool> matches, string failure)
         {
             JsonNode? found = null;
             await TestWait.UntilAsync(
-                async _ => (found = (await BackupsAsync()).FirstOrDefault(backup =>
-                    !known.Contains(Name(backup)) && (string?)backup["status"]?["phase"] == phase)) is not null,
+                async _ => (found = (await BackupsAsync()).FirstOrDefault(matches)) is not null,
                 TimeSpan.FromMinutes(6),
-                $"No new backup is {phase}.",
+                failure,
                 ct,
                 TimeSpan.FromSeconds(1));
             return found!;
         }
 
-        Task SuspendAsync(bool suspend) => Kubernetes.CustomObjects.PatchNamespacedCustomObjectAsync(
-            new V1Patch(new { spec = new { suspend } }, V1Patch.PatchType.MergePatch),
-            PostgresBackupNames.Group,
-            "v1",
-            NamespaceName,
-            "scheduledbackups",
-            PostgresBackupNames.scheduledBackup(subject.Archive.Location.ArchiveId),
-            cancellationToken: ct);
+        async Task<object?> ApplyPolicyAsync() => (await subject.Backups.ApplyScheduleAsync(subject.Policy, ct)).Value;
+
+        // vPole repeats the policy until the cluster archives and can be copied.
+        Task WaitForPolicyAsync() => TestWait.UntilAsync(
+            async _ => await ApplyPolicyAsync() is BackupPolicyApplied,
+            StartLimit,
+            "The backup policy did not become active.",
+            ct,
+            TimeSpan.FromSeconds(2));
     }
 
     /// <summary>CI publishes a step as a hash with the time since the start of the test.</summary>
@@ -345,34 +522,33 @@ public sealed class PostgresHibernationKubernetesTests(
             Guid.NewGuid().ToString("N"),
             NamespaceName);
         await projection.ApplyAsync(subject.Password);
+        await ApplyAppliedAsync(subject, cluster, generation: 1, ct);
         if (withBackups)
-            await Kubernetes.CustomObjects.CreateNamespacedCustomObjectAsync(
-                PostgresBackupManifests.store(
-                    subject.Archive,
-                    new BackupCredentialProjection(StorageSecret, "access", "secret"),
-                    FSharpOption<int>.None),
-                PostgresBackupNames.StorageGroup,
-                "v1",
-                NamespaceName,
-                "objectstores",
-                cancellationToken: ct);
-        await ApplyAsync(subject, cluster, generation: 1, ct);
-        if (withBackups)
-            await PatchClusterAsync(
-                subject,
-                new JsonObject
-                {
-                    ["spec"] = new JsonObject
-                    {
-                        ["plugins"] = new JsonArray(PostgresBackupManifests.walPlugin(subject.Archive)),
-                    },
-                },
-                ct);
+            Assert.IsType<BackupPolicyPending>((await subject.Backups.ApplyScheduleAsync(subject.Policy, ct)).Value);
         await WaitUntilRunningAsync(subject, instances, ct);
         return subject;
     }
 
-    private Task ApplyAsync(
+    private async Task ApplyAppliedAsync(
+        Subject subject,
+        PostgresCluster cluster,
+        long generation,
+        CancellationToken ct) => Assert.Equal(
+        PostgresClusterApplyOutcome.Applied,
+        await ApplyAsync(subject, cluster, generation, ct));
+
+    private Task<PostgresClusterApplyOutcome> ApplyAsync(
+        Subject subject,
+        long generation,
+        CancellationToken ct) => ApplyAsync(subject, subject.Cluster, generation, ct);
+
+    /// <summary>A restore is an ordinary apply of the same cluster.</summary>
+    private Task StartAsync(
+        Subject subject,
+        long generation,
+        CancellationToken ct) => ApplyAppliedAsync(subject, subject.Cluster, generation, ct);
+
+    private Task<PostgresClusterApplyOutcome> ApplyAsync(
         Subject subject,
         PostgresCluster cluster,
         long generation,
@@ -411,12 +587,201 @@ public sealed class PostgresHibernationKubernetesTests(
             OperatorImage = new PostgresImageSettings { Server = "ghcr.io", Name = "cloudnative-pg/postgresql" },
         });
 
-    private async Task StopAsync(Subject subject, CancellationToken ct)
+    private Task<PostgresClusterStopOutcome> RequestStopAsync(
+        Subject subject,
+        long generation,
+        CancellationToken ct) => Manager()
+        .StopAsync(
+            Kubernetes,
+            new PostgresClusterStop(subject.Cluster.Id, NamespaceName, subject.Metadata.DeploymentId, generation),
+            ct);
+
+    private async Task StopAsync(
+        Subject subject,
+        long generation,
+        CancellationToken ct)
     {
-        await SetHibernationAsync(subject, "on", ct);
+        Assert.Equal(PostgresClusterStopOutcome.Stopped, await RequestStopAsync(subject, generation, ct));
+        await WaitUntilStoppedAsync(subject, ct);
+    }
+
+    private async Task WaitUntilStoppedAsync(Subject subject, CancellationToken ct)
+    {
         await WaitForStopReasonAsync(subject, Hibernated, ct);
         Assert.Empty(await PodsAsync(subject, ct));
     }
+
+    /// <summary>As the ordinary wait, but a stop that never ends says what the operator waits for.</summary>
+    private async Task WaitUntilStoppedWithReportAsync(Subject subject, CancellationToken ct)
+    {
+        try
+        {
+            await TestWait.UntilAsync(
+                async _ => await StopReasonAsync(subject, ct) == Hibernated &&
+                    (await PodsAsync(subject, ct)).Count == 0,
+                StopLimit,
+                "The fenced cluster did not stop.",
+                ct,
+                TimeSpan.FromMilliseconds(500));
+        }
+        catch (TimeoutException)
+        {
+            Assert.Fail(
+                $"The fenced cluster did not stop: {await StopReasonAsync(subject, ct)}, " +
+                $"{await PhaseAsync(subject, ct)}, {(await PodsAsync(subject, ct)).Count} pods.");
+        }
+    }
+
+    private Task WaitForReadinessAsync(
+        Subject subject,
+        bool ready,
+        CancellationToken ct) => TestWait.UntilAsync(
+        async _ => (await PodsAsync(subject, ct)).All(pod =>
+            pod.Status?.Conditions?.Any(condition => condition is { Type: "Ready", Status: "True" }) == ready),
+        StopLimit,
+        $"The instances did not become {(ready ? "ready" : "not ready")}.",
+        ct,
+        TimeSpan.FromMilliseconds(500));
+
+    /// <summary>
+    ///     Opens PostgreSQL only to its own pods, to the operator and to one client. The second policy is the one that vPole
+    ///     removes with a connection.
+    /// </summary>
+    private async Task AllowClientAsync(Subject subject, CancellationToken ct)
+    {
+        var cluster = new V1LabelSelector
+            { MatchLabels = new Dictionary<string, string> { [ClusterLabel] = subject.Name } };
+        await AllowAsync(
+            "cluster",
+            new V1NetworkPolicyIngressRule { FromProperty = [new V1NetworkPolicyPeer { PodSelector = cluster }] },
+            new V1NetworkPolicyIngressRule { Ports = [Tcp(8000), Tcp(9187)] });
+        await AllowAsync(
+            Client,
+            new V1NetworkPolicyIngressRule
+            {
+                FromProperty =
+                [
+                    new V1NetworkPolicyPeer
+                    {
+                        PodSelector = new V1LabelSelector
+                        {
+                            MatchLabels = new Dictionary<string, string> { ["app"] = Client },
+                        },
+                    },
+                ],
+                Ports = [Tcp(5432)],
+            });
+        return;
+
+        static V1NetworkPolicyPort Tcp(int port) => new() { Protocol = "TCP", Port = port };
+
+        Task AllowAsync(string name, params V1NetworkPolicyIngressRule[] rules) =>
+            Kubernetes.NetworkingV1.CreateNamespacedNetworkPolicyAsync(
+                new V1NetworkPolicy
+                {
+                    Metadata = new V1ObjectMeta { Name = name },
+                    Spec = new V1NetworkPolicySpec
+                        { PodSelector = cluster, PolicyTypes = ["Ingress"], Ingress = rules },
+                },
+                NamespaceName,
+                cancellationToken: ct);
+    }
+
+    /// <summary>One session of a client pod commits a row every half second. The pod ends with its session.</summary>
+    private async Task StartWritingAsync(Subject subject, CancellationToken ct)
+    {
+        await QueryAsync(subject, subject.Password, "CREATE TABLE written (id int GENERATED ALWAYS AS IDENTITY)", ct);
+        var image = (string)(await ReadClusterAsync(subject, ct))["spec"]!["imageName"]!;
+        await Kubernetes.CoreV1.CreateNamespacedPodAsync(
+            new V1Pod
+            {
+                Metadata = new V1ObjectMeta
+                {
+                    Name = Client, Labels = new Dictionary<string, string> { ["app"] = Client },
+                },
+                Spec = new V1PodSpec
+                {
+                    RestartPolicy = "Never",
+                    AutomountServiceAccountToken = false,
+                    SecurityContext = RestrictedPodSecurity.Pod(26, 26),
+                    Containers =
+                    [
+                        new V1Container
+                        {
+                            Name = Client,
+                            Image = image,
+                            Command =
+                            [
+                                "sh", "-c",
+                                "while echo 'INSERT INTO written DEFAULT VALUES;'; do sleep 0.5; done | psql -v ON_ERROR_STOP=1",
+                            ],
+                            Env =
+                            [
+                                new V1EnvVar
+                                {
+                                    Name = "PGHOST",
+                                    Value = PostgresClusterKubernetesBuilder.buildReadWriteServiceName(
+                                        subject.Cluster.Id),
+                                },
+                                new V1EnvVar { Name = "PGUSER", Value = "postgres" },
+                                new V1EnvVar { Name = "PGDATABASE", Value = "postgres" },
+                                new V1EnvVar { Name = "PGPASSWORD", Value = subject.Password },
+                            ],
+                            SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: false),
+                        },
+                    ],
+                },
+            },
+            NamespaceName,
+            cancellationToken: ct);
+        await TestWait.UntilAsync(
+            async _ => await WrittenAsync(subject, ct) >= 3,
+            StopLimit,
+            "The client did not write.",
+            ct,
+            TimeSpan.FromSeconds(1));
+        await WaitForNewSessionsAsync(allowed: true, ct);
+    }
+
+    private async Task<int> WrittenAsync(Subject subject, CancellationToken ct) => int.Parse(
+        Assert.Single(await QueryAsync(subject, subject.Password, "SELECT count(*)::text FROM written", ct)),
+        CultureInfo.InvariantCulture);
+
+    /// <summary>pg_isready opens a session of its own. One refused try can be a lost packet, so three have to agree.</summary>
+    private Task WaitForNewSessionsAsync(bool allowed, CancellationToken ct)
+    {
+        var refused = 0;
+        return TestWait.UntilAsync(
+            async _ =>
+            {
+                var answers = await Kubernetes.NamespacedPodExecAsync(
+                    Client,
+                    NamespaceName,
+                    Client,
+                    ["pg_isready", "-t", "2"],
+                    false,
+                    (
+                        _, stdout,
+                        stderr) => Task.WhenAll(
+                        stdout.CopyToAsync(Stream.Null, ct),
+                        stderr.CopyToAsync(Stream.Null, ct)),
+                    ct) == 0;
+                refused = answers ? 0 : refused + 1;
+                return allowed ? answers : refused == 3;
+            },
+            TimeSpan.FromMinutes(1),
+            $"New sessions of the client were not {(allowed ? "allowed" : "refused")}.",
+            ct,
+            TimeSpan.FromMilliseconds(300));
+    }
+
+    private Task WaitForClientToEndAsync(CancellationToken ct) => TestWait.UntilAsync(
+        async token => (await Kubernetes.CoreV1.ReadNamespacedPodAsync(Client, NamespaceName, cancellationToken: token))
+            .Status?.Phase is "Succeeded" or "Failed",
+        StopLimit,
+        "The open session of the client did not end.",
+        ct,
+        TimeSpan.FromMilliseconds(500));
 
     private async Task DeleteStoppedAsync(
         Subject subject,
@@ -435,22 +800,62 @@ public sealed class PostgresHibernationKubernetesTests(
             TimeSpan.FromSeconds(1));
     }
 
+    private async Task<PostgresCluster> MakeUnhealthyAsync(Subject subject, CancellationToken ct)
+    {
+        // The second instance cannot start, because the namespace allows only the pod that runs already.
+        await Kubernetes.CoreV1.CreateNamespacedResourceQuotaAsync(
+            new V1ResourceQuota
+            {
+                Metadata = new V1ObjectMeta { Name = OnePod },
+                Spec = new V1ResourceQuotaSpec
+                {
+                    Hard = new Dictionary<string, ResourceQuantity> { ["pods"] = new("1") },
+                },
+            },
+            NamespaceName,
+            cancellationToken: ct);
+        await TestWait.UntilAsync(
+            async token => (await Kubernetes.CoreV1.ReadNamespacedResourceQuotaAsync(
+                OnePod,
+                NamespaceName,
+                cancellationToken: token)).Status?.Used?.ContainsKey("pods") == true,
+            TimeSpan.FromMinutes(1),
+            "The quota did not take effect.",
+            ct);
+        var enlarged = subject.Cluster.UpdateDesiredState(2, 1, PostgresReplicationMode.Asynchronous);
+        await ApplyAppliedAsync(subject, enlarged, generation: 2, ct);
+        // An update of a running cluster says nothing about a stop.
+        Assert.Null((await ReadClusterAsync(subject, ct))["metadata"]!["annotations"]?[Hibernation]);
+        await TestWait.UntilAsync(
+            async _ => await PhaseAsync(subject, ct) != Healthy,
+            StopLimit,
+            "The cluster stayed healthy without its second instance.",
+            ct);
+        return enlarged;
+    }
+
+    /// <summary>What an administrator does by hand.</summary>
     private Task SetHibernationAsync(
         Subject subject,
         string value,
-        CancellationToken ct) => PatchClusterAsync(
+        CancellationToken ct) => AnnotateAsync(subject, new JsonObject { [Hibernation] = value }, ct);
+
+    private Task FenceAsync(Subject subject, CancellationToken ct) => AnnotateAsync(
         subject,
-        new JsonObject
-        {
-            ["metadata"] = new JsonObject { ["annotations"] = new JsonObject { [Hibernation] = value } },
-        },
+        new JsonObject { [Fence] = """["*"]""" },
         ct);
 
-    private Task PatchClusterAsync(
+    private Task LiftFenceAsync(Subject subject, CancellationToken ct) =>
+        AnnotateAsync(subject, new JsonObject { [Fence] = null }, ct);
+
+    /// <summary>A key without a value is removed.</summary>
+    private Task AnnotateAsync(
         Subject subject,
-        JsonObject patch,
+        JsonObject annotations,
         CancellationToken ct) => Kubernetes.CustomObjects.PatchNamespacedCustomObjectAsync(
-        new V1Patch(patch.ToJsonString(), V1Patch.PatchType.MergePatch),
+        new V1Patch(
+            new JsonObject { ["metadata"] = new JsonObject { ["annotations"] = annotations } }.ToJsonString(),
+            V1Patch.PatchType.MergePatch),
         PostgresBackupNames.Group,
         "v1",
         NamespaceName,
@@ -761,6 +1166,18 @@ public sealed class PostgresHibernationKubernetesTests(
                 metadata.RuntimeCellId,
                 kubernetesNamespace,
                 metadata.DeploymentId));
+
+        public IBackupProvider Backups { get; } = new PostgresBackupProvider(projection.Clients, null!, null!, null!);
+
+        public ApplyBackupScheduleRequest Policy =>
+            new(
+                "policy",
+                Archive,
+                new ConfigureBackupPolicy(
+                    new BackupSchedule("* * * * *", false, 1),
+                    new BackupCredentialProjection(StorageSecret, "access", "secret")),
+                1,
+                new UnconfirmedBackupArchiveDrain());
 
         public void Dispose() => projection.Dispose();
     }

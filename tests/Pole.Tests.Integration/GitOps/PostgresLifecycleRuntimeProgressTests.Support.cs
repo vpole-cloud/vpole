@@ -10,7 +10,9 @@ using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.GitOps.Primitives;
+using Pole.Features.Postgres.Application.Commands;
 using Pole.Features.Postgres.Application.Common;
+using Pole.Features.Postgres.Application.Lifecycle;
 using Pole.Features.Postgres.Domain;
 using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Domain;
@@ -90,6 +92,23 @@ public abstract partial class DeclarativePipelineTestBase
         Assert.True(advanced);
         repository.BeforeAccess = null;
         return (await sources.RunAsync(owner.TenantId, owner.Id, scheduled.RunId, default))!;
+    }
+
+    /// <summary>A user ends the time to restore a deleted cluster, and the removal of its data starts.</summary>
+    private protected async Task ErasePostgresAsync(string name)
+    {
+        Assert.True(
+            (await Services.SendAsUserAsync(Data, new ErasePostgres(Data.TenantId, name, null)))
+            .IsPostgresCommandSaved);
+        await StartPostgresErasureAsync();
+    }
+
+    /// <summary>The retention job starts the removal of every cluster whose time to restore has ended.</summary>
+    private protected async Task StartPostgresErasureAsync()
+    {
+        using var scope = Services.CreateScope();
+        await ActivatorUtilities.CreateInstance<PostgresRetentionJob>(scope.ServiceProvider)
+            .ProcessAsync(CancellationToken.None);
     }
 
     private protected async Task PrepareLifecycleRuntimePlacementAsync(string resourceId)
@@ -251,5 +270,40 @@ public abstract partial class DeclarativePipelineTestBase
             Assert.Equal(GitRunCompletion.Blocked, finished.Completion);
             Assert.Contains(run.Diagnostics, item => item.Code == nameof(GitLifecycleApprovalStale));
         }
+    }
+
+    /// <summary>Records what the reconciler does when nothing of the resource runs any more.</summary>
+    private protected async Task ConfirmPlacementRemovalAsync(string resourceId)
+    {
+        var removing = await DbContext.ResourceDeployments.Find(item => item.ResourceId == resourceId).SingleAsync();
+        Assert.Equal(ResourceDeploymentOperation.Delete, removing.DesiredOperation);
+        await DbContext.ResourceDeployments.ReplaceOneAsync(
+            item => item.Id == removing.Id,
+            removing with
+            {
+                State = new DeletedResourceDeploymentState(removing.DesiredGeneration, DateTime.UtcNow),
+                ObservedGeneration = removing.DesiredGeneration,
+            });
+    }
+
+    private protected async Task AssertStillWaitingAsync(GitReconciliationRun run)
+    {
+        var current = await ContinueAsync(run);
+        Assert.True(
+            current.State is GitRunWaitingCleanup,
+            $"{current.State}: {string.Join(",", current.Diagnostics.Select(item => item.Code))}");
+    }
+
+    private protected async Task<GitReconciliationRun> ContinueAsync(GitReconciliationRun run)
+    {
+        var runs = Fixture.Database.GetCollection<GitReconciliationRun>("GitReconciliationRuns");
+        await runs.UpdateOneAsync(
+            item => item.Id == run.Id,
+            Builders<GitReconciliationRun>.Update.Set(
+                item => item.State,
+                new GitRunWaitingCleanup(1, DateTime.UtcNow.AddMinutes(-1))));
+        await Services.GetRequiredService<RepositorySourceJob>()
+            .ProcessAsync(new GitSourceIdentity(Data.TenantId, source), default);
+        return await runs.Find(item => item.Id == run.Id).SingleAsync();
     }
 }

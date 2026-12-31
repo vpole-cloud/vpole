@@ -9,12 +9,14 @@ open System.Threading
 open System.Threading.Tasks
 open MongoDB.Driver
 open Pole.Database
+open Pole.Features.Audit.Contracts
 open Pole.Features.Outbox.Contracts
 open Pole.Features.Postgres.Application.Common
 open Pole.Features.Postgres.Application
 open Pole.Features.Postgres.Application.Mongo
 open Pole.Features.Postgres.Application.ManagedDatabases
 open Pole.Features.Postgres.Domain
+open Pole.Features.Quotas.Contracts
 open Pole.Features.ResourceDeployments.Contracts
 open Pole.Features.ResourceGroups.Contracts
 open Pole.Features.Secrets.Contracts
@@ -39,6 +41,8 @@ type MongoFinalizePostgresClusterDeletion
         purgeDeployments: PurgeDeletedResourceDeployments,
         resourceRegistrar: IResourceRegistrar,
         runMongoTransaction: RunMongoOutcomeTransaction<PostgresOutcome<unit, PostgresClusterDeletionFinalizationError>>,
+        quotaRelease: IQuotaUsageRelease,
+        appendAuditRecord: AppendTenantAuditRecord,
         storeOutboxWrites: StoreOutboxWrites,
         databaseGuard: PostgresManagedDatabaseGuard
     ) =
@@ -53,7 +57,7 @@ type MongoFinalizePostgresClusterDeletion
                 (fun transaction transactionCancellationToken ->
                     task {
                         PostgresPersistenceGuards.identity tenantId clusterId
-                        let clusterFilter = PostgresFilters.deletingById tenantId clusterId
+                        let clusterFilter = PostgresFilters.purgingById tenantId clusterId
 
                         let! cluster =
                             clusters
@@ -102,7 +106,7 @@ type MongoFinalizePostgresClusterDeletion
                                     let! deleted =
                                         clusters.DeleteOneAsync(
                                             transaction.Session,
-                                            PostgresFilters.deletingAtRevision cluster,
+                                            PostgresFilters.atRevision cluster,
                                             cancellationToken = transactionCancellationToken
                                         )
 
@@ -144,6 +148,26 @@ type MongoFinalizePostgresClusterDeletion
 
                                             match purged.Value with
                                             | :? ResourceDeploymentsPurged ->
+                                                // The deletion released everything else.
+                                                do!
+                                                    quotaRelease.ReleaseAsync(
+                                                        ReleaseQuotaUsageRequest<PostgresQuotaInput>(
+                                                            tenantId,
+                                                            PostgresQuotaInput.stoppedStorage
+                                                                (int64 cluster.Spec.Storage)
+                                                                (int64 cluster.Spec.Instances)
+                                                        ),
+                                                        transaction.Session,
+                                                        transactionCancellationToken
+                                                    )
+
+                                                do!
+                                                    appendAuditRecord.Invoke(
+                                                        PostgresAudit.purgedRecord cluster,
+                                                        transaction.Session,
+                                                        transactionCancellationToken
+                                                    )
+
                                                 let writes: IReadOnlyCollection<OutboxWrite> =
                                                     [| OutboxWrite.Create(PostgresClusterEvents.deleted cluster) |]
 

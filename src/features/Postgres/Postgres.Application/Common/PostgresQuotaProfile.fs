@@ -11,7 +11,9 @@ type PostgresQuotaInput =
     { RequestedCpuMillisPerInstance: int64
       RequestedMemoryMiPerInstance: int64
       StorageGbPerInstance: int64
-      Instances: int64 }
+      Instances: int64
+      /// Deleted: it uses only its volumes until the erasure.
+      IsStopped: bool }
 
 [<RequireQualifiedAccess>]
 module PostgresQuotaInput =
@@ -32,7 +34,17 @@ module PostgresQuotaInput =
         { RequestedCpuMillisPerInstance = requestedCpuMillis
           RequestedMemoryMiPerInstance = requestedMemoryMi
           StorageGbPerInstance = storageGb
-          Instances = instances }
+          Instances = instances
+          IsStopped = false }
+
+    /// A deleted cluster uses only its volumes until the erasure.
+    let stopped (running: PostgresQuotaInput) =
+        { running with
+            RequestedCpuMillisPerInstance = 0L
+            RequestedMemoryMiPerInstance = 0L
+            IsStopped = true }
+
+    let stoppedStorage storageGb instances = create 1L 1L storageGb instances |> stopped
 
 type PostgresClusterCountQuota() =
     inherit Quota<PostgresQuotaInput>()
@@ -62,16 +74,25 @@ type PostgresQuotaProfile
         :> IReadOnlyCollection<QuotaKey>
 
     override _.Calculate(input) =
-        let workload =
-            WorkloadQuotaInput(input.RequestedCpuMillisPerInstance, input.RequestedMemoryMiPerInstance, input.Instances)
+        let storage = storageQuota.Measure(StorageQuotaInput(input.StorageGbPerInstance, input.Instances))
 
-        QuotaDelta.Create(
-            [| cpuQuota.Measure(workload)
-               ramQuota.Measure(workload)
-               workloadInstancesQuota.Measure(workload)
-               storageQuota.Measure(StorageQuotaInput(input.StorageGbPerInstance, input.Instances))
-               clusterCountQuota.Measure(input) |]
-        )
+        if input.IsStopped then
+            QuotaDelta.Create [| storage |]
+        else
+            let workload =
+                WorkloadQuotaInput(
+                    input.RequestedCpuMillisPerInstance,
+                    input.RequestedMemoryMiPerInstance,
+                    input.Instances
+                )
+
+            QuotaDelta.Create(
+                [| cpuQuota.Measure(workload)
+                   ramQuota.Measure(workload)
+                   workloadInstancesQuota.Measure(workload)
+                   storage
+                   clusterCountQuota.Measure(input) |]
+            )
 
 [<RequireQualifiedAccess>]
 module PostgresQuotaResourceKey =

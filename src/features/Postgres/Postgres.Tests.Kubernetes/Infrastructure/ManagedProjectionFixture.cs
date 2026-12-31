@@ -100,6 +100,9 @@ internal sealed class ManagedProjectionFixture : IDisposable
     public SecretProjectionReference Credentials =>
         new(Projection.SecretId, Projection.KubernetesName, Projection.DesiredVersion);
 
+    /// <summary>Knows only the target of this cluster.</summary>
+    public IKubernetesClientProvider Clients => _services.GetRequiredService<IKubernetesClientProvider>();
+
     private ISecretProjectionTarget Target => _scope.ServiceProvider.GetRequiredService<ISecretProjectionTarget>();
 
     public void Dispose()

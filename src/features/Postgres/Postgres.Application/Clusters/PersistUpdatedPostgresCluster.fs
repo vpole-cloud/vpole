@@ -93,7 +93,7 @@ type MongoPersistUpdatedPostgresCluster
                     let! persisted =
                         clusters.ReplaceOneAsync(
                             session,
-                            PostgresFilters.activeAtRevision current,
+                            PostgresFilters.atRevision current,
                             replacement,
                             cancellationToken = cancellationToken
                         )

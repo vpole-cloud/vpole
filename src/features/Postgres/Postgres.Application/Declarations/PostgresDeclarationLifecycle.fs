@@ -33,62 +33,18 @@ type PostgresDeclarationLifecycle
         mediator: IMediator
     ) =
 
-    let placementVersions (item: ResourceDeploymentPlanningItem) (current: PostgresCluster) =
-        if
-            not (current.Lifecycle :? DeletingPostgresClusterLifecycle)
-            || item.State <> ResourceDeploymentPlanningState.Deleting
-        then
-            [| DeclarationDocumentVersion(
-                   ResourceDeploymentVersionKeys.DesiredGeneration(item.DeploymentId),
-                   item.DesiredGeneration
-               )
-               DeclarationDocumentVersion(
-                   ResourceDeploymentVersionKeys.ResourceRevision(item.DeploymentId),
-                   item.ResourceRevision
-               ) |]
-        else
-            let bootstrap = PostgresPlanning.bootstrap current
+    let placementVersions (item: ResourceDeploymentPlanningItem) =
+        [| DeclarationDocumentVersion(
+               ResourceDeploymentVersionKeys.DesiredGeneration(item.DeploymentId),
+               item.DesiredGeneration
+           )
+           DeclarationDocumentVersion(
+               ResourceDeploymentVersionKeys.ResourceRevision(item.DeploymentId),
+               item.ResourceRevision
+           ) |]
 
-            let ingress =
-                if isNull (box item.Ingress) then
-                    null
-                else
-                    box
-                        {| IngressClassName = item.Ingress.IngressClassName
-                           ClusterIssuerName = item.Ingress.ClusterIssuerName
-                           PublicBaseDomain = item.Ingress.PublicBaseDomain
-                           Hostnames =
-                            item.Ingress.Hostnames
-                            |> Seq.sortWith (fun left right -> System.StringComparer.Ordinal.Compare(left, right))
-                            |> Seq.toArray |}
-
-            let intent =
-                {| OwnerGroupId = current.ResourceGroupId
-                   Spec = current.Spec
-                   Provisioning = current.Provisioning.GetType().Name
-                   BootstrapSecretId = bootstrap |> Option.map _.SourceSecretId |> Option.defaultValue null
-                   BootstrapKey = bootstrap |> Option.map _.SourceKey |> Option.defaultValue null
-                   CredentialId = bootstrap |> Option.map _.CredentialId |> Option.defaultValue null
-                   ResourceGroupId = item.ResourceGroupId
-                   IsolationScopeId = item.IsolationScopeId
-                   DeploymentTargetId = item.DeploymentTargetId
-                   FixedReplicas = item.FixedReplicas
-                   ComputeProfileId = item.Compute.ComputeProfileId
-                   Compute = PostgresDeclarations.computeProjection item.Compute
-                   Storage = item.Storage
-                   Ingress = ingress
-                   DeploymentTargetConfigurationRevision = item.DeploymentTargetConfigurationRevision
-                   DesiredGeneration = item.DesiredGeneration
-                   ResourceRevision = item.ResourceRevision |}
-
-            let hash =
-                System.Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(intent)))
-
-            [| DeclarationDocumentVersion(
-                   ResourceDeploymentVersionKeys.DeleteIntent(item.DeploymentId, hash),
-                   item.DesiredGeneration
-               ) |]
-
+    /// The stop and the erasure of a deleted cluster move its placement, so then only the cluster itself identifies the
+    /// reviewed state.
     let versions (current: PostgresCluster) (placements: LoadResourceDeploymentPlanningSnapshotOutcome) =
         DeclarationVersionToken(
             [| DeclarationDocumentVersion(
@@ -100,9 +56,9 @@ type PostgresDeclarationLifecycle
                    current.PlanningFence
                )
                match placements.Value with
-               | :? ResourceDeploymentPlanningSnapshot as placed ->
+               | :? ResourceDeploymentPlanningSnapshot as placed when not current.IsDeleted ->
                    for item in placed.Items do
-                       yield! placementVersions item current
+                       yield! placementVersions item
                | _ -> () |]
         )
 
@@ -147,6 +103,8 @@ type PostgresDeclarationLifecycle
         | PostgresCommandError.Quota _ ->
             RemoveLifecycleResourceOutcome(PostgresDeclarations.blocked PostgresDeclarationError.QuotaUnavailable)
         // Only a creation or a change has these answers.
+        // Only a user gets the list of the owners.
+        | PostgresCommandError.KeptByManagedDatabases _
         | PostgresCommandError.ClusterDeleting _
         | PostgresCommandError.SynchronousHaRequired _
         | PostgresCommandError.StorageShrinkUnsupported _
@@ -158,7 +116,9 @@ type PostgresDeclarationLifecycle
         | PostgresCommandError.BootstrapSecretUnavailable _
         | PostgresCommandError.BootstrapSecretChanged
         | PostgresCommandError.BootstrapProtectionUnavailable
-        | PostgresCommandError.BootstrapValuesTooLarge ->
+        | PostgresCommandError.BootstrapValuesTooLarge
+        | PostgresCommandError.RestoreUnavailable _
+        | PostgresCommandError.EraseUnavailable _ ->
             RemoveLifecycleResourceOutcome(PostgresDeclarations.blocked PostgresDeclarationError.UnexpectedOperation)
 
     member _.ReadAsync(request: ReadLifecycleResourceRequest, session: IClientSessionHandle, ct: CancellationToken) =
@@ -191,7 +151,7 @@ type PostgresDeclarationLifecycle
                     databaseGuard.LiveOwnersAsync(request.TenantId, current.Id, session, ct)
 
                 let presence =
-                    if current.Lifecycle :? DeletingPostgresClusterLifecycle then
+                    if current.IsDeleted then
                         GitLifecyclePresence.Deleting
                     else
                         GitLifecyclePresence.Active
@@ -204,7 +164,7 @@ type PostgresDeclarationLifecycle
                             presence,
                             GitLifecycleProtection.ProtectedData,
                             GitLifecycleVersionSemantics.ManagedConfiguration,
-                            RetainedBy = databaseOwners
+                            RetainedBy = (databaseOwners |> Array.map _.ResourceId)
                         )
                     )
         }

@@ -183,7 +183,9 @@ module internal PostgresBackupPolicy =
         client (request: ApplyBackupScheduleRequest) (configuration: ConfigureBackupPolicy) cluster identity ct =
         task {
             let! updated = writePlugins client request cluster identity Active ct
-            let! ready = podsReady client request.Archive updated identity ct
+            // A stop takes the pods later, and a backup that starts meanwhile would only fail.
+            let! running = podsReady client request.Archive updated identity ct
+            let ready = running && not (PostgresHibernation.isStoppedByPole updated)
             let archiving = value (condition updated "ContinuousArchiving") ["status"] = "True"
             let desired = configuration.Schedule
             let schedule =

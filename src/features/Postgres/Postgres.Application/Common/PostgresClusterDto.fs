@@ -3,6 +3,7 @@
 
 namespace Pole.Features.Postgres.Application.Common
 
+open System
 open Pole.Features.GitOps.Contracts
 open Pole.Features.Postgres.Domain
 open Pole.Features.ResourceDeployments.Contracts
@@ -20,6 +21,8 @@ type PostgresClusterDto =
       ResourceGroupId: string
       Revision: int64
       Lifecycle: string
+      DeletionRequestedAtUtc: Nullable<DateTime>
+      DeletionDeadlineUtc: Nullable<DateTime>
       Spec: PostgresClusterSpecDto
       Placement: PlacementSummaryDto
       GitOps: GitResourceStatus option }
@@ -40,7 +43,18 @@ module PostgresClusterDto =
             | :? ActivePostgresClusterLifecycle when cluster.IsPrepared -> "Prepared"
             | :? ActivePostgresClusterLifecycle -> "Active"
             | :? DeletingPostgresClusterLifecycle -> "Deleting"
+            | :? PurgingPostgresClusterLifecycle -> "Purging"
             | lifecycle -> invalidOp $"Unsupported PostgreSQL lifecycle '{lifecycle.GetType().Name}'."
+          DeletionRequestedAtUtc =
+            match cluster.Lifecycle with
+            | :? DeletingPostgresClusterLifecycle as deleting -> Nullable deleting.RequestedAtUtc
+            | :? PurgingPostgresClusterLifecycle as purging -> Nullable purging.RequestedAtUtc
+            | _ -> Nullable()
+          DeletionDeadlineUtc =
+            match cluster.Lifecycle with
+            | :? DeletingPostgresClusterLifecycle as deleting -> Nullable deleting.DeletionDeadlineUtc
+            | :? PurgingPostgresClusterLifecycle as purging -> Nullable purging.DeletionDeadlineUtc
+            | _ -> Nullable()
           Spec =
             { Instances = cluster.Spec.Instances
               Storage = cluster.Spec.Storage

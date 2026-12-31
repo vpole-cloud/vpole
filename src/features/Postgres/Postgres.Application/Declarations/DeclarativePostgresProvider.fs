@@ -11,6 +11,15 @@ open Pole.Features.Postgres.Application.Common
 open Pole.Features.Postgres.Application.Mongo
 open Pole.Features.Postgres.Domain
 
+[<RequireQualifiedAccess>]
+module PostgresLifecycleWarnings =
+    [<Literal>]
+    let RetainedUntilDeadline = "PostgresDataRetainedUntilDeletionDeadline"
+
+    /// The name and the volumes of the old cluster are released only by its erasure.
+    [<Literal>]
+    let ReplacementWaitsForErasure = "ReplacementWaitsForErasure"
+
 type DeclarativePostgresProvider
     (
         resources: IMongoCollection<PostgresCluster>,
@@ -113,7 +122,10 @@ type DeclarativePostgresProvider
                         return Array.empty<string> :> IReadOnlyList<string>
                     else
                         return
-                            [| "PostgresOperatorManagesStorageCleanup"
+                            [| if request.Action = GitLifecycleAction.Replace then
+                                   PostgresLifecycleWarnings.ReplacementWaitsForErasure
+                               PostgresLifecycleWarnings.RetainedUntilDeadline
+                               "PostgresOperatorManagesStorageCleanup"
                                "PersistentVolumeReclaimPolicyDeterminesDataRetention"
                                if request.Action = GitLifecycleAction.Replace then
                                    "PostgresReplacementRequiresBootstrap" |]

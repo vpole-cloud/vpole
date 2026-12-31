@@ -51,10 +51,12 @@ and name, checks it, and writes the cluster, its placement, quota usage, audit r
 | `CreatePostgres`    | Creates a cluster that is ready to run, with the first password that a user gives.                  |
 | `PreparePostgres`   | Creates a prepared cluster and its placement. Nothing runs, but other resources may refer to it.    |
 | `ConfigurePostgres` | Changes the instances, storage, replication mode or compute profile, and starts a prepared cluster. |
-| `DeletePostgres`    | Accepts the deletion of a cluster and its data.                                                     |
+| `DeletePostgres`    | Stops a cluster and keeps its volumes until the deadline. Its connections are suspended.            |
+| `RestorePostgres`   | Makes a deleted cluster active again, with the same volumes, password and address.                  |
+| `ErasePostgres`     | Ends the time to restore, so that the retention job removes the cluster and its data.               |
 
-GitOps sends the last three. `POST /postgres`, and `PUT` and `DELETE /postgres/{name}`, send the first one and the last two
-for a user. The rules that are easy to break:
+GitOps sends `PreparePostgres`, `ConfigurePostgres` and `DeletePostgres`. A user sends all but `PreparePostgres`:
+`POST /postgres`, `PUT` and `DELETE /postgres/{name}`, and `POST /postgres/{name}/restore` and `/erase`. The rules that are easy to break:
 
 - **The first password.** A user gives it with the request, so their cluster is created in one step and stays `Direct`. It
   travels in `PostgresPassword`, which prints as redacted and cannot be serialized, and an automation actor is refused. A
@@ -73,9 +75,9 @@ for a user. The rules that are easy to break:
   when its plan found a difference, which can also be in the placement, so it always writes.
 - **Records.** A user who starts a prepared cluster gets an audit record, also with the same values. Git starts every
   cluster that it prepared, so its record of the creation is enough.
-- **Deletion.** `DeletePostgres` only accepts the deletion. `FinalizePostgresClusterDeletionConsumer` erases the cluster
-  later, when nothing of it runs any more. A user confirms the connections that the deletion removes; Git reviewed them
-  in its plan. A repeated deletion succeeds and changes nothing.
+- **Deletion.** `DeletePostgres` only stops the cluster; see [deletion, restore and erasure](#deletion-restore-and-erasure).
+  A user confirms the connections that the deletion closes; Git reviewed them in its plan. A repeated deletion succeeds
+  and changes nothing. A prepared cluster has no data, so the next run of the retention job removes it.
 
 `PostgresCommandBoundaryTests` and `ResourceCommandFSharpBoundaryTests` reject a declaration or an endpoint that changes a
 cluster without a command. Reading and rotating the administrator password are operations on the credential, so their
@@ -103,13 +105,51 @@ Without the header they apply to the current revision; the console always sends 
 relies on changed at the same moment, the answer is 409 `postgres.concurrent-change`. See
 [revision conditions](../../../docs/engineering-guidelines.md#revision-conditions).
 
-`DELETE` also removes the connections of the cluster, so a user confirms them first. `GET /postgres/{name}/deletion` lists
+`DELETE` also closes the connections of the cluster, so a user confirms them first. `GET /postgres/{name}/deletion` lists
 them and returns a `confirmation`; `DELETE` takes it as `confirmedConnections` and answers 409
 `postgres.connections-not-confirmed` when the connections are not exactly those by then. A cluster without connections
 needs no confirmation. See [deletion confirmation](../ResourceConnections/README.md#deletion-confirmation).
 
 Repeating a deletion answers 202 again. With the `If-Match` of the first request it answers 412, because the accepted
 deletion is a new revision.
+
+### Deletion, restore and erasure
+
+A deleted cluster stops and keeps its volumes, name and storage quota for `DeletedResources:Retention`, seven days by
+default. CPU, memory, instance and cluster count are free again at once.
+
+- **Restore** works until the deadline, also while the cluster still stops. It needs the released quota again: when that
+  is used up, the restore is refused and the cluster stays restorable. Its connections open again in the same transaction;
+  the answer names those that [cannot come back](../ResourceConnections/README.md).
+- **Erase now** ends that time early, and nobody can undo it. The answer comes at once, and `PostgresRetentionJob` starts
+  the removal within about a minute, as it does at the deadline. It also works while the stop is not confirmed.
+- Once the lifecycle is `Purging`, neither is possible. Storage and name are free after Kubernetes has confirmed the
+  removal.
+
+The stop is the hibernation of CloudNativePG: `StopAsync` of `PostgresClusterKubernetesResourceManager` writes
+`cnpg.io/hibernation=on` to the existing `Cluster` and removes nothing. The operator then deletes the pods and keeps the
+volumes. It stops only a healthy cluster: an unhealthy one keeps its pods until it is healthy, or until its erasure. So an
+applied stop does not mean that the pods are gone. The read by ID reports how many instances are still ready.
+
+An administrator can hibernate a cluster too. Pole therefore stores the generation of its stop in
+`lifecycle.vpole.cloud/stopped-generation`, and only an apply of a cluster with this annotation writes `off`. The same
+generation decides between a stop and an apply that arrive in the wrong order, because an expired lease does not stop its
+worker:
+
+- An apply does not start a cluster that a newer generation stopped, and a stop does not end one that a newer generation
+  started.
+- After every apply the adapter reads the lifecycle again. It stops a cluster that was deleted meanwhile, and removes what
+  it wrote for one that was erased.
+
+The stop has the same preconditions as every apply: while the target is unreachable or disabled, a deleted cluster can
+still run. The regular verification repeats the stop.
+
+GitOps removes a cluster in the same way, so its run waits until the erasure. A replacement creates the new cluster only
+after that. Its preview says so and names "Erase now" as the way to go on.
+
+A cluster with a [managed database](#replication-and-shared-metadata-hosting) of another resource cannot be deleted. The
+answer 409 `postgres.managed-database-dependency` names in `resources` those that the caller may read, and counts the others in
+`hiddenResourceCount`. A deleted SeaweedFS needs its database for a restore, so it has to be erased first.
 
 ## Backup and recovery
 
@@ -136,6 +176,11 @@ bootstrap selects either the exact backup ID and immediate consistency target, o
 timestamp. CNPG replays the available WAL and reports a failed recovery if it cannot reach that target.
 The new cluster receives its own administrator password. Its bootstrap keeps using the source archive
 as a recovery input. A separate backup policy can enable WAL archiving for the new cluster.
+
+A deleted source keeps its backup policy until the erasure. Its scheduled copies pause, and WAL archiving is reported as
+`Unknown`, because no pod runs that could archive. The operator ends a copy that was running with a failure; finished copies
+stay. The policy can be deleted without a restore. After a restore the schedule resumes when all instances are ready and
+WAL archiving works.
 
 ## Workload model
 
@@ -287,15 +332,17 @@ Rotation and the ResourceDeployment apply request commit in one Mongo transactio
 Secret version. CloudNativePG reconciles the projected superuser password on the cluster.
 Generic Secret mutation cannot bypass the owning PostgreSQL rotation policy.
 
-Final owner deletion releases its managed Secret in the same transaction as resource finalization.
+The erasure of the owner releases its managed Secret in the same transaction as resource finalization. A deleted cluster
+keeps it for a restore.
 If no other consumer remains, Secrets removes the encrypted value and metadata. A Secret still bound
 to another consumer remains as an ordinary tenant Secret, with its other projections intact.
 Connection-string reads require `pole/postgres.credentials.read` and password rotation requires
 `pole/postgres.credentials.rotate`; both belong to Admin and Owner. They resolve credentials through
 the owning PostgreSQL identity; callers never supply a native Kubernetes Secret name.
 
-Creation, updates, password changes and deletion requests append one `pole/postgresql` audit
-record in their mutation transaction; GitOps runs are recorded with their source and run. Each disclosed
+Creation, updates, password changes, deletions, restores and erasure requests append one `pole/postgresql` audit
+record in their mutation transaction; GitOps runs are recorded with their source and run. A finished erasure appends one
+as `pole/postgresql-retention`. Each disclosed
 connection string appends an `Administrators` record that commits before the response, which
 carries `Cache-Control: no-store`; if the record cannot be written, the credential is not returned.
 Passwords and connection strings never reach a record. See the [Audit README](../Audit/README.md).

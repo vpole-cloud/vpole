@@ -13,7 +13,7 @@ using Xunit;
 
 namespace Pole.Tests.Integration.ResourceConnections;
 
-/// <summary>Sends connection commands as the signed-in owner of the test tenant, each in a scope like a request's.</summary>
+/// <summary>Sends commands as the signed-in owner of the test tenant, each in a scope like a request's.</summary>
 internal static class ConnectionCommands
 {
     public static async Task<ResourceConnection> ConnectAsync(
@@ -33,10 +33,11 @@ internal static class ConnectionCommands
             .SingleAsync();
     }
 
-    public static async Task<ResourceConnectionCommandOutcome> SendAsUserAsync(
+    public static async Task<TOutcome> SendAsUserAsync<TOutcome>(
         this IServiceProvider services,
         IntegrationTestData data,
-        IMediatorRequest<ResourceConnectionCommandOutcome> command)
+        IMediatorRequest<TOutcome> command)
+        where TOutcome : notnull
     {
         await using var request = services.CreateAsyncScope();
         request.ServiceProvider

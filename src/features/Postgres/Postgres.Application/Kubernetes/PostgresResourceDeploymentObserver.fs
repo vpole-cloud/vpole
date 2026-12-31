@@ -115,9 +115,28 @@ type PostgresResourceDeploymentObserver
                     cancellationToken = ct
                 )
 
-            match PostgresClusterObservation.tryRead native with
-            | None -> return UnavailableWorkloadObservation("InvalidNativeObservation") :> WorkloadObservation
-            | Some observed ->
+            match PostgresClusterObservation.tryReadStopped native, PostgresClusterObservation.tryRead native with
+            | Some stopped, _ ->
+                // Only the pods show that it has stopped. The operator keeps those of an unhealthy cluster.
+                return!
+                    KubernetesWorkloadObservation.PodsAsync(
+                        client,
+                        ns,
+                        identity,
+                        stopped.Metadata,
+                        HashSet<string>([ stopped.Metadata.Uid ], StringComparer.Ordinal),
+                        this.IsCurrentPod(deployment),
+                        stopped.Generation = deployment.DesiredGeneration,
+                        0,
+                        stopped.Ready,
+                        stopped.Ready,
+                        stopped.Ready,
+                        stopped.Ready,
+                        ct,
+                        withEvents
+                    )
+            | None, None -> return UnavailableWorkloadObservation("InvalidNativeObservation") :> WorkloadObservation
+            | None, Some observed ->
                 let! conforming =
                     if observed.RequiresPodConformance then
                         PostgresOperatorReadiness.matchesAsync observed cluster deployment settings client ct

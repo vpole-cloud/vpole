@@ -16,6 +16,11 @@ type internal PostgresClusterObservation =
       RequiresPodConformance: bool
       Spec: JsonElement }
 
+type internal StoppedPostgresCluster =
+    { Metadata: V1ObjectMeta
+      Generation: int64
+      Ready: int }
+
 module internal PostgresClusterObservation =
     let element (native: obj) =
         match native with
@@ -67,6 +72,20 @@ module internal PostgresClusterObservation =
         | Some value when value.ValueKind = JsonValueKind.Object ->
             KubernetesJson.Deserialize<V1ObjectMeta>(value.GetRawText())
         | _ -> raise (JsonException("InvalidNativeMetadata"))
+
+    /// The operator leaves out the counts of a stopped cluster, so a missing one is zero.
+    let tryReadStopped native =
+        let root = element native
+
+        PostgresHibernation.stoppedGeneration (JsonSerializer.SerializeToNode root)
+        |> Option.map (fun generation ->
+            { Metadata = metadata native
+              Generation = generation
+              Ready =
+                property root "status"
+                |> Option.bind (fun status -> property status "readyInstances")
+                |> integer
+                |> Option.defaultValue 0 })
 
     let tryRead native =
         try

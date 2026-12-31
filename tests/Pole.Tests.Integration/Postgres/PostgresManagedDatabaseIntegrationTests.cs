@@ -219,7 +219,10 @@ public sealed class PostgresManagedDatabaseIntegrationTests(
         await session.AbortTransactionAsync();
         session.StartTransaction();
         var deleting = await Services.GetRequiredService<BeginPostgresClusterDeletion>()(
-            new BeginPostgresClusterDeletionRequest(current, current.BeginDeletion(DateTime.UtcNow), null),
+            new BeginPostgresClusterDeletionRequest(
+                current,
+                current.BeginDeletion(DateTime.UtcNow, TimeSpan.FromDays(7)),
+                null),
             session,
             default);
         var deletionError
@@ -243,7 +246,10 @@ public sealed class PostgresManagedDatabaseIntegrationTests(
         current = await Clusters.Find(item => item.Id == host.Cluster.Id).SingleAsync();
         session.StartTransaction();
         var allowed = await Services.GetRequiredService<BeginPostgresClusterDeletion>()(
-            new BeginPostgresClusterDeletionRequest(current, current.BeginDeletion(DateTime.UtcNow), null),
+            new BeginPostgresClusterDeletionRequest(
+                current,
+                current.BeginDeletion(DateTime.UtcNow, TimeSpan.FromDays(7)),
+                null),
             session,
             default);
         Assert.IsType<PostgresOutcome<Unit, PostgresClusterDeletionConflict>.PostgresSuccess>(allowed);

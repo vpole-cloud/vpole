@@ -11,10 +11,30 @@ open System.Threading
 open System.Threading.Tasks
 open k8s
 open k8s.Autorest
+open k8s.Models
 open Pole.Features.Core.Kubernetes
 open Pole.Features.Postgres.Domain
 open Pole.Features.Postgres.Application.Common
 open Pole.Features.Secrets.Contracts
+
+[<RequireQualifiedAccess>]
+type PostgresClusterApplyOutcome =
+    | Applied
+    /// A newer request has stopped the cluster, so this one changed nothing.
+    | StoppedLater
+
+[<RequireQualifiedAccess>]
+type PostgresClusterStopOutcome =
+    | Stopped
+    /// A newer request has started the cluster, so this one did not stop it.
+    | StartedLater
+    | OwnedByAnother
+
+type PostgresClusterStop =
+    { ClusterId: string
+      NamespaceName: string
+      DeploymentId: string
+      Generation: int64 }
 
 type IPostgresClusterDeploymentManager =
     abstract member ApplyAsync:
@@ -26,7 +46,12 @@ type IPostgresClusterDeploymentManager =
         compute: KubernetesComputeConfiguration *
         metadata: PostgresResourceDeploymentMetadata *
         cancellationToken: CancellationToken ->
-            Task
+            Task<PostgresClusterApplyOutcome>
+
+    /// Stops the pods and keeps everything else. The operator removes them later, and only from a healthy cluster.
+    abstract member StopAsync:
+        kubernetes: IKubernetes * stop: PostgresClusterStop * cancellationToken: CancellationToken ->
+            Task<PostgresClusterStopOutcome>
 
     abstract member DeleteAsync:
         kubernetes: IKubernetes *
@@ -90,25 +115,45 @@ module private PostgresKubernetesApply =
         if not (isNull plugins) then
             replacement["spec"]["plugins"] <- plugins.DeepClone()
 
+        if PostgresHibernation.isStoppedByPole current then
+            let annotations = desiredMetadata["annotations"].AsObject()
+            annotations[PostgresHibernation.Annotation] <- JsonValue.Create PostgresHibernation.Off
+            annotations.Remove PostgresHibernation.StoppedGenerationKey |> ignore
+
         desiredMetadata["resourceVersion"] <- currentMetadata["resourceVersion"].DeepClone()
         replacement
 
-    let customObject (kubernetes: IKubernetes) manifest clusterId namespaceName (cancellationToken: CancellationToken) =
+    let private read (kubernetes: IKubernetes) clusterId namespaceName cancellationToken =
+        task {
+            let! existing =
+                kubernetes.CustomObjects.GetNamespacedCustomObjectAsync(
+                    group = "postgresql.cnpg.io",
+                    version = "v1",
+                    namespaceParameter = namespaceName,
+                    plural = "clusters",
+                    name = clusterId,
+                    cancellationToken = cancellationToken
+                )
+
+            return JsonSerializer.SerializeToNode(existing).AsObject()
+        }
+
+    let private isStatus status (error: HttpOperationException) =
+        not (isNull error.Response) && error.Response.StatusCode = status
+
+    let customObject
+        (kubernetes: IKubernetes)
+        manifest
+        clusterId
+        namespaceName
+        generation
+        (cancellationToken: CancellationToken)
+        =
         let rec replace attempt (baseline: JsonObject option) (conflict: HttpOperationException option) =
             task {
                 cancellationToken.ThrowIfCancellationRequested()
 
-                let! existing =
-                    kubernetes.CustomObjects.GetNamespacedCustomObjectAsync(
-                        group = "postgresql.cnpg.io",
-                        version = "v1",
-                        namespaceParameter = namespaceName,
-                        plural = "clusters",
-                        name = clusterId,
-                        cancellationToken = cancellationToken
-                    )
-
-                let current = JsonSerializer.SerializeToNode(existing).AsObject()
+                let! current = read kubernetes clusterId namespaceName cancellationToken
                 let currentMetadata = current["metadata"].AsObject()
                 let uid = currentMetadata["uid"]
 
@@ -127,18 +172,21 @@ module private PostgresKubernetesApply =
                 | _ -> ()
 
                 try
-                    let! _ =
-                        kubernetes.CustomObjects.ReplaceNamespacedCustomObjectAsync(
-                            replacementDocument manifest current,
-                            group = "postgresql.cnpg.io",
-                            version = "v1",
-                            namespaceParameter = namespaceName,
-                            plural = "clusters",
-                            name = clusterId,
-                            cancellationToken = cancellationToken
-                        )
+                    match PostgresHibernation.stoppedGeneration current with
+                    | Some stopped when stopped > generation -> return PostgresClusterApplyOutcome.StoppedLater
+                    | _ ->
+                        let! _ =
+                            kubernetes.CustomObjects.ReplaceNamespacedCustomObjectAsync(
+                                replacementDocument manifest current,
+                                group = "postgresql.cnpg.io",
+                                version = "v1",
+                                namespaceParameter = namespaceName,
+                                plural = "clusters",
+                                name = clusterId,
+                                cancellationToken = cancellationToken
+                            )
 
-                    return ()
+                        return PostgresClusterApplyOutcome.Applied
                 with :? HttpOperationException as ex when
                     not (isNull ex.Response)
                     && ex.Response.StatusCode = HttpStatusCode.Conflict
@@ -159,10 +207,64 @@ module private PostgresKubernetesApply =
                         cancellationToken = cancellationToken
                     )
 
-                return ()
+                return PostgresClusterApplyOutcome.Applied
             with :? HttpOperationException as ex when
                 not (isNull ex.Response) && ex.Response.StatusCode = HttpStatusCode.Conflict ->
                 return! replace 1 None None
+        }
+
+    let private writeStop (kubernetes: IKubernetes) (stop: PostgresClusterStop) name (current: JsonObject) ct =
+        // With the resource version, the cluster refuses the stop when the object changed after the read.
+        let annotations =
+            dict
+                [ PostgresHibernation.Annotation, PostgresHibernation.On
+                  PostgresHibernation.StoppedGenerationKey, string stop.Generation ]
+
+        let metadata = current["metadata"].AsObject()
+        let resourceVersion = metadata["resourceVersion"].GetValue<string>()
+
+        let body =
+            JsonSerializer.Serialize(
+                {| metadata =
+                    {| resourceVersion = resourceVersion
+                       annotations = annotations |} |}
+            )
+
+        kubernetes.CustomObjects.PatchNamespacedCustomObjectAsync(
+            V1Patch(body, V1Patch.PatchType.MergePatch),
+            group = "postgresql.cnpg.io",
+            version = "v1",
+            namespaceParameter = stop.NamespaceName,
+            plural = "clusters",
+            name = name,
+            cancellationToken = ct
+        )
+
+    /// The operator writes the status of the cluster all the time, so a conflict is read and decided again.
+    let rec stop (kubernetes: IKubernetes) (request: PostgresClusterStop) name attempt (ct: CancellationToken) =
+        task {
+            try
+                let! current = read kubernetes name request.NamespaceName ct
+                let stopped = PostgresHibernation.stoppedGeneration current
+
+                if PostgresHibernation.deploymentId current <> request.DeploymentId then
+                    return PostgresClusterStopOutcome.OwnedByAnother
+                elif stopped |> Option.exists (fun generation -> generation >= request.Generation) then
+                    return PostgresClusterStopOutcome.Stopped
+                elif
+                    PostgresHibernation.appliedGeneration current
+                    |> Option.exists (fun generation -> generation > request.Generation)
+                then
+                    return PostgresClusterStopOutcome.StartedLater
+                else
+                    let! _ = writeStop kubernetes request name current ct
+                    return PostgresClusterStopOutcome.Stopped
+            with
+            | :? HttpOperationException as error when isStatus HttpStatusCode.NotFound error ->
+                return PostgresClusterStopOutcome.Stopped
+            | :? HttpOperationException as error when isStatus HttpStatusCode.Conflict error && attempt < 3 ->
+                do! Task.Delay(System.TimeSpan.FromMilliseconds(float (50 * attempt)), ct)
+                return! stop kubernetes request name (attempt + 1) ct
         }
 
 type PostgresClusterDeploymentManager(settings: PostgresSettings) =
@@ -174,7 +276,7 @@ type PostgresClusterDeploymentManager(settings: PostgresSettings) =
             task {
                 cluster.EnsureConfigured()
 
-                do!
+                return!
                     PostgresKubernetesApply.customObject
                         kubernetes
                         (PostgresClusterKubernetesBuilder.buildCluster
@@ -187,8 +289,17 @@ type PostgresClusterDeploymentManager(settings: PostgresSettings) =
                             settings)
                         (PostgresClusterKubernetesBuilder.buildResourceName cluster.Id)
                         namespaceName
+                        metadata.Generation
                         cancellationToken
             }
+
+        member _.StopAsync(kubernetes, stop, cancellationToken) =
+            PostgresKubernetesApply.stop
+                kubernetes
+                stop
+                (PostgresClusterKubernetesBuilder.buildResourceName stop.ClusterId)
+                1
+                cancellationToken
 
         member _.DeleteAsync(kubernetes, clusterId, namespaceName, cancellationToken) =
             task {

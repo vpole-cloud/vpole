@@ -87,7 +87,7 @@ type PostgresDeclarationPlanner
                 return ReadCurrentDeclarationOutcome(CurrentDeclarationMissing())
             elif current.Name <> request.Address.Name then
                 return ReadCurrentDeclarationOutcome(DeclarationReadBlocked(DeclarationIdentityChanged()))
-            elif current.Lifecycle :? DeletingPostgresClusterLifecycle then
+            elif current.IsDeleted then
                 return
                     ReadCurrentDeclarationOutcome(
                         PostgresDeclarations.blocked PostgresDeclarationError.ResourceDeleting

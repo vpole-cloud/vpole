@@ -71,7 +71,7 @@ type GetPostgresClusterConnectionStringHandler
                         GetPostgresClusterConnectionStringRejected(
                             ConnectionStringState(PostgresClusterConnectionStringNotFound request.ClusterId)
                         )
-                | Some cluster when (cluster.Lifecycle :? DeletingPostgresClusterLifecycle) ->
+                | Some cluster when cluster.IsDeleted ->
                     return
                         GetPostgresClusterConnectionStringRejected(
                             ConnectionStringState(PostgresClusterConnectionStringDeleting cluster.Id)
