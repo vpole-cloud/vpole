@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Pole.Features.Telemetry.Contracts;
 using Pole.Features.Telemetry.Runtime;
 using Xunit;
@@ -58,7 +59,7 @@ public sealed class TelemetryExporterTests
     {
         var byDefault = Destination(1, new([], [Id(13)], [])) with
         {
-            Groups = new TelemetryExporterGroups(Id(900), [Id(21), Id(20)], [Id(20)], []),
+            Groups = new TelemetryExporterGroups(Id(900), [Id(21), Id(20)], [Id(20)], [], [Id(20)]),
         };
         var chosen = Destination(2, new([Id(11)], [], []));
         var unusable = Destination(3, new([Id(12)], [], []), headers: new() { ["authorization"] = "line\n" });
@@ -102,7 +103,7 @@ public sealed class TelemetryExporterTests
     {
         var unusable = Destination(1, new([], [], []), headers: new() { ["authorization"] = "line\n" }) with
         {
-            Groups = new TelemetryExporterGroups(Id(900), [Id(20)], [], []),
+            Groups = new TelemetryExporterGroups(Id(900), [Id(20)], [], [], [Id(20)]),
         };
 
         var configuration = TelemetryExporterConfiguration.Create(
@@ -163,10 +164,142 @@ public sealed class TelemetryExporterTests
 
         static TelemetryExporterConfiguration Configure(TelemetryExporterDestination[] destinations) =>
             TelemetryExporterConfiguration.Create(destinations, [], storage, TelemetryExporterHistory.None);
+    }
 
-        static long QueueSize(TelemetryExporterConfiguration configuration, string id) =>
-            (long)Read(configuration, "destinations-0.json")["exporters"]![$"otlp_http/{id}"]!["sending_queue"]![
-                "queue_size"]!;
+    /// <summary>
+    ///     The same for a destination that one service uses: signals that only its empty groups would send have to wait.
+    /// </summary>
+    [Theory]
+    [InlineData(2, 1)]
+    [InlineData(2, 2)]
+    [InlineData(4, 1)]
+    [InlineData(32, 1)]
+    [InlineData(32, 32)]
+    public void Empty_groups_add_no_signals_to_a_destination_in_use_at_the_cost_of_others(int inUse, int withGroup)
+    {
+        const long storage = 768L << 20;
+        TelemetryExporterDestination[] before = [.. Enumerable.Range(1, inUse).Select(index => Destination(index))];
+        TelemetryExporterDestination[] after =
+        [
+            .. before.Select((item, index) => index + 1 == withGroup
+                ? item with { Groups = new TelemetryExporterGroups(Id(900), [Id(20)], [Id(20)], [Id(20)], []) }
+                : item),
+        ];
+
+        var alone = Configure(before);
+        var together = Configure(after);
+
+        Assert.Empty(together.Rejected);
+        Assert.All(
+            before,
+            item => Assert.Equal(QueueSize(alone, item.DestinationId), QueueSize(together, item.DestinationId)));
+        var room = inUse == 2;
+        Assert.Equal(alone.Queues.Count + (room ? 2 : 0), together.Queues.Count);
+        Assert.Equal(new TelemetryDestinationSignals(true, room, room), together.SignalsOf[Id(withGroup)]);
+        // Its logs have a queue anyway, so the group has its rule for them. Metrics have a rule only with a queue.
+        Assert.Contains(Table(together, "logs"), route => route.Condition.Contains(Id(20)));
+        Assert.Equal(room, together.Files["metrics.json"].Contains(Id(20)));
+        if (room)
+            Assert.Equal(
+                together.Files,
+                Configure(
+                    [
+                        .. after.Select(item => item.Groups is { } groups
+                            ? item with { Groups = groups with { Followed = [Id(20)] } }
+                            : item),
+                    ])
+                    .Files);
+        return;
+
+        static TelemetryExporterConfiguration Configure(TelemetryExporterDestination[] destinations) =>
+            TelemetryExporterConfiguration.Create(destinations, [], storage, TelemetryExporterHistory.None);
+    }
+
+    /// <summary>All tenants share the file of a signal, and a tenant can create any number of groups.</summary>
+    [Fact]
+    public void Groups_that_nobody_follows_take_only_a_limited_part_of_the_shared_file()
+    {
+        const int limit = TelemetryExporterConfiguration.MaximumGroupsOfTenant;
+        // One tenant with a destination in use, far more groups than the limit, and services in the newest two.
+        int[] many = [.. Enumerable.Range(10_000, 5 * limit)];
+        var greedy = Of(1, 900, many, many[^2..]);
+        var other = Of(2, 901, [90_000, 90_001], []);
+
+        var before = Create(greedy, other);
+
+        Assert.Equal([.. many[..limit], .. many[^2..]], Rule(before, 1));
+        Assert.Equal([90_000, 90_001], Rule(before, 2));
+        // The first service of a group with a rule changes nothing. That of another group needs a new revision.
+        Assert.Equal(before.Files, Create(Of(1, 900, many, [many[0], .. many[^2..]]), other).Files);
+        var after = Create(Of(1, 900, many, [many[limit], .. many[^2..]]), other);
+        Assert.Equal([.. many[..(limit + 1)], .. many[^2..]], Rule(after, 1));
+
+        // Many such tenants have a common limit, and followed groups do not count for it.
+        var tenants = Enumerable.Range(1, 30)
+            .Select(tenant => Of(
+                tenant,
+                900 + tenant,
+                [.. Enumerable.Range(1_000 * tenant, limit + 10)],
+                [1_000 * tenant + limit]))
+            .ToArray();
+        var full = Create(tenants);
+        Assert.Equal(
+            TelemetryExporterConfiguration.MaximumGroups + tenants.Length,
+            tenants.Select((_, index) => Rule(full, index + 1).Length).Sum());
+        Assert.All(tenants, (_, index) => Assert.Contains(1_000 * (index + 1) + limit, Rule(full, index + 1)));
+        return;
+
+        static TelemetryExporterDestination Of(
+            int id,
+            int tenant,
+            int[] groups,
+            int[] followed) => Destination(id, new([], [], [])) with
+        {
+            Groups = new TelemetryExporterGroups(Id(tenant), [.. groups.Select(Id)], [], [], [.. followed.Select(Id)]),
+        };
+
+        static int[] Rule(TelemetryExporterConfiguration configuration, int destination) =>
+        [
+            .. Table(configuration, "logs")
+                .Where(route => route.Pipeline == $"logs/{Id(destination)}")
+                .SelectMany(route => Regex.Matches(route.Condition.Split("resource_group.id")[1], "[0-9a-f]{24}"))
+                .Select(match => Convert.ToInt32(match.Value[^8..], 16)),
+        ];
+    }
+
+    /// <summary>The number in the README of the feature. Kubernetes refuses a Secret of more than 1 MiB.</summary>
+    [Fact]
+    public void The_file_of_a_signal_holds_30_000_resources_beside_all_waiting_groups()
+    {
+        const int destinations = 280;
+        int[] resources = [.. Enumerable.Range(100_000, 30_000)];
+
+        var configuration = TelemetryExporterConfiguration.Create(
+            Enumerable.Range(1, destinations)
+                .Select(index =>
+                {
+                    string[] own = [.. resources.Where(id => id % destinations == index - 1).Select(Id)];
+                    string[] groups = [.. Enumerable.Range(1_000 * index, 200).Select(Id)];
+                    return Destination(index, new([.. own], [.. own], [.. own])) with
+                    {
+                        Groups = new TelemetryExporterGroups(
+                            Id(500_000 + index),
+                            [.. groups],
+                            [.. groups],
+                            [.. groups],
+                            []),
+                    };
+                }),
+            resources.Select(Id),
+            20L << 30,
+            TelemetryExporterHistory.None);
+
+        Assert.Empty(configuration.Rejected);
+        Assert.All(
+            configuration.Files,
+            file => Assert.True(
+                Encoding.UTF8.GetByteCount(file.Value) < 1_000_000,
+                $"{file.Key} has {Encoding.UTF8.GetByteCount(file.Value)} bytes."));
     }
 
     [Fact]
@@ -519,6 +652,10 @@ public sealed class TelemetryExporterTests
     private static TelemetryExporterConfiguration Create(params TelemetryExporterDestination[] destinations) =>
         TelemetryExporterConfiguration.Create(destinations, [], Storage, TelemetryExporterHistory.None);
 
+    private static long QueueSize(TelemetryExporterConfiguration configuration, string id) =>
+        (long)Read(configuration, "destinations-0.json")["exporters"]![$"otlp_http/{id}"]!["sending_queue"]![
+            "queue_size"]!;
+
     private static TelemetryExporterDestination CustomCa(int id, string? certificate)
     {
         var destination = Destination(id);
@@ -546,8 +683,7 @@ public sealed class TelemetryExporterTests
 
     private static TelemetryExporterDestination Default(int id, bool inUse) => Destination(id, new([], [], [])) with
     {
-        Groups = new TelemetryExporterGroups(Id(900), [Id(20 + id)], [], []),
-        InUse = inUse,
+        Groups = new TelemetryExporterGroups(Id(900), [Id(20 + id)], [], [], inUse ? [Id(20 + id)] : []),
     };
 
     private static (string Condition, string Pipeline)[] Table(

@@ -98,8 +98,7 @@ public sealed class TelemetryRouteReads(
                     Senders(groups[destinationId], signals => signals.Logs),
                     Senders(groups[destinationId], signals => signals.Metrics),
                     Senders(groups[destinationId], signals => signals.Traces),
-                    resources.Contains(destinationId) ||
-                    groups[destinationId].Any(group => followed.Contains(group.Id))));
+                    [.. groups[destinationId].Select(group => group.Id).Where(followed.Contains)]));
         }
     }
 

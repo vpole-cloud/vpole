@@ -507,7 +507,7 @@ public sealed partial class TelemetryCollectorKubernetesTests
             [],
             [],
             [],
-            true);
+            []);
     }
 
     private static DeploymentTargetLookupDto ExporterTarget(

@@ -108,6 +108,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
                     a.TenantId,
                     [a.ResourceGroupId],
                     [a.ResourceGroupId],
+                    [a.ResourceGroupId],
                     [a.ResourceGroupId]),
             },
             Destination(DestinationB, $"{sink}/b", b.ResourceId),

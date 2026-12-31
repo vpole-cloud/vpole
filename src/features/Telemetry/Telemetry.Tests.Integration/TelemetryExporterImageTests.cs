@@ -280,7 +280,7 @@ public sealed class TelemetryExporterImageTests
         const int tenant = 10, group = 20, known = 101, silent = 102, unusable = 103;
         var configuration = TelemetryExporterConfiguration.Create(
             [
-                To(byDefault) with { Groups = new TelemetryExporterGroups(Id(tenant), [Id(group)], [], []) },
+                To(byDefault) with { Groups = new TelemetryExporterGroups(Id(tenant), [Id(group)], [], [], []) },
                 To(chosen, known),
                 To(leftOut, unusable) with
                 {

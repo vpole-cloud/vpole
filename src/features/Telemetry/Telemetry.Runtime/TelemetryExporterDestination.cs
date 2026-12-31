@@ -25,11 +25,13 @@ public sealed record TelemetryExporterResources(
 /// <param name="Logs">IDs of the groups that send their logs.</param>
 /// <param name="Metrics">IDs of the groups that send their metrics.</param>
 /// <param name="Traces">IDs of the groups that send their traces.</param>
+/// <param name="Followed">Those of the groups in which a resource follows the default. The others only wait for one.</param>
 public sealed record TelemetryExporterGroups(
     string TenantId,
     ImmutableArray<string> Logs,
     ImmutableArray<string> Metrics,
-    ImmutableArray<string> Traces
+    ImmutableArray<string> Traces,
+    ImmutableArray<string> Followed
 );
 
 /// <summary>One destination of any tenant, with everything that the exporter needs to send data there.</summary>
@@ -40,25 +42,13 @@ public sealed record TelemetryExporterGroups(
 /// </param>
 /// <param name="Resources">Resources that have chosen the destination themselves.</param>
 /// <param name="Groups">Null when no group uses the destination.</param>
-/// <param name="InUse">
-///     False when no resource sends to the destination yet. It then gets queues only while there is room for everybody.
-/// </param>
 public sealed record TelemetryExporterDestination(
     string DestinationId,
     ExternalTelemetryConnection Connection,
     TelemetryDestinationCredentials? Credentials,
     TelemetryExporterResources Resources,
-    TelemetryExporterGroups? Groups = null,
-    bool InUse = true
-)
-{
-    public bool SendsLogs => !Resources.Logs.IsEmpty || Groups is { Logs.IsEmpty: false };
-    public bool SendsMetrics => !Resources.Metrics.IsEmpty || Groups is { Metrics.IsEmpty: false };
-    public bool SendsTraces => !Resources.Traces.IsEmpty || Groups is { Traces.IsEmpty: false };
-
-    /// <summary>One for each signal.</summary>
-    public int Queues => Convert.ToInt32(SendsLogs) + Convert.ToInt32(SendsMetrics) + Convert.ToInt32(SendsTraces);
-}
+    TelemetryExporterGroups? Groups = null
+);
 
 /// <summary>One exporter of the collector, without its queue.</summary>
 public sealed record TelemetryExporterEntry(

@@ -20,6 +20,7 @@ public sealed record TelemetryExporterConfiguration(
     IReadOnlyDictionary<string, string> Files,
     IReadOnlyList<string> Queues,
     IReadOnlyDictionary<string, TelemetryExporterEntry> Entries,
+    IReadOnlyDictionary<string, TelemetryDestinationSignals> SignalsOf,
     IReadOnlyList<RejectedTelemetryDestination> Rejected
 )
 {
@@ -28,7 +29,7 @@ public sealed record TelemetryExporterConfiguration(
     public const string TlsDirectory = "/etc/vpole-telemetry/tls";
     public const string StateDirectory = "/var/lib/vpole-telemetry";
 
-    /// <summary>Exporters are split over files of about this size. The signal files grow by about 50 bytes per resource.</summary>
+    /// <summary>Exporters are split over files of about this size. The signal files grow by about 25 bytes per ID.</summary>
     internal const int DestinationsFileCharacters = 512 * 1024;
 
     /// <summary>A queue has to take the largest request of a workload, which is 4 MiB, and more beside it.</summary>
@@ -38,6 +39,12 @@ public sealed record TelemetryExporterConfiguration(
 
     /// <summary>Destinations refuse requests that are too large, over gRPC those of more than 4 MiB by default.</summary>
     private const int MaximumRequestBytes = 1024 * 1024;
+
+    /// <summary>Groups of one tenant that get a rule before a resource follows their default.</summary>
+    internal const int MaximumGroupsOfTenant = 100;
+
+    /// <summary>The same for all tenants together: about 50 KB in the file of a signal, a twentieth of its limit.</summary>
+    internal const int MaximumGroups = 2_000;
 
     private const string DestinationsFile = "destinations-";
     private const string Queue = "sending_queue";
@@ -53,6 +60,8 @@ public sealed record TelemetryExporterConfiguration(
 
     // A full queue needs up to 2.3 times its size on disk, and its file never becomes smaller.
     private const int StorageShare = 3;
+
+    private static readonly string[] Signals = [Logs, Metrics, Traces];
 
     /// <summary>
     ///     The queues that fit on the volume. With a full volume the exporter does not start again once it has to create a
@@ -76,51 +85,46 @@ public sealed record TelemetryExporterConfiguration(
         var rejected = new List<RejectedTelemetryDestination>();
         var accepted = new List<Exporter>();
         var queues = new List<string>();
-        TelemetryExporterDestination[] ordered =
+        var signalsOf = new Dictionary<string, TelemetryDestinationSignals>(StringComparer.Ordinal);
+        Candidate[] ordered =
         [
-            .. destinations.Where(item => item.Queues > 0).OrderBy(item => item.DestinationId, StringComparer.Ordinal),
+            .. WithGroupLimits([.. destinations])
+                .Select(Candidate.Of)
+                .OrderBy(item => item.Destination.DestinationId, StringComparer.Ordinal),
         ];
-        var withRoom = WithRoom(ordered, storageBytes);
-        foreach (var destination in ordered)
+        var (withRoom, withSpareRoom) = Room(ordered, storageBytes);
+        foreach (var candidate in ordered)
         {
-            // Not a problem to report: it gets its queues with the first resource that follows it.
-            if (!destination.InUse && !withRoom.Contains(destination.DestinationId))
+            var (destination, resources, groups, used, waiting) = candidate;
+            // Not a problem to report: these signals get their queues with the first resource that follows a group.
+            if (!withSpareRoom.Contains(candidate))
+                foreach (var signal in waiting)
+                    groups[signal] = [];
+            string[] signals = [.. Signals.Where(signal => resources[signal].Length > 0 || groups[signal].Length > 0)];
+            if (signals.Length == 0)
                 continue;
 
             var id = Id(destination.DestinationId);
-            var resources = new SortedDictionary<string, string[]>(StringComparer.Ordinal)
-            {
-                [Logs] = Ids(destination.Resources.Logs),
-                [Metrics] = Ids(destination.Resources.Metrics),
-                [Traces] = Ids(destination.Resources.Traces),
-            };
-            var groups = new Dictionary<string, string[]>(StringComparer.Ordinal)
-            {
-                [Logs] = Ids(destination.Groups?.Logs ?? []),
-                [Metrics] = Ids(destination.Groups?.Metrics ?? []),
-                [Traces] = Ids(destination.Groups?.Traces ?? []),
-            };
-            string[] signals =
-            [
-                .. resources.Keys.Where(signal => resources[signal].Length > 0 || groups[signal].Length > 0)
-            ];
-
             var (entry, problem) = Resolve(id, destination, history);
-            if (!withRoom.Contains(destination.DestinationId))
+            if (used.Length > 0 && !withRoom.Contains(candidate))
                 problem = TelemetryDestinationProblem.NoCapacity;
             // Data that already waits stays until the owner repairs the destination, so its queue counts too.
             if (problem != TelemetryDestinationProblem.NoCapacity)
                 queues.AddRange(signals.Select(signal => $"exporter_{entry.Type}_{id}_{signal}"));
             if (problem is { } reason)
+            {
                 rejected.Add(new RejectedTelemetryDestination(id, reason));
-            else
-                accepted.Add(
-                    new Exporter(
-                        id,
-                        entry,
-                        resources,
-                        destination.Groups is { } used ? Id(used.TenantId) : null,
-                        groups));
+                continue;
+            }
+
+            accepted.Add(
+                new Exporter(id, entry, resources, destination.Groups is { } own ? Id(own.TenantId) : null, groups));
+            signalsOf.Add(
+                id,
+                new TelemetryDestinationSignals(
+                    signals.Contains(Logs),
+                    signals.Contains(Metrics),
+                    signals.Contains(Traces)));
         }
 
         var queueBytes = Math.Clamp(
@@ -130,12 +134,13 @@ public sealed record TelemetryExporterConfiguration(
         var files = new Dictionary<string, string>(StringComparer.Ordinal) { ["base.json"] = Base().ToJsonString() };
         AddDestinations(files, accepted, queueBytes);
         var exceptions = Ids(ownChoices);
-        foreach (var signal in (string[])[Logs, Metrics, Traces])
+        foreach (var signal in Signals)
             files[$"{signal}.json"] = Signal(signal, accepted, exceptions).ToJsonString();
         return new TelemetryExporterConfiguration(
             files,
             queues,
             accepted.ToDictionary(exporter => exporter.Id, exporter => exporter.Entry, StringComparer.Ordinal),
+            signalsOf,
             rejected);
     }
 
@@ -157,28 +162,70 @@ public sealed record TelemetryExporterConfiguration(
     }
 
     /// <summary>
-    ///     A tenant can create any number of groups with a default, but only as many resources as its quota allows. So a
-    ///     destination that nobody sends to yet gets its queues only while every queue can have its full size. It never makes
-    ///     the queue of another one smaller, and the first resource of its groups then changes nothing.
+    ///     All tenants share the file of a signal, and quotas do not limit groups. So a group in which nobody follows the
+    ///     default gets a rule only when it is one of the oldest. Its place does not depend on who follows it: the first
+    ///     resource of a group with a rule then changes nothing, also not for another group.
     /// </summary>
-    private static HashSet<string> WithRoom(TelemetryExporterDestination[] ordered, long storageBytes)
+    private static IEnumerable<TelemetryExporterDestination> WithGroupLimits(
+        TelemetryExporterDestination[] destinations)
     {
-        var withRoom = new HashSet<string>(StringComparer.Ordinal);
+        var groups = destinations.Select(item => item.Groups).OfType<TelemetryExporterGroups>().ToArray();
+        // IDs begin with their creation time.
+        var kept = groups.GroupBy(item => item.TenantId, StringComparer.Ordinal)
+            .SelectMany(tenant => tenant.SelectMany(item => item.Logs.Concat(item.Metrics).Concat(item.Traces))
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal)
+                .Take(MaximumGroupsOfTenant))
+            .Order(StringComparer.Ordinal)
+            .Take(MaximumGroups)
+            .Concat(groups.SelectMany(item => item.Followed))
+            .ToHashSet(StringComparer.Ordinal);
+        return destinations.Select(item => item.Groups is { } used
+            ? item with
+            {
+                Groups = used with
+                {
+                    Logs = [.. used.Logs.Where(kept.Contains)],
+                    Metrics = [.. used.Metrics.Where(kept.Contains)],
+                    Traces = [.. used.Traces.Where(kept.Contains)],
+                },
+            }
+            : item);
+    }
+
+    /// <summary>
+    ///     A tenant can create any number of groups with a default, but only as many resources as its quota allows. So a
+    ///     signal that only waits for a first resource gets its queue only while every queue can have its full size. It never
+    ///     makes the queue of another one smaller, and the first resource of its groups then changes nothing.
+    /// </summary>
+    private static (HashSet<Candidate> ForUsed, HashSet<Candidate> ForWaiting) Room(
+        Candidate[] ordered,
+        long storageBytes)
+    {
         var queues = 0;
         // IDs begin with their creation time, so a new destination never takes the place of an older one.
-        Add(ordered.Where(item => item.InUse), MaximumQueues(storageBytes));
-        Add(ordered.Where(item => !item.InUse), (int)(storageBytes / StorageShare / MaximumQueueBytes));
-        return withRoom;
+        var used = Take(ordered, item => item.Used.Length, MaximumQueues(storageBytes));
+        var waiting = Take(
+            ordered.Where(item => item.Used.Length == 0 || used.Contains(item)),
+            item => item.Waiting.Length,
+            (int)(storageBytes / StorageShare / MaximumQueueBytes));
+        return (used, waiting);
 
-        void Add(IEnumerable<TelemetryExporterDestination> destinations, int capacity)
+        HashSet<Candidate> Take(
+            IEnumerable<Candidate> candidates,
+            Func<Candidate, int> size,
+            int capacity)
         {
-            foreach (var destination in destinations)
+            var taken = new HashSet<Candidate>(ReferenceEqualityComparer.Instance);
+            foreach (var candidate in candidates.Where(item => size(item) > 0))
             {
-                if (queues + destination.Queues > capacity)
+                if (queues + size(candidate) > capacity)
                     continue;
-                queues += destination.Queues;
-                withRoom.Add(destination.DestinationId);
+                queues += size(candidate);
+                taken.Add(candidate);
             }
+
+            return taken;
         }
     }
 
@@ -446,6 +493,45 @@ public sealed record TelemetryExporterConfiguration(
     {
         builder.Append($"Files = [redacted], Queues = {Queues.Count}, Rejected = {Rejected.Count}");
         return true;
+    }
+
+    /// <summary>A destination with its senders by signal.</summary>
+    /// <param name="Used">Signals that at least one resource sends.</param>
+    /// <param name="Waiting">Other signals, which only groups send in which nobody follows the default.</param>
+    private sealed record Candidate(
+        TelemetryExporterDestination Destination,
+        Dictionary<string, string[]> Resources,
+        Dictionary<string, string[]> Groups,
+        string[] Used,
+        string[] Waiting
+    )
+    {
+        public static Candidate Of(TelemetryExporterDestination destination)
+        {
+            var resources = new Dictionary<string, string[]>(StringComparer.Ordinal)
+            {
+                [Logs] = Ids(destination.Resources.Logs),
+                [Metrics] = Ids(destination.Resources.Metrics),
+                [Traces] = Ids(destination.Resources.Traces),
+            };
+            var groups = new Dictionary<string, string[]>(StringComparer.Ordinal)
+            {
+                [Logs] = Ids(destination.Groups?.Logs ?? []),
+                [Metrics] = Ids(destination.Groups?.Metrics ?? []),
+                [Traces] = Ids(destination.Groups?.Traces ?? []),
+            };
+            var followed = Ids(destination.Groups?.Followed ?? []).ToHashSet(StringComparer.Ordinal);
+            string[] used =
+            [
+                .. Signals.Where(signal => resources[signal].Length > 0 || groups[signal].Any(followed.Contains)),
+            ];
+            return new Candidate(
+                destination,
+                resources,
+                groups,
+                used,
+                [.. Signals.Where(signal => groups[signal].Length > 0).Except(used)]);
+        }
     }
 
     private sealed record Exporter(
