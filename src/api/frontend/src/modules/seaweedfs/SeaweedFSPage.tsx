@@ -6,7 +6,6 @@ import { eraseSeaweedFS, fetchResourceGroup, getSeaweedFS, restoreSeaweedFS } fr
 import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useScopedQuery } from '../../data/useScopedQuery'
-import type { LostConnections } from '../../data/resourceDeletion'
 import { useNow } from '../../hooks/useNow'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useVisibleRefresh } from '../../hooks/useVisibleRefresh'
@@ -16,7 +15,6 @@ import type { ResourcePlacement } from '../../types'
 import { Button, EmptyState, Notice } from '../../ui/components'
 import { EraseQuestion } from '../../ui/deletion/KeptResource'
 import { LostConnectionsNotice } from '../../ui/DeletionConnections'
-import { useLostConnections } from '../../ui/useLostConnections'
 import { DeploymentDetails } from '../../ui/DeploymentDetails'
 import { Disclosure } from '../../ui/Disclosure'
 import { Facts, type Fact } from '../../ui/Facts'
@@ -42,7 +40,6 @@ import { BucketPage } from './BucketPage'
 import { lifecycleLabel } from '../../ui/deletion/retention'
 import { MetadataCluster } from './MetadataCluster'
 import { NewBucketForm } from './NewBucketForm'
-import { isOutdated } from './outdated'
 import { diskText, modeLabels, newBucket, seaweedFSList, seaweedFSSections } from './pages'
 import { seaweedFSPermissions } from './permissions'
 import { SeaweedFSConfiguration } from './SeaweedFSConfiguration'
@@ -50,16 +47,8 @@ import { SeaweedFSConnect } from './SeaweedFSConnect'
 import { SeaweedFSCredentials } from './SeaweedFSCredentials'
 import { SeaweedFSDeletionDialog } from './SeaweedFSDeletionDialog'
 import { seaweedFSType, type SeaweedFSInstance } from './types'
+import { useRetention } from '../../ui/deletion/useRetention'
 import { WaitingForDeletion } from '../../ui/deletion/WaitingForDeletion'
-
-type EndRetention = (
-  ...sent: Parameters<typeof restoreSeaweedFS>
-) => Promise<LostConnections | null>
-const restore: EndRetention = async (...sent) => (await restoreSeaweedFS(...sent)).lostConnections
-const erase: EndRetention = async (...sent) => {
-  await eraseSeaweedFS(...sent)
-  return null
-}
 
 export function SeaweedFSPage({
   id,
@@ -191,8 +180,6 @@ function Instance({
   const retry = useDeploymentRetry()
   const [deleting, setDeleting] = useState(false)
   /** The version that the question about an erasure is about. */
-  const [erasing, setErasing] = useState<SeaweedFSInstance | null>(null)
-  const { lost, remember, forget } = useLostConnections(instance)
   const [configured, setConfigured] = useState(section === 'configuration')
   const [bucketDirty, setBucketDirty] = useState(false)
   const addingBucket = section === 'buckets' && item === newBucket
@@ -226,25 +213,19 @@ function Instance({
   const canRestore = canEditDesiredConfiguration(can.write, gitOps) && lifecycle === 'Deleting'
   // An instance that Git removed can be erased too: the removal waits for exactly that.
   const canErase = can.delete && lifecycle === 'Deleting'
-  if (erasing && !canErase) setErasing(null)
-  const endRetention = (command: typeof restore, version: SeaweedFSInstance) => {
-    mutation.clearError()
-    void mutation
-      .run(
-        (signal) => command({ ...api, token: origin.credential() }, version, signal),
-        async (notRestored) => {
-          setErasing(null)
-          remember(notRestored, version.revision)
-          await afterWrite()
-        },
-      )
-      .catch(async (failure: unknown) => {
-        // Somebody was faster: show their version, so the reader decides against it.
-        if (!isOutdated(failure)) return
-        setErasing(null)
-        await onRefresh()
-      })
-  }
+  const retention = useRetention({
+    what: 'instance',
+    item: instance,
+    mutation,
+    canRestore,
+    canErase,
+    restore: (version, signal) =>
+      restoreSeaweedFS({ ...api, token: origin.credential() }, version, signal),
+    erase: (version, signal) =>
+      eraseSeaweedFS({ ...api, token: origin.credential() }, version, signal),
+    onDone: afterWrite,
+    onOutdated: onRefresh,
+  })
   // Its S3 gateway is closed, so the numbers of its pods would say that it starts.
   const retained = lifecycle === 'Deleting' || lifecycle === 'Purging'
   const now = useNow(retained, instance.revision)
@@ -266,7 +247,6 @@ function Instance({
     ? [['Compute', `${computeText(deployed.placement.compute)} for each pod`]]
     : []
   const canConfigure = canEditDesiredConfiguration(can.write, gitOps) && active && Boolean(deployed)
-  const failure = mutation.error instanceof Error ? mutation.error.message : null
   const state = lifecycleLabel(instance, now)
   const stopping = state === 'Deleted' && Boolean(deployed && isClosing(deployed.placement))
   // The server observes the generation of the deletion when the cluster has confirmed it.
@@ -343,7 +323,9 @@ function Instance({
           {lifecycle === 'Prepared' && (
             <Notice>Configuration is pending. No workload is running yet.</Notice>
           )}
-          {lost && <LostConnectionsNotice lost={lost} onHide={forget} />}
+          {retention.lost && (
+            <LostConnectionsNotice lost={retention.lost} onHide={retention.hideLost} />
+          )}
           <WaitingForDeletion
             what="instance"
             item={instance}
@@ -354,15 +336,8 @@ function Instance({
                 ? 'Its S3 address is still closing. While its cluster is disabled or cannot be reached, it can stay open.'
                 : undefined
             }
-            onRestore={canRestore ? () => endRetention(restore, instance) : undefined}
-            onErase={
-              canErase
-                ? () => {
-                    mutation.clearError()
-                    setErasing(instance)
-                  }
-                : undefined
-            }
+            onRestore={retention.onRestore}
+            onErase={retention.onErase}
           />
           {deployed && !stopping && (
             <PlacementFailure
@@ -387,13 +362,7 @@ function Instance({
               }
             />
           )}
-          {failure && !erasing && (
-            <Notice tone="error">
-              {isOutdated(mutation.error)
-                ? 'The instance changed after this page loaded it, so nothing was done. Check it and try again.'
-                : failure}
-            </Notice>
-          )}
+          {retention.failure && <Notice tone="error">{retention.failure}</Notice>}
         </>
       }
       section={section === telemetrySection ? 'overview' : section}
@@ -520,18 +489,10 @@ function Instance({
           onOutdated={onRefresh}
         />
       )}
-      {erasing?.deletionDeadlineUtc && (
+      {retention.question && (
         <EraseQuestion
-          name={erasing.name}
-          keptUntilUtc={erasing.deletionDeadlineUtc}
+          {...retention.question}
           erasedWithIt="All its buckets are erased with it, also those that were deleted earlier. Its connections are deleted."
-          busy={mutation.busy}
-          failure={failure}
-          onCancel={() => {
-            mutation.clearError()
-            setErasing(null)
-          }}
-          onConfirm={() => endRetention(erase, erasing)}
         />
       )}
     </ResourcePage>

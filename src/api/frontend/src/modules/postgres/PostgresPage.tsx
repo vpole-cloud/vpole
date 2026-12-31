@@ -2,18 +2,30 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useState } from 'react'
-import { fetchPostgresCluster, fetchResourceGroup } from '../../api'
+import {
+  erasePostgresCluster,
+  fetchPostgresCluster,
+  fetchResourceGroup,
+  restorePostgresCluster,
+} from '../../api'
 import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useScopedQuery } from '../../data/useScopedQuery'
+import { useNow } from '../../hooks/useNow'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useVisibleRefresh } from '../../hooks/useVisibleRefresh'
 import { groupInterests, resourceInterests } from '../../realtime/resourceInterests'
 import { useAppServices } from '../../shell/AppContext'
 import type { PostgresCluster } from '../../types'
 import { Button, EmptyState, Notice } from '../../ui/components'
+import { LostConnectionsNotice } from '../../ui/DeletionConnections'
+import { EraseQuestion } from '../../ui/deletion/KeptResource'
+import { isDeleted, lifecycleLabel } from '../../ui/deletion/retention'
+import { useRetention } from '../../ui/deletion/useRetention'
+import { WaitingForDeletion } from '../../ui/deletion/WaitingForDeletion'
 import { DeploymentDetails } from '../../ui/DeploymentDetails'
 import { Disclosure } from '../../ui/Disclosure'
+import { Facts } from '../../ui/Facts'
 import { GitOwnershipNotice } from '../../ui/GitOwnershipNotice'
 import { ChevronIcon } from '../../ui/icons'
 import { Menu } from '../../ui/Menu'
@@ -23,7 +35,7 @@ import { PageHeader, ResourceNotFound, ResourcePage } from '../../ui/ResourcePag
 import { RunningNow } from '../../ui/RunningNow'
 import { RecentChanges } from '../audit/RecentChanges'
 import { ResourceActivity } from '../audit/ResourceActivity'
-import { isUnsettled } from '../operations/deploymentStatus'
+import { deploymentStatus, isUnsettled } from '../operations/deploymentStatus'
 import { computeText, restarts } from '../operations/instanceFacts'
 import { resourceDeploymentPermissions } from '../operations/permissions'
 import { telemetrySection } from '../telemetry/pages'
@@ -38,6 +50,7 @@ import { PostgresConfiguration } from './PostgresConfiguration'
 import { PostgresConnect } from './PostgresConnect'
 import { PostgresCredentials } from './PostgresCredentials'
 import { PostgresDeletionDialog } from './PostgresDeletionDialog'
+import { stopOf, unfinishedStop } from './stop'
 
 export function PostgresPage({ id, section }: { id: string; section: string }) {
   const { api, navigation } = useAppServices()
@@ -56,7 +69,7 @@ export function PostgresPage({ id, section }: { id: string; section: string }) {
   // A malformed ID is refused before it is looked up; for the reader it is the same missing page.
   const missing = details.errorStatus === 404 || (!cluster && details.errorStatus === 400)
   const reconciling = Boolean(
-    cluster && !missing && (cluster.lifecycle === 'Deleting' || isUnsettled(cluster.placement)),
+    cluster && !missing && (cluster.lifecycle === 'Purging' || isUnsettled(cluster.placement)),
   )
   useVisibleRefresh(reconciling, details.refresh, 2500, realtime)
   const parent = { label: postgresList, href: navigation.href('postgres') }
@@ -65,7 +78,7 @@ export function PostgresPage({ id, section }: { id: string; section: string }) {
       <ResourceNotFound
         kind="database"
         parent={parent}
-        deleted={cluster?.lifecycle === 'Deleting'}
+        deleted={cluster ? isDeleted(cluster) : false}
       />
     )
   if (!cluster)
@@ -162,8 +175,30 @@ function Database({
       .run((signal) => retryDeployment(placement.deploymentId, placement, signal), afterWrite)
       .catch(() => {})
   const operable = cluster.lifecycle === 'Active'
+  const deleted = isDeleted(cluster)
   const canWrite = canEditDesiredConfiguration(can.write && operable, cluster.gitOps)
-  const canDelete = canEditDesiredConfiguration(can.delete && operable, cluster.gitOps)
+  // A database that Git prepared and never configured can be deleted too.
+  const canDelete = canEditDesiredConfiguration(can.delete, cluster.gitOps) && !deleted
+  // Somebody else can delete the database while the dialog is open. Forget the dialog then, so that it does not come
+  // back when the database is restored.
+  if (deleting && !canDelete) setDeleting(false)
+  const kept = cluster.lifecycle === 'Deleting'
+  const retention = useRetention({
+    what: 'database',
+    item: cluster,
+    mutation,
+    canRestore: canEditDesiredConfiguration(can.write, cluster.gitOps) && kept,
+    // A database that Git removed can be erased too: the removal waits for exactly that.
+    canErase: can.delete && kept,
+    restore: (version, signal) =>
+      restorePostgresCluster(api.baseUrl, version, origin.credential(), api.tenantId, signal),
+    erase: (version, signal) =>
+      erasePostgresCluster(api.baseUrl, version, origin.credential(), api.tenantId, signal),
+    onDone: afterWrite,
+    onOutdated: onRefresh,
+  })
+  const now = useNow(deleted, cluster.revision)
+  const stop = stopOf(placement, pods)
   const canReadCredentials = can.credentialsRead && operable
   const canRotateCredentials = can.credentialsRotate && operable
   const credentials = can.credentialsRead || can.credentialsRotate
@@ -172,7 +207,7 @@ function Database({
     resourceId: id,
     resourceGroupId,
     name: cluster.name,
-    deleting: cluster.lifecycle === 'Deleting',
+    deleting: deleted,
   }
   return (
     <ResourcePage
@@ -194,9 +229,15 @@ function Database({
       }
       status={
         <ResourceStatus
-          lifecycle={cluster.lifecycle}
+          stopsWhenDeleted
+          stopping={() =>
+            ['requested', 'running'].includes(stop) &&
+            placement.desiredOperation === 'Apply' &&
+            deploymentStatus(placement).kind === 'normal'
+          }
+          lifecycle={lifecycleLabel(cluster, now)}
           placement={placement}
-          observed={pods.current}
+          observed={deleted ? undefined : pods.current}
         />
       }
       actions={
@@ -233,17 +274,28 @@ function Database({
               <Button onClick={() => void onRefresh()}>Try again</Button>
             </Notice>
           )}
-          {cluster.lifecycle === 'Deleting' && (
-            <Notice>This database is being deleted. Wait for cleanup to complete.</Notice>
+          {cluster.lifecycle === 'Prepared' && (
+            <Notice>Configuration is pending. No workload is running yet.</Notice>
           )}
+          {retention.lost && (
+            <LostConnectionsNotice lost={retention.lost} onHide={retention.hideLost} />
+          )}
+          <WaitingForDeletion
+            what="database"
+            item={cluster}
+            busy={mutation.busy}
+            comesBack="the same data, password and address, and opens its connections again"
+            unfinished={unfinishedStop[stop]}
+            onRestore={retention.onRestore}
+            onErase={retention.onErase}
+          />
           <PlacementFailure
             placement={placement}
+            newAttempt={deleted ? 'Ask a platform administrator to check the cluster.' : undefined}
             busy={mutation.busy}
             onRetry={can.retry ? retry : undefined}
           />
-          {mutation.error instanceof Error && (
-            <Notice tone="error">{mutation.error.message}</Notice>
-          )}
+          {retention.failure && <Notice tone="error">{retention.failure}</Notice>}
         </>
       }
       section={section === telemetrySection ? 'overview' : section}
@@ -259,22 +311,36 @@ function Database({
     >
       {section === 'overview' && (
         <>
-          <PostgresConnect
-            key={`${scopeKey}:connect`}
-            cluster={cluster}
-            canReveal={canReadCredentials}
-          />
-          <div className="page-columns">
-            <RunningNow
-              pods={pods}
-              facts={[
-                ['Instances', spec.instances],
-                ['Replication', postgresReplicationLabels[spec.replicationMode]],
-                ['Restarts', restarts(pods)],
-                ['Storage', `${spec.storage} GiB each`],
-                ['Compute', `${computeText(placement.compute)} each`],
-              ]}
+          {!deleted && (
+            <PostgresConnect
+              key={`${scopeKey}:connect`}
+              cluster={cluster}
+              canReveal={canReadCredentials}
             />
+          )}
+          <div className="page-columns">
+            {deleted ? (
+              <section className="panel" aria-label="What is kept">
+                <h2 className="panel__title">What is kept</h2>
+                <Facts
+                  facts={[
+                    ['Instances', spec.instances],
+                    ['Storage', `${spec.storage} GiB each`],
+                  ]}
+                />
+              </section>
+            ) : (
+              <RunningNow
+                pods={pods}
+                facts={[
+                  ['Instances', spec.instances],
+                  ['Replication', postgresReplicationLabels[spec.replicationMode]],
+                  ['Restarts', restarts(pods)],
+                  ['Storage', `${spec.storage} GiB each`],
+                  ['Compute', `${computeText(placement.compute)} each`],
+                ]}
+              />
+            )}
             <RecentChanges
               resourceType={postgresType}
               resourceId={id}
@@ -361,6 +427,7 @@ function Database({
           onOutdated={onRefresh}
         />
       )}
+      {retention.question && <EraseQuestion {...retention.question} />}
     </ResourcePage>
   )
 }

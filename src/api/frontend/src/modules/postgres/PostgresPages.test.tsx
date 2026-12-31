@@ -84,6 +84,11 @@ const initial: PostgresCluster = {
     endpoints: [{ kind: 'PostgreSql', host: 'orders.internal', port: 5432, scheme: 'postgresql' }],
   },
 }
+const kept = {
+  lifecycle: 'Deleting',
+  deletionRequestedAtUtc: '2026-01-01T00:00:00Z',
+  deletionDeadlineUtc: '2099-01-01T00:00:00Z',
+} as const
 let root: Root
 let container: HTMLDivElement
 let cluster: PostgresCluster
@@ -94,7 +99,17 @@ let failDetails: boolean
 let missing: number | undefined
 let pendingReveal: Promise<Response> | undefined
 let deletion: ResourceDeletionConnections
-let deletionRefusal: { status: number; code: string; title: string } | undefined
+let deletionRefusal:
+  | {
+      status: number
+      code: string
+      title: string
+      resources?: object[]
+      hiddenResourceCount?: number
+    }
+  | undefined
+/** Answers a restore or an erasure. */
+let endRetention: (operation: string) => Promise<Response>
 let failConnections: boolean
 let storageProfiles: {
   id: string
@@ -158,6 +173,18 @@ beforeEach(() => {
   refusal = undefined
   deletion = { confirmation: null, visible: [], hiddenCount: 0 }
   deletionRefusal = undefined
+  endRetention = (operation) => {
+    const revision = cluster.revision + 1
+    cluster =
+      operation === 'restore'
+        ? { ...structuredClone(initial), revision }
+        : { ...cluster, revision, deletionDeadlineUtc: new Date().toISOString() }
+    return json({
+      id: cluster.id,
+      placement: cluster.placement,
+      ...(operation === 'restore' && { lostConnections: { visible: [], hiddenCount: 0 } }),
+    })
+  }
   failConnections = false
   sizeLimits = undefined
   observationAnswer = undefined
@@ -216,9 +243,11 @@ beforeEach(() => {
         return Promise.resolve(
           new Response(JSON.stringify(deletionRefusal), { status: deletionRefusal.status }),
         )
-      cluster = { ...cluster, lifecycle: 'Deleting', revision: cluster.revision + 1 }
+      cluster = { ...cluster, ...kept, revision: cluster.revision + 1 }
       return json({ id: cluster.id, placement: cluster.placement })
     }
+    const operation = /\/postgres\/orders\/(restore|erase)$/.exec(url.pathname)?.[1]
+    if (operation && init?.method === 'POST') return endRetention(operation)
     if (url.pathname.endsWith('/postgres/orders') && init?.method === 'PUT') {
       if (refusal) return Promise.resolve(new Response(JSON.stringify(refusal), { status: 409 }))
       if (conflictUpdate) {
@@ -880,7 +909,7 @@ it('confirms deletion before issuing a tenant-scoped mutation', async () => {
     'X-Pole-Tenant-ID': 'alpha',
     'If-Match': '"database.1"',
   })
-  expect(text()).toContain('This database is being deleted.')
+  expect(text()).toContain('A restore brings back the same data, password and address')
 })
 
 it('confirms the connections on the screen, and shows the new list when they changed', async () => {
@@ -942,11 +971,19 @@ it('says why the connections cannot be read and tries again before it offers the
 
 it('says in the open question why a deletion was refused', async () => {
   await open()
-  deletionRefusal = { status: 409, code: 'postgres.managed-database-dependency', title: 'In use' }
+  deletionRefusal = {
+    status: 409,
+    code: 'postgres.managed-database-dependency',
+    title: 'In use',
+    resources: [{ resourceType: 'pole/seaweedfs', resourceId: 'files', name: 'media' }],
+    hiddenResourceCount: 1,
+  }
   await chooseDeletion()
   await confirmDeletion()
   // The page behind an open dialog cannot be read.
-  expect(container.querySelector('dialog [role=alert]')?.textContent).toBe('In use')
+  expect(container.querySelector('dialog [role=alert]')?.textContent).toBe(
+    'In usemediaand 1 resource in groups you cannot see.',
+  )
   expect(container.querySelectorAll('[role=alert]')).toHaveLength(1)
   await click('Cancel')
   expect(container.querySelector('[role=alert]')).toBeNull()
@@ -1206,7 +1243,7 @@ it('shows the deployment status once, and the state of the resource only when it
   expect(badges()).not.toContain('Active')
   cluster = {
     ...cluster,
-    lifecycle: 'Deleting',
+    lifecycle: 'Purging',
     placement: {
       ...cluster.placement,
       status: 'Reconciling',
@@ -1247,10 +1284,10 @@ it('treats a malformed ID as a missing page, and a finished deletion as a deleti
   await render()
   expect(text()).toContain('This database was not found in alpha')
   missing = undefined
-  cluster.lifecycle = 'Deleting'
+  Object.assign(cluster, kept)
   await click('PostgreSQL databases')
   await click('orders')
-  expect(text()).toContain('This database is being deleted.')
+  expect(text()).toContain('Kept until')
   await section('Credentials')
   expect(text()).toContain('Credentials are available only while the database is active.')
   missing = 404
@@ -1379,4 +1416,99 @@ it('names the resource group of each database in the list', async () => {
   expect(container.querySelector('[data-testid="resource-row-database"]')?.textContent).toContain(
     'Applications',
   )
+})
+
+const sentTo = (operation: string) =>
+  fetchMock.mock.calls
+    .filter(([url]) => String(url).endsWith(`/postgres/orders/${operation}`))
+    .map(([, init]) => [init?.method, new Headers(init?.headers).get('If-Match')])
+const offers = (name: string) =>
+  [...container.querySelectorAll('button')].some((button) => button.textContent === name)
+const noPods = () => seen([], 0)
+
+it('keeps a deleted database with its data and restores it at the version on the screen', async () => {
+  Object.assign(cluster, kept, { revision: 2 })
+  observation = noPods()
+  await open()
+  expect(status()).toBe('ordersDeleted')
+  expect(text()).toContain('Nobody can reach it. After the date above')
+  expect(text()).toContain('What is kept')
+  expect(text()).not.toContain('Running now')
+  expect(text()).not.toContain('orders.internal')
+  expect(text()).not.toContain('More actions')
+
+  await click('Restore database')
+  expect(sentTo('restore')).toEqual([['POST', '"database.2"']])
+  expect(offers('Restore database')).toBe(false)
+  expect(text()).toContain('orders.internal')
+})
+
+it.each([
+  [
+    'the cluster has not accepted the stop',
+    () => Object.assign(cluster.placement, { status: 'Pending', desiredGeneration: 2 }),
+    'ordersDeletedStopping',
+    'While its cluster is disabled or cannot be reached, it can go on running.',
+  ],
+  [
+    'an instance still runs, although the deployment is applied',
+    () => (observation = seen([pod('orders-1')], 0)),
+    'ordersDeletedStopping',
+    'It stops only while all its instances are healthy',
+  ],
+  [
+    'the pods cannot be read',
+    () => (observation = { kind: 'Unavailable', reason: 'Timeout' }),
+    'ordersDeleted',
+    'vPole cannot see whether PostgreSQL has stopped',
+  ],
+  [
+    'the pods are not read yet',
+    () => (observationAnswer = () => new Promise(() => {})),
+    'ordersDeleted',
+    'vPole is checking whether PostgreSQL has stopped.',
+  ],
+])('does not call a deleted database stopped while %s', async (_, prepare, badges, reason) => {
+  Object.assign(cluster, kept)
+  observation = noPods()
+  prepare()
+  await open()
+  expect(status()).toBe(badges)
+  expect(text()).toContain(reason)
+  expect(text()).not.toContain('Nobody can reach it.')
+  expect(offers('Restore database')).toBe(true)
+  expect(offers('Erase now')).toBe(true)
+})
+
+it('erases a database only after a question, and then offers nothing more', async () => {
+  Object.assign(cluster, kept)
+  await open()
+  await click('Erase now')
+  expect(dialog()).toContain('Erase orders now?')
+  expect(sentTo('erase')).toEqual([])
+  await click('Erase for good')
+  expect(sentTo('erase')).toEqual([['POST', '"database.1"']])
+  expect(text()).toContain('The time to restore this database is over.')
+  expect(offers('Restore database')).toBe(false)
+})
+
+it('offers a restore and an erasure only to those who may do it', async () => {
+  Object.assign(cluster, kept)
+  await render('Viewer')
+  await click('orders')
+  expect(text()).toContain('Kept until')
+  expect(offers('Restore database')).toBe(false)
+  expect(offers('Erase now')).toBe(false)
+})
+
+it('says in the question what a deletion keeps', async () => {
+  await open()
+  await chooseDeletion()
+  expect(dialog()).toContain('Its data is kept until the scheduled deletion time')
+  await click('Cancel')
+  cluster.lifecycle = 'Prepared'
+  await reread()
+  expect(text()).toContain('Configuration is pending.')
+  await chooseDeletion()
+  expect(dialog()).toContain('It is removed at once and cannot be restored.')
 })

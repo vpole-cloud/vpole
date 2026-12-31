@@ -5,11 +5,13 @@ import { useEffect } from 'react'
 import { fetchPostgresClusters } from '../../api'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { useApiScope } from '../../data/useApiScope'
+import { useNow } from '../../hooks/useNow'
 import { useResourceGroupChoices } from '../../hooks/useResourceGroupChoices'
 import { resourceInterests } from '../../realtime/resourceInterests'
 import { useAppServices } from '../../shell/AppContext'
 import { inAnyGroup } from '../../shell/permissions'
 import { readListQuery } from '../../data/listQuery'
+import { lifecycleLabel } from '../../ui/deletion/retention'
 import { Pagination } from '../../ui/InventoryControls'
 import { listState, mayCreate, showsListTools, type ListKind } from '../../ui/listState'
 import { ResourceStatus } from '../../ui/PlacementSummary'
@@ -60,6 +62,7 @@ export function PostgresListPage() {
     items: query.resource?.items ?? [],
     isCurrentPage: query.isCurrent,
   }
+  const now = useNow(inventory.items.some(({ lifecycle }) => lifecycle === 'Deleting'))
   const lastPage = Math.max(1, Math.ceil((inventory.page?.totalCount ?? 0) / route.pageSize))
   useEffect(() => {
     if (inventory.status === 'success' && inventory.isCurrentPage && route.pageNumber > lastPage) {
@@ -119,7 +122,11 @@ export function PostgresListPage() {
               id: 'status',
               label: 'Status',
               render: (cluster) => (
-                <ResourceStatus lifecycle={cluster.lifecycle} placement={cluster.placement} />
+                <ResourceStatus
+                  stopsWhenDeleted
+                  lifecycle={lifecycleLabel(cluster, now)}
+                  placement={cluster.placement}
+                />
               ),
             },
             {

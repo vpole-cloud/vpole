@@ -11,7 +11,10 @@ export interface PostgresCluster {
   name: string
   resourceGroupId: string
   revision: number
-  lifecycle: 'Prepared' | 'Active' | 'Deleting'
+  lifecycle: 'Prepared' | 'Active' | 'Deleting' | 'Purging'
+  /** The server says both dates of a deleted database. */
+  deletionRequestedAtUtc?: string | null
+  deletionDeadlineUtc?: string | null
   spec: {
     instances: number
     storage: number
@@ -62,4 +65,11 @@ export interface PostgresManagedDatabaseCandidate {
   isolationScopeId: string
   instances: number
   replicationMode: PostgresReplicationMode
+}
+
+/** What the refused deletion of a database says about the resources that keep data in it. */
+export interface ManagedDatabaseOwners {
+  /** Those that the reader may see. */
+  resources: { resourceType: string; resourceId: string; name: string }[]
+  hiddenResourceCount: number
 }

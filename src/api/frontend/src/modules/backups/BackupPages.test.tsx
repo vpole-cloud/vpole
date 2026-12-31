@@ -412,6 +412,19 @@ it('lists every database with its status and offers to protect one that has no b
   expect(window.location.pathname + window.location.search).toBe('/backups/new?database=staging-id')
 })
 
+it('offers no backups and no copy for a deleted database', async () => {
+  server.clusters.forEach((cluster) => (cluster.lifecycle = 'Deleting'))
+  await open('/backups')
+  expect(row('orders-id')!.textContent).toContain('Database deleted')
+  expect(row('staging-id')!.textContent).toContain('Database deleted')
+  expect(text()).not.toContain('Not protected')
+  expect(row('staging-id')!.textContent).not.toContain('Set up backups')
+  await open('/backups/orders-id')
+  expect(text()).toContain('They go on by themselves after a restore of the database.')
+  expect(text()).toContain('After a restore of the database')
+  expect(text()).not.toContain('Back up now')
+})
+
 it.each(['policies', 'archives'])('shows no status when the %s cannot be read', async (list) => {
   answers[`GET /${list}`] = () => problem('Store unavailable')
   await open('/backups')

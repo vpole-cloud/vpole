@@ -112,11 +112,13 @@ export function DatabaseOverview({
               <div>
                 <dt>Next copy</dt>
                 <dd>
-                  {policy.nextScheduledAt
-                    ? formatMoment(policy.nextScheduledAt)
-                    : policy.suspended
-                      ? 'Paused'
-                      : 'Not known yet'}
+                  {database.state === 'deleted'
+                    ? 'After a restore of the database'
+                    : policy.nextScheduledAt
+                      ? formatMoment(policy.nextScheduledAt)
+                      : policy.suspended
+                        ? 'Paused'
+                        : 'Not known yet'}
                   <span className="field__hint">{describeSchedule(policy.schedule)}</span>
                 </dd>
               </div>

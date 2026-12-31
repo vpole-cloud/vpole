@@ -401,6 +401,16 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
       202,
       (r) => ({ id: at(known.postgres, r).id, placement: pending(at(known.postgres, r).id) }),
     ],
+    ...['restore', 'erase'].map((operation): SandboxWrite => [
+      'POST',
+      `/postgres/*/${operation}`,
+      202,
+      (r) => ({
+        id: at(known.postgres, r).id,
+        placement: pending(at(known.postgres, r).id),
+        ...(operation === 'restore' && { lostConnections: { visible: [], hiddenCount: 0 } }),
+      }),
+    ]),
     ['POST', '/redis-services', 202, () => ({ redisId: redis.id, placement: pending(redis.id) })],
     [
       'PUT',

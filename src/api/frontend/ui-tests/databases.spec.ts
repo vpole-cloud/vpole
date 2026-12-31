@@ -86,6 +86,13 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
       observedGeneration: 1,
     }),
   })
+  const stoppingDatabase = postgresCluster('pg-retired', group, {
+    name: 'retired-'.repeat(5) + 'database',
+    revision: 3,
+    lifecycle: 'Deleting',
+    deletionRequestedAtUtc: '2098-12-25T00:00:00Z',
+    deletionDeadlineUtc: '2099-01-01T00:00:00Z',
+  })
   const postgresActivity = auditRecord(
     { id: postgres.id, name: postgres.name, resourceGroupId: group.id },
     {
@@ -204,6 +211,17 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
         await expect(page.getByText('and 3 connections in groups you cannot see.')).toBeVisible()
       },
     },
+    'postgres stopping after its deletion': {
+      url: workspace('postgres', stoppingDatabase.id, 'overview'),
+      heading: stoppingDatabase.name,
+      // Its deployment is applied, and an instance still runs.
+      open: (page) => expect(page.getByText('PostgreSQL is still stopping.')).toBeVisible(),
+    },
+    'postgres erasure': {
+      url: workspace('postgres', stoppingDatabase.id, 'overview'),
+      heading: `Erase ${stoppingDatabase.name} now?`,
+      open: (page) => page.getByRole('button', { name: 'Erase now' }).click(),
+    },
     'redis stopping after its deletion': {
       url: workspace('redis', stopping.id, 'overview'),
       heading: stopping.name,
@@ -219,8 +237,11 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
   const world = (api: FakePoleApi) => {
     memberOf(api, alpha)
     serviceWorkspace(api, group, [])
-    api.on('GET', '/api/v1/postgres', (request) => ({ body: pageOf(request, [postgres]) }))
+    api.on('GET', '/api/v1/postgres', (request) => ({
+      body: pageOf(request, [postgres, stoppingDatabase]),
+    }))
     api.json('GET', `/api/v1/postgres/${postgres.id}`, postgres)
+    api.json('GET', `/api/v1/postgres/${stoppingDatabase.id}`, stoppingDatabase)
     api.json('GET', '/api/v1/postgres/supported-versions', { from: 15, to: 17 })
     api.json('GET', '/api/v1/compute-profiles/available', [
       availableComputeProfile,
@@ -255,6 +276,18 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
     )
     running(api, 'pole/redis', redis, group.id, [redis.placement], [endpoint('redis', 6379)])
     running(api, 'pole/redis', stopping, group.id, [stopping.placement], [])
+    running(api, 'pole/postgresql', stoppingDatabase, group.id, [stoppingDatabase.placement], [])
+    // The page trusts only a fresh look at the instances.
+    api.on(
+      'GET',
+      `/api/v1/resource-deployments/${stoppingDatabase.placement.deploymentId}/observation`,
+      () => ({
+        body: {
+          ...observation(stoppingDatabase.placement),
+          checkedAtUtc: new Date().toISOString(),
+        },
+      }),
+    )
     api.on(
       'GET',
       `/api/v1/resource-deployments/${postgres.placement.deploymentId}/observation`,
@@ -413,6 +446,47 @@ test('a deleted Redis is restored and erased by its name, at the version the con
 
   for (const [request] of [sent('restore'), sent('erase')])
     expect(request.headers['if-match']).toBe(`"${redis.id}.3"`)
+})
+
+test('a deleted PostgreSQL is restored and erased by its name, at the version the console showed', async ({
+  page,
+  api,
+}) => {
+  const group = resourceGroup('group-data', { name: 'Customer data' })
+  const database = postgresCluster('pg-retired', group, {
+    name: 'retired-db',
+    revision: 3,
+    lifecycle: 'Deleting',
+    deletionRequestedAtUtc: '2098-12-25T00:00:00Z',
+    deletionDeadlineUtc: '2099-01-01T00:00:00Z',
+  })
+  memberOf(api, alpha)
+  serviceWorkspace(api, group, [])
+  api.on('GET', '/api/v1/postgres', (request) => ({ body: pageOf(request, [database]) }))
+  api.json('GET', `/api/v1/postgres/${database.id}`, database)
+  api.json('GET', '/api/v1/storage-profiles', [availableStorageProfile])
+  running(api, 'pole/postgresql', database, group.id, [database.placement])
+  for (const operation of ['restore', 'erase'])
+    api.on('POST', `/api/v1/postgres/${database.name}/${operation}`, () => ({
+      status: 202,
+      body: {
+        id: database.id,
+        placement: database.placement,
+        ...(operation === 'restore' && { lostConnections: { visible: [], hiddenCount: 0 } }),
+      },
+    }))
+  const sent = (operation: string) =>
+    api.requestsTo('POST', `/api/v1/postgres/${database.name}/${operation}`)
+
+  await page.goto(`/postgres/${database.id}`)
+  await page.getByRole('button', { name: 'Restore database' }).click()
+  await expect.poll(() => sent('restore').length).toBe(1)
+  await page.getByRole('button', { name: 'Erase now' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Erase for good' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  for (const [request] of [sent('restore'), sent('erase')])
+    expect(request.headers['if-match']).toBe(`"${database.id}.3"`)
 })
 
 test.describe('Redis runtime logs fit desktop and phone', () => {

@@ -7,8 +7,37 @@ import { useScopedQuery } from '../../data/useScopedQuery'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import type { PostgresCluster } from '../../types'
+import type { ManagedDatabaseOwners } from './types'
 import { ConfirmationDialog, Notice } from '../../ui/components'
 import { DeletionConnectionsState } from '../../ui/DeletionConnections'
+
+/** Who keeps data in this database, so that it cannot be deleted. */
+function Owners({ problem }: { problem: ApiError['problem'] }) {
+  const { navigation } = useAppServices()
+  if (problem?.code !== 'postgres.managed-database-dependency') return null
+  const { resources, hiddenResourceCount: hidden } = problem as unknown as ManagedDatabaseOwners
+  return (
+    <>
+      {resources.length > 0 && (
+        <ul>
+          {resources.map(({ resourceType, resourceId, name }) => (
+            <li key={resourceId}>
+              <a href={navigation.resourceHref({ resourceTypeId: resourceType, resourceId })}>
+                {name}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+      {hidden > 0 && (
+        <p>
+          {resources.length > 0 && 'and '}
+          {hidden} {hidden === 1 ? 'resource' : 'resources'} in groups you cannot see.
+        </p>
+      )}
+    </>
+  )
+}
 
 export function PostgresDeletionDialog({
   cluster,
@@ -74,11 +103,24 @@ export function PostgresDeletionDialog({
           })
       }}
     >
-      <p>
-        This removes the database workload and its storage. Applications using it will lose access.
-      </p>
-      <DeletionConnectionsState connections={connections} />
-      {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
+      {cluster.lifecycle === 'Prepared' ? (
+        <p>This database never ran. It is removed at once and cannot be restored.</p>
+      ) : (
+        <p>
+          PostgreSQL stops, and applications lose access. Its data is kept until the scheduled
+          deletion time, and the database can be restored until then.
+        </p>
+      )}
+      <DeletionConnectionsState
+        connections={connections}
+        restorable={cluster.lifecycle !== 'Prepared'}
+      />
+      {mutation.error instanceof Error && (
+        <Notice tone="error">
+          {mutation.error.message}
+          {mutation.error instanceof ApiError && <Owners problem={mutation.error.problem} />}
+        </Notice>
+      )}
     </ConfirmationDialog>
   )
 }

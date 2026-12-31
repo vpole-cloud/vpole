@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { buildHeaders, fetchJson, sendJson, sendWithoutResponse } from '../../api/transport'
-import type { ResourceDeletionConnections } from '../../data/resourceDeletion'
+import type { LostConnections, ResourceDeletionConnections } from '../../data/resourceDeletion'
 import type { PaginatedResponse } from '../../types'
 import type {
   PostgresCluster,
@@ -129,6 +129,45 @@ export async function deletePostgresCluster(
       signal,
     },
   )
+}
+
+const retentionPath = (apiBaseUrl: string, cluster: ReadPostgresCluster, operation: string) =>
+  `${apiBaseUrl}/api/v1/postgres/${encodeURIComponent(cluster.name)}/${operation}`
+
+/**
+ * Starts a deleted database again, with its data and connections. The server answers 412 when the database has another
+ * version by then.
+ */
+export function restorePostgresCluster(
+  apiBaseUrl: string,
+  cluster: ReadPostgresCluster,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) {
+  return sendJson<{ lostConnections: LostConnections }>(
+    retentionPath(apiBaseUrl, cluster, 'restore'),
+    {
+      method: 'POST',
+      headers: { ...buildHeaders(token, tenantId), ...ifUnchanged(cluster) },
+      signal,
+    },
+  )
+}
+
+/** Ends the time to restore, so the data is erased now. */
+export function erasePostgresCluster(
+  apiBaseUrl: string,
+  cluster: ReadPostgresCluster,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) {
+  return sendWithoutResponse(retentionPath(apiBaseUrl, cluster, 'erase'), {
+    method: 'POST',
+    headers: { ...buildHeaders(token, tenantId), ...ifUnchanged(cluster) },
+    signal,
+  })
 }
 
 export async function fetchPostgresConnectionString(

@@ -188,6 +188,20 @@ it('does not call a database unprotected when the reader cannot see its backups'
   expect(only(hidden).cluster).toBe(cluster)
 })
 
+it.each(['Deleting', 'Purging'] as const)(
+  'raises no alarm for a database that is deleted: %s',
+  (lifecycle) => {
+    const clusters = [{ ...cluster, lifecycle }]
+    const missed = { ...policy, lastSuccessfulBackupAt: '2026-11-01T03:10:00Z' }
+    expect(word({ policies: [missed] })).toBe('No recent copy')
+    expect(word({ policies: [missed], clusters })).toBe('Database deleted')
+    expect(word({ policies: [], archives: [], clusters })).toBe('Database deleted')
+    // What a user asked for goes on.
+    expect(word({ policies: [{ ...policy, deleting: true }], clusters })).toBe('Stopping')
+    expect(word({ policies: [], clusters })).toBe('Stopped')
+  },
+)
+
 it('puts what needs attention first', () => {
   const databases = protectedDatabases({
     policies: [policy, { ...policy, id: 'b', resourceId: 'broken', failureCode: 'x' }],

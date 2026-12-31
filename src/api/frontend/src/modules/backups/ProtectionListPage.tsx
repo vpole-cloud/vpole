@@ -120,9 +120,10 @@ export function ProtectionListPage() {
               id: 'next',
               label: 'Next copy',
               render: (item) =>
-                item.policy?.nextScheduledAt ? (
+                item.policy?.nextScheduledAt && item.state !== 'deleted' ? (
                   formatMoment(item.policy.nextScheduledAt)
                 ) : item.state === 'unprotected' &&
+                  item.cluster?.lifecycle === 'Active' &&
                   tenant.can(backupPermissions.write, { resourceGroupId: item.resourceGroupId }) ? (
                   <a href={setupHref(navigation, item.id)}>Set up backups</a>
                 ) : (

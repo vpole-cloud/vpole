@@ -116,6 +116,13 @@ function Problem({ database: { state, policy, lastCopy, name } }: { database: Pr
           saved, and the copies are kept as configured.
         </Notice>
       )
+    case 'deleted':
+      return policy ? (
+        <Notice>
+          The database is deleted, so no new copies are made. They go on by themselves after a
+          restore of the database. The copies that exist are kept.
+        </Notice>
+      ) : null
     case 'first-copy':
     case 'protected':
     case 'stopped':

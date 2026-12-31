@@ -34,7 +34,7 @@ export function MissingConfiguration({ database }: { database: ProtectedDatabase
       return <EmptyState title="Your access does not show the backups of this database." />
     if (cluster === null)
       return <EmptyState title="This database was deleted, so its backups have no configuration." />
-    if (state === 'unprotected') return <NoBackups database={database} />
+    if (state === 'unprotected' || state === 'deleted') return <NoBackups database={database} />
     return (
       <EmptyState title={`The backups of ${name} are stopped.`}>
         <p>vPole makes no new copies. The copies that exist can still be restored.</p>

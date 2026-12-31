@@ -192,6 +192,18 @@ export const workloadOf = (workload: Workload, resource: object): Workload => {
       events: [],
     }
   }
+  // The pods of a deleted resource are gone, and only its volumes stay.
+  if ((resource as { lifecycle?: string }).lifecycle === 'Deleting')
+    return {
+      ...workload,
+      desiredReplicas: 0,
+      currentReplicas: 0,
+      updatedReplicas: 0,
+      readyReplicas: 0,
+      availableReplicas: 0,
+      pods: [],
+      events: [],
+    }
   const instances = (resource as { spec?: { instances?: number } }).spec?.instances ?? 1
   const { pods } = workload
   if (!pods || instances < 2) return workload
@@ -426,6 +438,14 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
         placement: database(`pg-tenant-${number}`, data),
       }),
     ),
+    postgresCluster('pg-retired', data, {
+      name: 'retired-db',
+      revision: 3,
+      lifecycle: 'Deleting',
+      deletionRequestedAtUtc: '2098-12-25T00:00:00Z',
+      deletionDeadlineUtc: '2099-01-01T00:00:00Z',
+      placement: database('pg-retired', data),
+    }),
   ]
   const redis = [
     redisService('rd-sessions', applications, {

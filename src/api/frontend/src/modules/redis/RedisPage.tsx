@@ -3,7 +3,6 @@
 
 import { useState } from 'react'
 import {
-  ApiError,
   eraseRedisService,
   fetchRedisService,
   fetchResourceGroup,
@@ -11,7 +10,6 @@ import {
 } from '../../api'
 import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
-import type { LostConnections } from '../../data/resourceDeletion'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { useNow } from '../../hooks/useNow'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
@@ -23,6 +21,7 @@ import { Button, EmptyState, Notice } from '../../ui/components'
 import { LostConnectionsNotice } from '../../ui/DeletionConnections'
 import { EraseQuestion } from '../../ui/deletion/KeptResource'
 import { isDeleted, lifecycleLabel } from '../../ui/deletion/retention'
+import { useRetention } from '../../ui/deletion/useRetention'
 import { WaitingForDeletion } from '../../ui/deletion/WaitingForDeletion'
 import { DeploymentDetails } from '../../ui/DeploymentDetails'
 import { Disclosure } from '../../ui/Disclosure'
@@ -34,7 +33,6 @@ import { PlacementFailure, ResourceStatus } from '../../ui/PlacementSummary'
 import { ResourceOperations } from '../../ui/ResourceOperations'
 import { PageHeader, ResourceNotFound, ResourcePage } from '../../ui/ResourcePage'
 import { RunningNow } from '../../ui/RunningNow'
-import { useLostConnections } from '../../ui/useLostConnections'
 import { RecentChanges } from '../audit/RecentChanges'
 import { ResourceActivity } from '../audit/ResourceActivity'
 import { isUnsettled } from '../operations/deploymentStatus'
@@ -50,18 +48,6 @@ import { redisPermissions } from './permissions'
 import { RedisConfiguration } from './RedisConfiguration'
 import { RedisConnect } from './RedisConnect'
 import { RedisDeletionDialog } from './RedisDeletionDialog'
-
-type EndRetention = (
-  ...sent: Parameters<typeof restoreRedisService>
-) => Promise<LostConnections | null>
-const restore: EndRetention = async (...sent) =>
-  (await restoreRedisService(...sent)).lostConnections
-const erase: EndRetention = async (...sent) => {
-  await eraseRedisService(...sent)
-  return null
-}
-
-const isOutdated = (error: unknown) => error instanceof ApiError && error.status === 412
 
 export function RedisPage({ id, section }: { id: string; section: string }) {
   const { api, navigation } = useAppServices()
@@ -179,9 +165,6 @@ function Service({
   const mutation = useScopedMutation(scopeKey)
   const retry = useDeploymentRetry()
   const [deleting, setDeleting] = useState(false)
-  /** The version that the question about an erasure is about. */
-  const [erasing, setErasing] = useState<RedisService | null>(null)
-  const { lost, remember, forget } = useLostConnections(redis)
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [visited, setVisited] = useState(section === 'configuration')
   const [configurationDirty, setConfigurationDirty] = useState(false)
@@ -213,26 +196,19 @@ function Service({
     canEditDesiredConfiguration(can.write, redis.gitOps) && lifecycle === 'Deleting'
   // A service that Git removed can be erased too: the removal waits for exactly that.
   const canErase = can.delete && lifecycle === 'Deleting'
-  if (erasing && !canErase) setErasing(null)
-  const endRetention = (command: EndRetention, version: RedisService) => {
-    mutation.clearError()
-    void mutation
-      .run(
-        (signal) => command(api.baseUrl, version, origin.credential(), api.tenantId, signal),
-        async (notRestored) => {
-          setErasing(null)
-          remember(notRestored, version.revision)
-          await afterWrite()
-        },
-      )
-      .catch(async (failure: unknown) => {
-        // Somebody was faster: show their version, so the reader decides against it.
-        if (!isOutdated(failure)) return
-        setErasing(null)
-        await onRefresh()
-      })
-  }
-  const failure = mutation.error instanceof Error ? mutation.error.message : null
+  const retention = useRetention({
+    what: 'service',
+    item: redis,
+    mutation,
+    canRestore,
+    canErase,
+    restore: (version, signal) =>
+      restoreRedisService(api.baseUrl, version, origin.credential(), api.tenantId, signal),
+    erase: (version, signal) =>
+      eraseRedisService(api.baseUrl, version, origin.credential(), api.tenantId, signal),
+    onDone: afterWrite,
+    onOutdated: onRefresh,
+  })
   const now = useNow(deleted, redis.revision)
   // The server observes the generation of the stop when the cluster has confirmed it.
   const stopping =
@@ -307,7 +283,9 @@ function Service({
           {lifecycle === 'Prepared' && (
             <Notice>Configuration is pending. No workload is running yet.</Notice>
           )}
-          {lost && <LostConnectionsNotice lost={lost} onHide={forget} />}
+          {retention.lost && (
+            <LostConnectionsNotice lost={retention.lost} onHide={retention.hideLost} />
+          )}
           <WaitingForDeletion
             what="service"
             item={redis}
@@ -318,15 +296,8 @@ function Service({
                 ? 'Redis is still stopping. While its cluster is disabled or cannot be reached, it can go on running.'
                 : undefined
             }
-            onRestore={canRestore ? () => endRetention(restore, redis) : undefined}
-            onErase={
-              canErase
-                ? () => {
-                    mutation.clearError()
-                    setErasing(redis)
-                  }
-                : undefined
-            }
+            onRestore={retention.onRestore}
+            onErase={retention.onErase}
           />
           {deployed && (
             <PlacementFailure
@@ -349,13 +320,7 @@ function Service({
               }
             />
           )}
-          {failure && !erasing && (
-            <Notice tone="error">
-              {isOutdated(mutation.error)
-                ? 'The service changed after this page loaded it, so nothing was done. Check it and try again.'
-                : failure}
-            </Notice>
-          )}
+          {retention.failure && <Notice tone="error">{retention.failure}</Notice>}
         </>
       }
       section={section === telemetrySection ? 'overview' : section}
@@ -463,19 +428,7 @@ function Service({
           onOutdated={onRefresh}
         />
       )}
-      {erasing?.deletionDeadlineUtc && (
-        <EraseQuestion
-          name={erasing.name}
-          keptUntilUtc={erasing.deletionDeadlineUtc}
-          busy={mutation.busy}
-          failure={failure}
-          onCancel={() => {
-            setErasing(null)
-            mutation.clearError()
-          }}
-          onConfirm={() => endRetention(erase, erasing)}
-        />
-      )}
+      {retention.question && <EraseQuestion {...retention.question} />}
     </ResourcePage>
   )
 }

@@ -84,6 +84,8 @@ export {
   updatePostgresCluster,
   fetchPostgresClusterDeletion,
   deletePostgresCluster,
+  restorePostgresCluster,
+  erasePostgresCluster,
   fetchPostgresConnectionString,
   rotatePostgresPassword,
 } from './modules/postgres/api'

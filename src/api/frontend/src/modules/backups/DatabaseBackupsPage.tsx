@@ -187,7 +187,7 @@ function DatabaseBackups({
               Set up backups
             </a>
           )}
-          {canWrite && changeable && (
+          {canWrite && changeable && state !== 'deleted' && (
             <Button disabled={!ready} onClick={backUpNow}>
               Back up now
             </Button>

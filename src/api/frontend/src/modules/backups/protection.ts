@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { StatusTone } from '../../ui/components'
+import { isDeleted } from '../../ui/deletion/retention'
 import type { PostgresCluster } from '../postgres/types'
 import { lastPlannedTime } from '../../data/cronSchedule'
 import type { BackupArchive, BackupOperation, BackupPolicy } from './types'
@@ -17,6 +18,7 @@ export type ProtectionState =
   | 'protected'
   | 'stopping'
   | 'stopped'
+  | 'deleted'
   | 'unprotected'
   | 'unknown'
 
@@ -33,6 +35,7 @@ export const protectionWords: Record<ProtectionState, { label: string; tone: Sta
   paused: { label: 'Paused', tone: 'neutral' },
   stopping: { label: 'Stopping', tone: 'info' },
   stopped: { label: 'Stopped', tone: 'neutral' },
+  deleted: { label: 'Database deleted', tone: 'neutral' },
   protected: { label: 'Protected', tone: 'success' },
 }
 const order = Object.keys(protectionWords)
@@ -154,12 +157,17 @@ export function protectedDatabases({
         lastCopy,
         runningCopy,
         state: policy
-          ? policyState(policy, lastCopy, runningCopy, operations !== null, now)
+          ? // A deleted database makes no copies until it is restored, so none of them is late or missing.
+            cluster && isDeleted(cluster) && !policy.deleting
+            ? 'deleted'
+            : policyState(policy, lastCopy, runningCopy, operations !== null, now)
           : !seesBackups(resourceGroupId)
             ? 'unknown'
             : retired.length
               ? 'stopped'
-              : 'unprotected',
+              : cluster && isDeleted(cluster)
+                ? 'deleted'
+                : 'unprotected',
       }
     })
     .sort(
