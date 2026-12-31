@@ -409,6 +409,7 @@ public sealed class TestApiApplication : IAsyncDisposable
             .RequireAuthorization(Policy.Admin)
             .MapGetComputeProfilesEndpoint()
             .MapGetComputeProfileEndpoint()
+            .MapGetComputeProfileUsageEndpoint()
             .MapCreateComputeProfileEndpoint()
             .MapUpdateComputeProfileEndpoint()
             .MapDeleteComputeProfileEndpoint();

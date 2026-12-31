@@ -58,6 +58,7 @@ public static class MapApi
             .RequireAuthorization(Policy.Admin)
             .MapGetComputeProfilesEndpoint()
             .MapGetComputeProfileEndpoint()
+            .MapGetComputeProfileUsageEndpoint()
             .MapCreateComputeProfileEndpoint()
             .MapUpdateComputeProfileEndpoint()
             .MapDeleteComputeProfileEndpoint();

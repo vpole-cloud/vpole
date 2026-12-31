@@ -26,6 +26,7 @@ import { seaweedFSStorageProfile } from '../ui-tests/support/seaweedfs'
 import { secretProjection, secretUsage } from '../ui-tests/support/secrets'
 import { buildLog, gitConnection, offeredRepository } from '../ui-tests/support/sourceBuilds'
 import { alpha, beta, gitOpsPage, page } from '../ui-tests/support/world'
+import { sandboxComputeProfiles, sandboxComputeProfileUsage } from './computeProfiles'
 import { platformActivity, resourceActivity, tenantActivity } from './activity'
 import {
   deployedResources,
@@ -942,7 +943,11 @@ export const tenantReads = (
     largerComputeProfile,
   ])
   const { requirements } = state
-  api.json('GET', `${v1}/cluster`, requirements === 'no-target' ? pausedCluster : openCluster)
+  api.json(
+    'GET',
+    `${v1}/cluster`,
+    ['no-target', 'no-isolation'].includes(requirements) ? pausedCluster : openCluster,
+  )
   api.json(
     'GET',
     `${v1}/storage-profiles`,
@@ -1025,9 +1030,48 @@ const endpoint = (
 ) => ({ id, displayName, protocol, transport: 'TCP', port, configuration })
 
 /** What only a platform administrator reads. Its requests carry no tenant. */
-export const platformReads = (api: FakePoleApi, resources: SandboxResources) => {
+export const platformReads = (
+  api: FakePoleApi,
+  { requirements }: Pick<SandboxState, 'requirements'>,
+  resources: SandboxResources,
+) => {
   const platform = `${v1}/platform`
-  const target = { ...deploymentTarget, displayName: 'Primary cluster' }
+  const target = {
+    ...deploymentTarget,
+    displayName: 'Primary cluster',
+    acceptsWorkloads: requirements !== 'no-target',
+    networkPolicy: {
+      ...deploymentTarget.networkPolicy,
+      ...(requirements === 'no-isolation' && {
+        enforcement: 'Unknown',
+        readiness: 'EnforcementRequired',
+        reason: 'EnforcementNotEstablished',
+        evidenceSource: 'None',
+      }),
+    },
+  }
+  api.on('GET', `${platform}/compute-profiles`, ({ query }) => {
+    const [pageNumber, pageSize] = [query.get('pageNumber') ?? 1, query.get('pageSize') ?? 50].map(
+      Number,
+    )
+    const from = (pageNumber - 1) * pageSize
+    return {
+      body: {
+        items: sandboxComputeProfiles.slice(from, from + pageSize),
+        pageNumber,
+        pageSize,
+        totalCount: sandboxComputeProfiles.length,
+      },
+    }
+  })
+  byId(api, `${platform}/compute-profiles`, sandboxComputeProfiles, (profile) => profile)
+  byId(
+    api,
+    `${platform}/compute-profiles`,
+    sandboxComputeProfiles,
+    ({ id }) => sandboxComputeProfileUsage[id] ?? { resources: 0, tenants: 0, deletedResources: 0 },
+    '/usage',
+  )
   api.json('GET', `${platform}/deployment-targets`, [target])
   api.json('GET', `${platform}/storage/profiles`, [
     { ...storageProfile, allowedResourceTypes: seaweedFSStorageProfile.allowedResourceTypes },

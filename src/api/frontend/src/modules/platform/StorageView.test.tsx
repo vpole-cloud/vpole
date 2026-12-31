@@ -317,17 +317,18 @@ it('actually clears a new-profile draft only after confirming discard', async ()
 it('does not read platform inventory or expose editing to a tenant owner without platform administration', async () => {
   await render(false)
   expect(fetchMock).not.toHaveBeenCalled()
-  expect(container.textContent).toContain('Platform administrator access is required')
+  expect(container.textContent).toContain('This page needs a platform administrator.')
   expect(container.querySelector('form')).toBeNull()
 })
 
-it('shows the platform pages in the menu only to a platform administrator', async () => {
-  const menu = () => container.querySelector('nav[aria-label="Primary"]')!.textContent
+it('shows the menu of the area only to a platform administrator', async () => {
+  const menu = () => container.querySelector('.side-nav')!.textContent
   await render(false)
   expect(menu()).toContain('Members')
-  expect(menu()).not.toMatch(/Platform|Storage/)
+  expect(menu()).not.toMatch(/Administration|Storage/)
   await render()
-  expect(menu()).toMatch(/Platform.*Storage/)
+  expect(menu()).toMatch(/Administration.*Back to Alpha.*Storage/)
+  expect(menu()).not.toContain('Members')
 })
 
 it('clears an administrator draft when platform permission is revoked', async () => {

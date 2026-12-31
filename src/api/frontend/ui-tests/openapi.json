@@ -6587,6 +6587,44 @@
         }
       }
     },
+    "/api/v1/platform/compute-profiles/{computeProfileId}/usage": {
+      "get": {
+        "tags": ["PlatformComputeProfiles"],
+        "operationId": "GetComputeProfileUsage",
+        "parameters": [
+          {
+            "name": "computeProfileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeProfileUsageDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/platform/audit-records": {
       "get": {
         "tags": ["PlatformAudit"],
@@ -12646,6 +12684,27 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "ComputeProfileUsageDto": {
+        "required": ["resources", "tenants", "deletedResources"],
+        "type": "object",
+        "properties": {
+          "resources": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "tenants": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "deletedResources": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
           }
         }
       },

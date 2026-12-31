@@ -50,7 +50,6 @@ interface StorageSettingsPageProps {
   onDeleteDismissed: () => void
   removing: boolean
   removeError: string
-  canManage?: boolean
 }
 
 const mediaTypes: StorageMediaType[] = ['Unknown', 'HDD', 'SSD', 'NVMe', 'Network']
@@ -105,7 +104,6 @@ export function StorageSettingsPage({
   onDeleteDismissed,
   removing,
   removeError,
-  canManage = false,
 }: StorageSettingsPageProps) {
   const mounted = useRef(false)
   useLayoutEffect(() => {
@@ -215,7 +213,7 @@ export function StorageSettingsPage({
             <div className="utility-card__actions">
               <button
                 className="button"
-                disabled={!canManage || submitStatus === 'loading'}
+                disabled={submitStatus === 'loading'}
                 onClick={() =>
                   change(() => {
                     void onRefresh()
@@ -227,7 +225,7 @@ export function StorageSettingsPage({
               </button>
               <button
                 className="button"
-                disabled={!canManage || submitStatus === 'loading'}
+                disabled={submitStatus === 'loading'}
                 onClick={() => open(null)}
                 type="button"
               >
@@ -242,38 +240,28 @@ export function StorageSettingsPage({
         </aside>
       </section>
 
-      {canManage && (
-        <Field
-          label="Deployment target"
-          hint="Inventory and the storage class in the form belong to this target. The profile keeps its other targets."
+      <Field
+        label="Deployment target"
+        hint="Inventory and the storage class in the form belong to this target. The profile keeps its other targets."
+      >
+        <select
+          className="field__control"
+          value={deploymentTargetId}
+          disabled={submitStatus === 'loading'}
+          onChange={(event) => {
+            const id = event.target.value
+            change(() => onSelectTarget(id))
+          }}
         >
-          <select
-            className="field__control"
-            value={deploymentTargetId}
-            disabled={submitStatus === 'loading'}
-            onChange={(event) => {
-              const id = event.target.value
-              change(() => onSelectTarget(id))
-            }}
-          >
-            {targets.length === 0 && <option value="">No deployment targets</option>}
-            {targets.map((target) => (
-              <option key={target.id} value={target.id}>
-                {target.displayName}
-                {target.enabled ? '' : ' · Disabled'}
-              </option>
-            ))}
-          </select>
-        </Field>
-      )}
-
-      {!canManage && (
-        <section className="panel">
-          <div className="empty-state empty-state--error">
-            Platform administrator access is required for storage settings.
-          </div>
-        </section>
-      )}
+          {targets.length === 0 && <option value="">No deployment targets</option>}
+          {targets.map((target) => (
+            <option key={target.id} value={target.id}>
+              {target.displayName}
+              {target.enabled ? '' : ' · Disabled'}
+            </option>
+          ))}
+        </select>
+      </Field>
 
       <div className="storage-summary-grid">
         <section className="summary-panel">
@@ -373,7 +361,7 @@ export function StorageSettingsPage({
                   <div className="row-actions">
                     <button
                       className="button"
-                      disabled={!canManage || submitStatus === 'loading'}
+                      disabled={submitStatus === 'loading'}
                       onClick={() => open(profile)}
                       type="button"
                     >
@@ -381,7 +369,7 @@ export function StorageSettingsPage({
                     </button>
                     <button
                       className="button"
-                      disabled={!canManage || submitStatus === 'loading'}
+                      disabled={submitStatus === 'loading'}
                       onClick={() => copy(profile)}
                       type="button"
                     >
@@ -389,7 +377,7 @@ export function StorageSettingsPage({
                     </button>
                     <button
                       className="button"
-                      disabled={!canManage || profile.isDefault || submitStatus === 'loading'}
+                      disabled={profile.isDefault || submitStatus === 'loading'}
                       onClick={() => setDeleting(profile)}
                       title={
                         profile.isDefault
@@ -407,7 +395,7 @@ export function StorageSettingsPage({
           )}
         </section>
 
-        {canManage && deploymentTargetId && hasDiscovery ? (
+        {deploymentTargetId && hasDiscovery ? (
           <StorageProfileForm
             key={`${selectedProfile?.id ?? `create:${copySource?.id ?? ''}`}:${formRevision.revision}:${deploymentTargetId}:${formGeneration}`}
             deploymentTargetId={deploymentTargetId}
@@ -433,11 +421,9 @@ export function StorageSettingsPage({
         ) : (
           <section className="panel">
             <div className="empty-state">
-              {canManage
-                ? deploymentTargetId
-                  ? 'Load storage inventory to edit profiles.'
-                  : 'Load a deployment target to edit profiles.'
-                : 'Storage profile editing requires platform administrator access.'}
+              {deploymentTargetId
+                ? 'Load storage inventory to edit profiles.'
+                : 'Load a deployment target to edit profiles.'}
             </div>
           </section>
         )}
@@ -457,7 +443,7 @@ export function StorageSettingsPage({
           The unsaved storage profile will be discarded.
         </ConfirmationDialog>
       )}
-      {canManage && deleting && (
+      {deleting && (
         <ConfirmationDialog
           title={`Delete ${deleting.displayName}?`}
           confirmLabel="Delete profile"
@@ -470,7 +456,7 @@ export function StorageSettingsPage({
           {removeError && <Notice tone="error">{removeError}</Notice>}
         </ConfirmationDialog>
       )}
-      {canManage && hasDiscovery && !discoveryCurrent && (
+      {hasDiscovery && !discoveryCurrent && (
         <p role="status">
           Storage inventory is stale or incomplete. Saving a profile reads it again first.
         </p>

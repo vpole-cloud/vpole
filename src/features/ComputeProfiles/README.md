@@ -40,7 +40,12 @@ POST   /api/v1/platform/compute-profiles
 GET    /api/v1/platform/compute-profiles/{id}
 PUT    /api/v1/platform/compute-profiles/{id}
 DELETE /api/v1/platform/compute-profiles/{id}
+GET    /api/v1/platform/compute-profiles/{id}/usage
 ```
+
+`usage` counts what keeps the profile from being deleted: the resources, their tenants, and how many of the
+resources are deleted but still kept. The platform role gives no access to a tenant, so the answer names no
+resource and no tenant. A backup storage has a placement too and counts as a resource.
 
 `PUT` replaces the editable values and takes the complete list of target mappings:
 
@@ -102,10 +107,9 @@ repeats the attempt after every change of the target, so the profile appears wit
 another profile already has the technical name `default`, the server logs a warning and an
 administrator chooses the default. Bootstrap resolves the configured target
 without workload admission: a fresh target can remain `Unknown` until an administrator attests
-NetworkPolicy enforcement through the running API. Compute-profile references still require an
-enabled target accepting workloads and fence target deletion, but do not require attestation.
-Actual workload admission and runtime-reference creation remain blocked until attestation or an
-explicit isolation-not-enforced override.
+NetworkPolicy enforcement through the running API. A new target mapping needs the same admission as a
+workload: an enabled target that accepts workloads, and an attestation or an explicit
+isolation-not-enforced override. Until then no profile can be created.
 
 ## Operation outcomes and HTTP mapping
 
@@ -131,8 +135,9 @@ snapshot. Functions do too, except for CPU and memory, which
 `runtimeClassName`; operator-mode PostgreSQL therefore rejects such a profile explicitly rather
 than dropping the setting.
 
-The current frontend does not yet expose catalog management or per-resource profile selection.
-Resources created through that UI rely on default-profile resolution.
+The console manages the catalog in the administration area, under `/admin/compute-profiles`. It shows
+extended resources and the presence of node rules, but only the API can set them and choose selected
+tenants; a save in the console sends the stored values back unchanged.
 
 ## Verification
 

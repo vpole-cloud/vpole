@@ -581,6 +581,9 @@ form:not([class]) > * + * {
 .panel__title + .web-service-facts {
   margin-top: var(--space-4);
 }
+.web-service-facts + .panel__meta {
+  margin-top: var(--space-4);
+}
 .web-service-facts + .ui-notice {
   margin-top: var(--space-5);
 }
@@ -1196,6 +1199,34 @@ form:not([class]) > * + * {
   align-items: center;
   gap: var(--space-2);
   min-height: 38px;
+}
+.settings-check + .field__hint {
+  margin: 0;
+}
+/* Short choices beside each other. */
+.check-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+}
+/* Fields below each other in one panel, and panels below each other in one form. */
+.field-stack,
+.page-form {
+  display: grid;
+  gap: var(--space-4);
+}
+.page-form {
+  gap: var(--space-5);
+}
+.page-form > *,
+.page-form > .plain-fieldset + .row-actions {
+  margin-block: 0;
+}
+.field-stack {
+  margin-top: var(--space-3);
+}
+.field-stack p {
+  margin: 0;
 }
 .settings__advanced > summary {
   padding-block: var(--space-5);

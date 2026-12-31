@@ -47,7 +47,7 @@ public sealed class StorageBrowserE2ETests(
                     { ViewportSize = new ViewportSize { Width = 1440, Height = 900 }, IgnoreHTTPSErrors = true });
             await using var contextDisposal = _timings.MeasureDisposal(context, "e2e.browser.context.dispose");
             var page = await BrowserEvidence.NewPageAsync(context);
-            // An administrator without a tenant starts on a page without the menu, so the test names its page.
+            // An administrator without a tenant starts on another page of the administration area.
             await fixture.SignInAsync(page, fixture.PlatformAdminUser, "admin/storage");
             var target = page.GetByLabel("Deployment target", new PageGetByLabelOptions { Exact = true });
             await Assertions.Expect(page.GetByLabel("Display name", new PageGetByLabelOptions { Exact = true }))

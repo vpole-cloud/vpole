@@ -77,6 +77,10 @@ afterEach(async () => {
   })
 })
 
+const ready = {
+  deletionRequestedAtUtc: null,
+  networkPolicy: { readiness: 'EnforcementAttested' as const, reason: '' },
+}
 describe('loading scope changes', () => {
   it('aborts old target inventory and rejects a late response after selecting another target', async () => {
     const oldInventory = deferred<Awaited<ReturnType<typeof api.fetchStorageObservation>>>()
@@ -90,6 +94,7 @@ describe('loading scope changes', () => {
         acceptsWorkloads: true,
         isDefault: true,
         connection: { kind: 'Kubeconfig', version: 1 },
+        ...ready,
       },
       {
         id: 'b',
@@ -99,6 +104,7 @@ describe('loading scope changes', () => {
         acceptsWorkloads: true,
         isDefault: false,
         connection: { kind: 'Kubeconfig', version: 1 },
+        ...ready,
       },
     ])
     const snapshot = (id: string, name: string) => ({
@@ -299,6 +305,7 @@ it.each(['create', 'update'] as const)(
         acceptsWorkloads: true,
         isDefault: true,
         connection: { kind: 'Kubeconfig', version: 1 },
+        ...ready,
       },
     ])
     vi.mocked(api.fetchStorageObservation).mockResolvedValue({

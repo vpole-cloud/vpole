@@ -15,10 +15,12 @@ const labels: Record<SandboxOption, string> = {
 }
 const valueLabels: Partial<Record<string, string>> = {
   administrator: 'platform administrator',
+  'owner-administrator': 'owner and platform administrator',
   newcomer: 'without a tenant',
   'retrying-long': 'retrying for long',
   'no-profile': 'no storage profile',
   'no-target': 'new applications paused',
+  'no-isolation': 'network isolation not confirmed',
 }
 const optionNames = Object.keys(sandboxOptions) as SandboxOption[]
 

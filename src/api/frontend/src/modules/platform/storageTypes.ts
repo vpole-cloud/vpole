@@ -11,6 +11,12 @@ export interface PlatformDeploymentTarget {
   acceptsWorkloads: boolean
   isDefault: boolean
   connection: { kind: string; version: number }
+  deletionRequestedAtUtc: string | null
+  networkPolicy: {
+    readiness: 'EnforcementRequired' | 'EnforcementAttested' | 'IsolationNotEnforced'
+    /** Other values than this one need no words of their own yet. */
+    reason: 'WriterPermissionsMissing' | (string & {})
+  }
 }
 
 export type StorageMediaType = 'Unknown' | 'HDD' | 'SSD' | 'NVMe' | 'Network'

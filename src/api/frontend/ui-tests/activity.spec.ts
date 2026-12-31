@@ -264,9 +264,7 @@ test('a tenant owner has no platform activity view', async ({ page, api }) => {
   await expect(page.getByTestId('audit-record-audit-deleted')).toBeVisible()
 
   await expect(
-    page
-      .getByRole('navigation', { name: 'Primary' })
-      .getByRole('link', { name: 'Platform activity' }),
+    page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Administration' }),
   ).toHaveCount(0)
   expect(api.requestsTo('GET', platformHistory)).toHaveLength(0)
 })

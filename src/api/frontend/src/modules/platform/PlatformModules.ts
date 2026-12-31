@@ -135,10 +135,9 @@ export const storageModule: AppModule = {
       id: 'storage',
       label: 'Storage',
       path: '/admin/storage',
-      navigation: { group: 'Platform', icon: DiskIcon },
+      navigation: { group: 'Infrastructure', icon: DiskIcon },
       component: StorageView,
-      access: 'authenticated',
-      available: ({ auth }) => auth.isPlatformAdmin,
+      access: 'platform',
     },
   ],
 }

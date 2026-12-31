@@ -229,12 +229,3 @@ it('does not submit without a reason', async () => {
   ).toBe(true)
   expect(requests.fetch).not.toHaveBeenCalled()
 })
-
-it('is unavailable to users without the platform administrator role', async () => {
-  current = { ...current, auth: { ...current.auth, isPlatformAdmin: false } }
-  await render()
-
-  expect(container.textContent).toContain('Owner recovery is available to platform administrators.')
-  expect(container.querySelector('form')).toBeNull()
-  expect(requests.fetch).not.toHaveBeenCalled()
-})

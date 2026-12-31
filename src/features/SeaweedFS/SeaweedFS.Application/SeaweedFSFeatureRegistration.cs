@@ -7,6 +7,7 @@ using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.ResourceConnections.Contracts;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.SeaweedFS.Application.Declarations;
 using Pole.Features.SeaweedFS.Application.Lifecycle;
 using Microsoft.Extensions.DependencyInjection;
@@ -49,6 +50,7 @@ public static class SeaweedFSFeatureRegistration
             sp.GetRequiredService<IMongoDatabase>().GetCollection<SeaweedFSService>("SeaweedFS"));
         services.TryAddSingleton(sp =>
             sp.GetRequiredService<IMongoDatabase>().GetCollection<SeaweedFSBucket>("SeaweedFSBuckets"));
+        services.AddScoped<IDeletedResourceFinder, MongoFindDeletedSeaweedFS>();
         services.AddScoped<MongoSeaweedFSReads>();
         services.AddScoped<LoadSeaweedFSById>(sp => sp.GetRequiredService<MongoSeaweedFSReads>().LoadAsync);
         services.AddScoped<LoadSeaweedFSBuckets>(sp => sp.GetRequiredService<MongoSeaweedFSReads>().BucketsAsync);

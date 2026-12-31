@@ -45,6 +45,14 @@ function matchesGroup(key: readonly unknown[], groupId?: string) {
     ].includes(String(key[1])) && sameGroup(key[2], groupId)
   )
 }
+/** The compute profiles of the administration area. Its counts of use have no event of their own. */
+function matchesPlatformCompute(key: readonly unknown[], event: RealtimeChange) {
+  if (event.topic === 'deployment-targets') return key[1] === 'clusters'
+  return (
+    event.topic === 'compute-profiles' &&
+    (key[1] === 'inventory' || (key[1] === 'detail' && sameResource(key[2], event)))
+  )
+}
 export function matchesPilotQuery(
   key: readonly unknown[],
   event: RealtimeChange,
@@ -75,6 +83,8 @@ export function matchesPilotQuery(
     return namespace === 'eligibility' && kind === 'deployment-targets'
   if (event.topic === 'storage-eligibility')
     return namespace === 'eligibility' && kind === 'storage-profiles'
+  if (namespace === 'platform-compute')
+    return meta?.privileged === true && matchesPlatformCompute(key, event)
   if (event.topic === 'storage-profiles' || event.topic === 'deployment-targets')
     return (
       meta?.privileged === true &&

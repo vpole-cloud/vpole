@@ -283,6 +283,7 @@ export function ConfirmationDialog({
   children,
   confirmLabel,
   confirmVariant = 'danger',
+  cancelLabel = 'Cancel',
   busy = false,
   confirmDisabled = false,
   failure,
@@ -294,6 +295,8 @@ export function ConfirmationDialog({
   confirmLabel: string
   /** `primary` for an action that destroys nothing. */
   confirmVariant?: 'primary' | 'danger'
+  /** What leaves the dialog when there is nothing to cancel, such as "Close". */
+  cancelLabel?: string
   busy?: boolean
   confirmDisabled?: boolean
   /** Why the action was refused. Nothing behind an open question can be read, so do not show it there. */
@@ -331,7 +334,7 @@ export function ConfirmationDialog({
       </div>
       <div className="ui-dialog__actions">
         <button className="button" ref={cancel} disabled={busy} onClick={onCancel} type="button">
-          Cancel
+          {cancelLabel}
         </button>
         <Button variant={confirmVariant} disabled={busy || confirmDisabled} onClick={onConfirm}>
           {busy ? 'Working…' : confirmLabel}

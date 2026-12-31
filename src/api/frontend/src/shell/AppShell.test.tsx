@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
-import { inMenu } from '../test/inMenu'
+import { inAdministrationMenu, inMenu } from '../test/inMenu'
 import { act, lazy, useEffect, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -55,7 +55,8 @@ afterEach(async () => {
 })
 
 describe('app module composition', () => {
-  it('blocks Overview with zero memberships and preserves platform/account access', async () => {
+  it('blocks tenant pages with zero memberships and preserves platform/account access', async () => {
+    window.history.replaceState({}, '', '/members')
     const registry = createAppRegistry([
       {
         id: 'home',
@@ -89,10 +90,10 @@ describe('app module composition', () => {
           {
             id: 'platform',
             label: 'Platform',
-            path: '/platform',
-            navigation: inMenu,
+            path: '/admin/platform',
+            navigation: inAdministrationMenu,
             component: () => <p>Platform administration</p>,
-            access: 'authenticated',
+            access: 'platform',
           },
         ],
       },
@@ -151,7 +152,7 @@ describe('app module composition', () => {
     await act(async () => button('Sign out').click())
     expect(auth.logout).toHaveBeenCalledTimes(1)
 
-    await act(async () => link('Open the platform pages').click())
+    await act(async () => link('Open Administration').click())
     expect(container.textContent).toContain('Platform administration')
     expect(link('Members')).toBeUndefined()
     await act(async () => container.querySelector<HTMLElement>('.user-menu button')!.click())
@@ -166,8 +167,9 @@ describe('app module composition', () => {
         />,
       ),
     )
+    expect(link('Members')).toBeUndefined()
+    await act(async () => link('← Back to alpha').click())
     expect(link('Members')).toBeDefined()
-    await act(async () => link('Overview').click())
     expect(container.textContent).toContain('Tenant summary resources')
   })
 

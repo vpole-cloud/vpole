@@ -76,15 +76,14 @@ function TenantIntegrations() {
 }
 
 export function StorageView() {
-  const { api, auth } = useAppServices()
+  const { api } = useAppServices()
   const storage = useStorageSettingsManager({
     apiBaseUrl: api.baseUrl,
     token: api.token,
-    enabled: auth.isPlatformAdmin,
+    enabled: true,
   })
   return (
     <StorageSettingsPage
-      key={auth.isPlatformAdmin ? 'admin' : 'viewer'}
       {...storage}
       onRefresh={storage.refresh}
       onCreate={storage.create}
@@ -92,7 +91,6 @@ export function StorageView() {
       onDelete={storage.remove}
       onDeleteDismissed={storage.clearRemoveError}
       onSelectTarget={storage.selectTarget}
-      canManage={auth.isPlatformAdmin}
     />
   )
 }

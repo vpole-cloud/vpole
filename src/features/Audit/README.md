@@ -393,8 +393,8 @@ What is recorded:
 
 `GET /api/v1/platform/audit-records` returns the platform history with the same filters, paging
 and cursor as the tenant history. Its route group requires a platform administrator and has no
-tenant context. The history uses the time index for every filter. The console shows it in the
-Platform activity view, available only to platform administrators.
+tenant context. The history uses the time index for every filter. The console shows it on the
+Activity page of the administration area, only to platform administrators.
 
 `GET /api/v1/platform/audit-records/people` returns the user ID and the latest recorded email of every
 user with an unexpired platform record, the one with the latest record first, for the filter "Who" of that

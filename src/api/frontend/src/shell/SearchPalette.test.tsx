@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
-import { inMenu } from '../test/inMenu'
+import { inAdministrationMenu, inMenu } from '../test/inMenu'
 import { act } from 'react'
 import type { Root } from 'react-dom/client'
 import { createTestApp } from '../test/TestApp'
@@ -306,11 +306,10 @@ it.each([true, false])(
           {
             id: 'disks',
             label: 'Disks',
-            path: '/disks',
-            navigation: inMenu,
+            path: '/admin/disks',
+            navigation: inAdministrationMenu,
             component: () => null,
-            access: 'authenticated',
-            available: ({ auth }) => auth.isPlatformAdmin,
+            access: 'platform',
           },
         ],
       },
@@ -325,6 +324,6 @@ it.each([true, false])(
         </AppContext.Provider>,
       ),
     )
-    expect(container.textContent!.includes('Open disks')).toBe(admin)
+    expect(container.textContent!.includes('Open disksAdministration')).toBe(admin)
   },
 )

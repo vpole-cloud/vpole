@@ -52,6 +52,8 @@ export interface AppServices {
     viewId: string
     /** The page that the URL names. */
     route: PageRoute
+    /** The page was opened again with the link back from the administration area. */
+    returned?: boolean
     /** The query of the current page, such as filters and a page number. */
     search: string
     setSearch: (params: URLSearchParams, options?: { replace?: boolean }) => void
@@ -74,16 +76,12 @@ export interface AppServices {
   articles: readonly GuideArticle[]
 }
 
-/** The groups of the navigation, in order. `General` comes first and has no heading. */
-export const navigationGroups = [
-  'General',
-  'Applications',
-  'Data',
-  'Delivery',
-  'Tenant',
-  'Platform',
-] as const
-export type NavigationGroup = (typeof navigationGroups)[number]
+/** The groups of a tenant's menu, in order. `General` comes first and has no heading. */
+export const navigationGroups = ['General', 'Applications', 'Data', 'Delivery', 'Tenant'] as const
+/** The groups of the menu of the administration area, in order. */
+export const administrationGroups = ['Infrastructure', 'People', 'History'] as const
+export type NavigationGroup =
+  (typeof navigationGroups)[number] | (typeof administrationGroups)[number]
 
 export interface ResourcePages {
   /** Left out when the console cannot create an entry, such as an article. */
@@ -122,7 +120,11 @@ export interface AppView {
   component: ComponentType
   /** The creation and resource pages below `path`: `new`, `<id>` and `<id>/<section>`. */
   pages?: ResourcePages
-  access: 'authenticated' | 'tenant'
+  /**
+   * A `platform` view belongs to the administration area: its address starts with `/admin/`, it stands in
+   * the menu of the area, and the shell shows it only to a platform administrator, with or without a tenant.
+   */
+  access: 'authenticated' | 'tenant' | 'platform'
   /** Hides a view from navigation when the reader cannot use it; the view and server still check access. */
   available?: (context: Pick<AppServices, 'auth' | 'tenant'>) => boolean
 }

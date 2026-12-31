@@ -22,11 +22,14 @@ export interface ListKind {
    * group an empty answer does not mean that nothing exists.
    */
   read?: Permission
+  /** A list of the administration area. The shell checked the role, and no permission of a tenant applies. */
+  installation?: boolean
   create?: {
     label: string
     /** The verb of the action in "but not create them". */
     verb?: string
-    permission: Permission
+    /** Left out in a list of the installation. */
+    permission?: Permission
     context?: PermissionContext
   }
 }
@@ -91,8 +94,11 @@ export function showsListTools(
 }
 
 /** Whether effective access offers the create action of a list; an unknown answer does not. */
-export const mayCreate = ({ can }: Pick<AppServices['tenant'], 'can'>, { create }: ListKind) =>
-  Boolean(create && can(create.permission, create.context))
+export const mayCreate = (
+  { can }: Pick<AppServices['tenant'], 'can'>,
+  { create, installation }: ListKind,
+) =>
+  Boolean(create && (installation || (create.permission && can(create.permission, create.context))))
 
 /** Whether the reader is known to see only some resource groups of the tenant. */
 export const seesSomeGroups = (

@@ -136,7 +136,7 @@ export function ResourceList<T>({
         title={
           someGroups
             ? `No ${kind.many} in your groups`
-            : tenant.accessUnknown
+            : tenant.accessUnknown && !kind.installation
               ? `No ${kind.many} to show`
               : `No ${kind.many} yet`
         }

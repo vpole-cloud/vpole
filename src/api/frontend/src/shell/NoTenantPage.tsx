@@ -10,14 +10,14 @@ import { EntryPage } from '../ui/EntryPage'
 export function NoTenantPage({
   email,
   none,
-  platformHref,
+  administrationHref,
   guideHref,
   onSignOut,
 }: {
   email?: string
   none: NoTenants
-  /** The first platform page, for a platform administrator. */
-  platformHref?: string
+  /** The administration area, for a platform administrator. */
+  administrationHref?: string
   guideHref?: string
   onSignOut: () => void
 }) {
@@ -45,9 +45,9 @@ export function NoTenantPage({
           'Still no tenant. If you have an invitation, open the link in its email to join.'}
       </p>
       {failed && <Notice tone="error">{failed}</Notice>}
-      {platformHref && (
+      {administrationHref && (
         <p>
-          You are a platform administrator. <a href={platformHref}>Open the platform pages</a>
+          You are a platform administrator. <a href={administrationHref}>Open Administration</a>
         </p>
       )}
       {guideHref && (
