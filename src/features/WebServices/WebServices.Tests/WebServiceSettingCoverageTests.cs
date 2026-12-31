@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
@@ -33,7 +34,9 @@ public sealed class WebServiceSettingCoverageTests
     public void The_complete_specification_has_a_value_for_every_setting() => Assert.Empty(
         Values(Complete.ToBsonDocument())
             .Where(item => item.Value.IsBsonNull || item.Value is BsonArray or BsonDocument)
-            .Select(item => $"Give {item.Path} a value in {nameof(WebServiceTestData.CompleteSpec)}."));
+            .Select(item => item.Path)
+            .Concat(Unset(Complete, "", []))
+            .Select(path => $"Give {path} a value in {nameof(WebServiceTestData.CompleteSpec)}."));
 
     [Theory]
     [MemberData(nameof(Settings))]
@@ -132,6 +135,38 @@ public sealed class WebServiceSettingCoverageTests
             Below(path, index.ToString(CultureInfo.InvariantCulture)))),
         _ => [(path, value)],
     };
+
+    /// <summary>
+    ///     Stored members without a value. A document can leave them out, so its values do not show them. Only stored
+    ///     members count: a computed one can return its own object, as <see cref="WebServiceImage.ResolvedImage" /> does.
+    /// </summary>
+    private static IEnumerable<string> Unset(
+        object? value,
+        string path,
+        ImmutableHashSet<Type> parents)
+    {
+        switch (value)
+        {
+            case null:
+                return [path];
+            case string:
+                return [];
+            case IDictionary map:
+                return map.Values.Cast<object?>().SelectMany(item => Unset(item, path, parents));
+            case IEnumerable list:
+                return list.Cast<object?>().SelectMany(item => Unset(item, path, parents));
+        }
+
+        var type = value.GetType();
+        if (type.IsEnum || type.Namespace?.StartsWith("Pole.", StringComparison.Ordinal) != true)
+            return [];
+        if (parents.Contains(type))
+            throw new NotSupportedException($"{path} is inside another {type.Name}, so this walk could have no end.");
+
+        return BsonClassMap.LookupClassMap(type)
+            .AllMemberMaps
+            .SelectMany(member => Unset(member.Getter(value), Below(path, member.ElementName), parents.Add(type)));
+    }
 
     private static string Below(string path, string name) => path.Length == 0 ? name : $"{path}.{name}";
 }

@@ -156,10 +156,13 @@ public sealed class WebServiceKubernetesTests(
                     DateTime.UtcNow))).Value);
 
     /// <summary>Waits until Pole reports the generation as ready and returns the UID of its current pod.</summary>
-    private async Task<string> WaitForCurrentPodAsync(WebServiceInKubernetes manifest, long generation)
+    private async Task<string> WaitForCurrentPodAsync(
+        WebServiceInKubernetes manifest,
+        long generation,
+        int timeoutSeconds = 120)
     {
         var elapsed = Stopwatch.StartNew();
-        while (elapsed.Elapsed < TimeSpan.FromSeconds(120))
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(timeoutSeconds))
         {
             var observed = Assert.IsType<ObservedWorkload>(
                 await KubernetesWorkloadObservation.DeploymentAsync(
@@ -237,7 +240,8 @@ public sealed class WebServiceKubernetesTests(
         await ApplyAsync(
             WithMetrics(worker, new WebServiceMetrics(9464, WebServiceMetrics.DefaultPath)),
             generation: 1);
-        await WaitForCurrentPodAsync(worker, generation: 1);
+        // The first start also pulls the image.
+        await WaitForCurrentPodAsync(worker, generation: 1, timeoutSeconds: 180);
         var metrics = await Kubernetes.CoreV1.ReadNamespacedServiceAsync(worker.ServiceName, NamespaceName);
         Assert.Equal(9464, Assert.Single(metrics.Spec.Ports).Port);
 
@@ -287,6 +291,7 @@ public sealed class WebServiceKubernetesTests(
         var listening = WithReadiness(new TcpProbe("8080"));
         await ApplyAsync(listening, generation: 2);
         await WaitForCurrentPodAsync(listening, generation: 2);
+        await WaitForSinglePodAsync();
 
         var command = WithReadiness(new CommandProbe(new ProcessArguments(["test", "-f", "/etc/nginx/nginx.conf"])));
         await ApplyAsync(command, generation: 3);
@@ -304,6 +309,21 @@ public sealed class WebServiceKubernetesTests(
                     },
                 });
         }
+    }
+
+    /// <summary>A replaced pod stays in the list while it terminates, and then has the release before the last one.</summary>
+    private async Task WaitForSinglePodAsync()
+    {
+        var elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(120))
+        {
+            if ((await Kubernetes.CoreV1.ListNamespacedPodAsync(NamespaceName)).Items.Count == 1)
+                return;
+
+            await Task.Delay(TimeSpan.FromSeconds(1));
+        }
+
+        throw await CreateTimeoutExceptionAsync("The replaced pod did not go away.");
     }
 
     /// <summary>Kubelet reports a failed check as an event, so the pod is not merely still starting.</summary>
