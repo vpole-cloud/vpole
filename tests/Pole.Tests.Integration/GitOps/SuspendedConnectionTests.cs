@@ -352,6 +352,44 @@ public sealed class SuspendedConnectionTests(
         await RemoveFromRepositoryAsync(kept);
     }
 
+    /// <summary>
+    ///     The plan replaces the Redis that moves to another group and leaves the connection as it is, so it can never remove
+    ///     the Redis. The refusal names the connection, whatever the plan does with it.
+    /// </summary>
+    [Theory]
+    [InlineData("kept", GitLifecycleBlockerManager.ThisSourceKept, GitLifecyclePresence.Active)]
+    [InlineData("suspended", GitLifecycleBlockerManager.ThisSourceKept, GitLifecyclePresence.Suspended)]
+    [InlineData("adopted", GitLifecycleBlockerManager.Manual, GitLifecyclePresence.Active)]
+    public async Task A_connection_that_stays_blocks_the_replacement_of_its_source(
+        string connection,
+        GitLifecycleBlockerManager managedBy,
+        GitLifecyclePresence presence)
+    {
+        ManifestFile[] files = [.. Declaration(), DeclaredCache(), OtherGroup];
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
+        var destination = connection == "suspended" ? Requested : Declared;
+        if (connection == "suspended")
+            Saved(await SendAsync(Creation()));
+        if (connection == "adopted")
+            await ConnectAsync("declared", new ResourceReference("RedisService", "cache"), Declared);
+        else
+            Assert.Equal(
+                RepositoryPipelineStatus.ConfigurationApplied,
+                (await Apply([.. files, DeclaredConnection(destination)])).Status);
+        if (connection == "suspended")
+            await DeleteInstanceAsync();
+        ManifestFile[] moved = [.. Declaration(), DeclaredCache("other-group"), OtherGroup];
+
+        var blocker = Assert.Single(
+            await BlockersAsync(
+                connection == "adopted" ? [.. moved, DeclaredConnection(destination)] : moved,
+                GitPreviewRemovalDisposition.Retain));
+
+        Assert.Equal(
+            ("declared", "cache", managedBy, presence),
+            (blocker.Dependent.Address.Name, blocker.Required.Address.Name, blocker.ManagedBy, blocker.Presence));
+    }
+
     /// <summary>The same commit removed the connection, so the restore neither opens nor misses it.</summary>
     [Fact]
     public async Task A_connection_that_Git_removed_does_not_come_back_with_the_instance()
@@ -383,7 +421,9 @@ public sealed class SuspendedConnectionTests(
         Assert.Equal(GitSourceActivity.Paused, Assert.IsType<RepositorySource>(paused.Value).Activity);
     }
 
-    private async Task<IReadOnlyList<GitLifecycleBlocker>> BlockersAsync(ManifestFile[] kept)
+    private async Task<IReadOnlyList<GitLifecycleBlocker>> BlockersAsync(
+        ManifestFile[] kept,
+        GitPreviewRemovalDisposition removal = GitPreviewRemovalDisposition.Remove)
     {
         var owner = (await Services.GetRequiredService<GitRepositorySources>()
             .LoadAsync(Data.TenantId, source, default))!;
@@ -393,30 +433,39 @@ public sealed class SuspendedConnectionTests(
                 new CreateLifecyclePreview(
                     new GitSourceIdentity(owner.TenantId, owner.Id),
                     owner.Revision,
-                    new GitPreviewResourceChanges(GitPreviewRemovalDisposition.Remove)),
+                    new GitPreviewResourceChanges(removal)),
                 default);
         return Assert.IsType<GitLifecycleDependencyRetained>(Assert.IsType<GitPreviewRejected>(result.Value).Failure)
             .Blockers!.Items;
     }
 
-    private static ManifestFile DeclaredCache() => new(
-        "cache.yaml",
+    private static readonly ManifestFile OtherGroup = new(
+        "other-group.yaml",
         """
         apiVersion: gitops.vpole.cloud/v1alpha1
-        kind: RedisService
-        metadata:
-          name: cache
-        spec:
-          resourceGroup: objects
-          placement:
-            computeProfile: small
-          storage:
-            sizeGb: 4
-            profile: redis-storage
-          tags: []
+        kind: ResourceGroup
+        metadata: { name: other-group }
+        spec: {}
         """);
 
-    private static ManifestFile DeclaredConnection() => new(
+    private static ManifestFile DeclaredCache(string group = "objects") => new(
+        "cache.yaml",
+        $$"""
+          apiVersion: gitops.vpole.cloud/v1alpha1
+          kind: RedisService
+          metadata:
+            name: cache
+          spec:
+            resourceGroup: {{group}}
+            placement:
+              computeProfile: small
+            storage:
+              sizeGb: 4
+              profile: redis-storage
+            tags: []
+          """);
+
+    private static ManifestFile DeclaredConnection(string destination = Declared) => new(
         "connection.yaml",
         $$"""
           apiVersion: gitops.vpole.cloud/v1alpha1
@@ -425,7 +474,7 @@ public sealed class SuspendedConnectionTests(
             name: declared
           spec:
             source: { kind: RedisService, name: cache }
-            destination: { kind: SeaweedFSService, name: {{Declared}} }
+            destination: { kind: SeaweedFSService, name: {{destination}} }
             endpoint: s3
           """);
 

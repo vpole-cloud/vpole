@@ -215,7 +215,9 @@ public sealed class GitLifecyclePreviewBuilder(
                 foreach (var dependency in set.Dependencies)
                 {
                     var retains = retainedBy.Contains(dependency.Dependent.ResourceId, StringComparer.Ordinal);
-                    if (!retains && selected.ContainsKey(dependency.Dependent.ResourceId))
+                    // Only a user that leaves too is out of the way. The plan can also keep or adopt a user.
+                    var chosen = selected.TryGetValue(dependency.Dependent.ResourceId, out var user);
+                    if (!retains && chosen && user.Action is GitLifecycleAction.Remove or GitLifecycleAction.Replace)
                         continue;
                     var owner = await inventory.Find(
                             session,
@@ -225,9 +227,14 @@ public sealed class GitLifecyclePreviewBuilder(
                                 dependency.Dependent.ResourceId))
                         .FirstOrDefaultAsync(ct);
                     // The rest of the plan is still inspected, so that one answer names everything that blocks it.
-                    if (retains || owner?.SourceId != source.Id)
+                    if (retains || chosen || owner?.SourceId != source.Id)
                     {
-                        blocking.Add(new GitBlockingDependency(dependency.Dependent, pending.Resource, owner));
+                        blocking.Add(
+                            new GitBlockingDependency(
+                                dependency.Dependent,
+                                pending.Resource,
+                                owner,
+                                Kept: chosen && user.Action == GitLifecycleAction.Retain));
                         retainedByUnnamed &= !retains;
                         continue;
                     }
@@ -544,8 +551,12 @@ public sealed class GitLifecyclePreviewBuilder(
             GitLifecycleAction action,
             GitResourceIdentity? replacement) => selected[resource.ResourceId] = (resource, action, replacement);
 
-        bool IsDeclared(GitBlockingDependency item) =>
-            item.Owner is { } owner && desired.ContainsKey((owner.Kind, owner.Name));
+        // An adopted user has a manifest too. A plan can replace the resource after the adoption, but never only remove it.
+        bool IsDeclared(GitBlockingDependency item) => item.Owner is { } owner
+            ? desired.ContainsKey((owner.Kind, owner.Name))
+            : selected.TryGetValue(item.Dependent.ResourceId, out var user) &&
+              user.Action == GitLifecycleAction.Adopt &&
+              selected[item.Required.ResourceId].Action == GitLifecycleAction.Remove;
     }
 
     private async Task<PreviewLifecycleAdoptionOutcome> PreviewAdoptionAsync(

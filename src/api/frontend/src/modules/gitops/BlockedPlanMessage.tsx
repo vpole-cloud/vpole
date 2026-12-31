@@ -26,7 +26,7 @@ export function BlockedPlanMessage({
 }) {
   const { resourceTypes } = useAppServices()
   const { blockers, omittedBlockerCount, hiddenBlockerCount } = reason
-  const nextStep = blockedPlanNextStep(reason.code, context)
+  const nextStep = blockedPlanNextStep(reason.code, context, blockers)
   const named = (item: { kind: string; name: string }) => (
     <>
       {kindLabel(item.kind, resourceTypes)} <strong>{item.name}</strong>

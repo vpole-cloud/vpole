@@ -106,6 +106,21 @@ describe('the blockers', () => {
     expect(app.container.querySelector('a[href="/pole/gitops-source/other"]')).not.toBeNull()
   })
 
+  it('says which plan helps when the plan itself keeps the blocker', async () => {
+    const kept = reason({ blockers: [blocker({ managedBy: 'ThisSourceKept' })] })
+    const view = await show(kept)
+
+    expect(items()).toEqual([
+      'Connection api-cache, no longer declared in this source, and the plan keeps it. Make a plan with the task “Apply the branch” and choose “Remove them”. It removes every resource of this source whose manifest is gone.',
+    ])
+    expect(view.textContent).toContain('Then choose “Show plan” again.')
+    // A synchronization would keep it again.
+    for (const context of ['run', 'paused-run'] as const)
+      expect(blockedPlanNextStep(kept.code, context, kept.blockers)).toBe(
+        'This was the state when the run ended.',
+      )
+  })
+
   it('does not offer Git for a kind that Git cannot manage', async () => {
     const archive = { kind: 'BackupArchive', name: 'old', resourceId: 'archive' }
     await show(reason({ blockers: [blocker({ resource: archive, page: null })] }))

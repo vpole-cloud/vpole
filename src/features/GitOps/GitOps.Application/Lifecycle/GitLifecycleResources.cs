@@ -11,11 +11,15 @@ using Pole.Features.GitOps.Primitives;
 
 namespace Pole.Features.GitOps.Application.Lifecycle;
 
-/// <summary>A dependency that stops a plan, with the inventory entry of the dependent when a source owns it.</summary>
+/// <summary>
+///     A dependency that stops a plan, with the inventory entry of the dependent when a source owns it.
+///     <paramref name="Kept" /> means that the plan itself decided to leave the dependent as it is.
+/// </summary>
 internal sealed record GitBlockingDependency(
     GitResourceIdentity Dependent,
     GitResourceIdentity Required,
-    ManagedDeclaration? Owner
+    ManagedDeclaration? Owner,
+    bool Kept = false
 );
 
 public sealed class GitLifecycleResources(
@@ -127,6 +131,7 @@ public sealed class GitLifecycleResources(
                 { } owner when owner.SourceId != source.Id => GitLifecycleBlockerManager.AnotherSource,
                 _ when declared(item) => GitLifecycleBlockerManager.ThisSourceDeclared,
                 null => GitLifecycleBlockerManager.Manual,
+                _ when item.Kept => GitLifecycleBlockerManager.ThisSourceKept,
                 _ => GitLifecycleBlockerManager.ThisSourceRemoved,
             };
             var read = await ReadAsync(source.TenantId, item.Dependent, session, ct);

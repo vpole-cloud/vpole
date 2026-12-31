@@ -29,6 +29,9 @@ public enum GitLifecycleBlockerManager
 
     /// <summary>The same source removes it, but it has to be gone before the plan can start.</summary>
     ThisSourceRemoved,
+
+    /// <summary>The same source no longer declares it, and this plan leaves it as it is.</summary>
+    ThisSourceKept,
 }
 
 public enum GitLifecycleVersionSemantics { ObservedDocuments, ManagedConfiguration }

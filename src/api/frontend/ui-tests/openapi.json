@@ -16284,7 +16284,13 @@
         "enum": ["Adopt", "Remove", "Replace", "Detach", "Apply", "Retain"]
       },
       "GitLifecycleBlockerManager": {
-        "enum": ["Manual", "AnotherSource", "ThisSourceDeclared", "ThisSourceRemoved"]
+        "enum": [
+          "Manual",
+          "AnotherSource",
+          "ThisSourceDeclared",
+          "ThisSourceRemoved",
+          "ThisSourceKept"
+        ]
       },
       "GitLifecyclePresence": {
         "enum": ["Active", "Deleting", "Suspended", null]

@@ -45,7 +45,8 @@ export interface SourceInput extends RepositoryLocation, SourceSettings {
 export interface PlanBlocker {
   resource: ResourceIdentity
   required: ResourceIdentity
-  managedBy: 'Manual' | 'AnotherSource' | 'ThisSourceDeclared' | 'ThisSourceRemoved'
+  managedBy:
+    'Manual' | 'AnotherSource' | 'ThisSourceDeclared' | 'ThisSourceRemoved' | 'ThisSourceKept'
   sourceId: string | null
   presence: 'Active' | 'Suspended' | 'Deleting' | null
   /** The resource whose page manages the blocker. */

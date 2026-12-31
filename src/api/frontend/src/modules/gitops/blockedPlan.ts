@@ -186,7 +186,11 @@ export function blockedPlanSentence(reason: BlockedPlanReason): string {
 }
 
 /** What to do after the cause is gone, with the labels of the buttons. */
-export function blockedPlanNextStep(code: string, context: BlockedPlanContext): string | null {
+export function blockedPlanNextStep(
+  code: string,
+  context: BlockedPlanContext,
+  blockers: readonly PlanBlocker[] = [],
+): string | null {
   if (nothingToSolve.has(code)) return null
   // The same commit would be read from the stored copy again.
   if (code === unreadableSnapshot && context !== 'closed-run')
@@ -194,6 +198,12 @@ export function blockedPlanNextStep(code: string, context: BlockedPlanContext): 
   // The same commit is refused again. A closed source takes no other commit.
   if (code === 'destination-not-created' && context !== 'closed-run')
     return 'First commit only the destination and apply it. Then adopt the policy with a second commit.'
+  // A synchronization keeps the same resources again. The step of the blocker says which plan helps.
+  if (
+    (context === 'run' || context === 'paused-run') &&
+    blockers.some(({ managedBy }) => managedBy === 'ThisSourceKept')
+  )
+    return 'This was the state when the run ended.'
   switch (context) {
     case 'preview':
       return 'Then choose “Show plan” again.'
@@ -241,6 +251,11 @@ export function blockerTexts({ resource, managedBy, presence }: PlanBlocker) {
       return {
         state: 'no longer declared in this source',
         step: 'Remove it first, in a plan of its own.',
+      }
+    case 'ThisSourceKept':
+      return {
+        state: 'no longer declared in this source, and the plan keeps it',
+        step: 'Make a plan with the task “Apply the branch” and choose “Remove them”. It removes every resource of this source whose manifest is gone.',
       }
   }
 }
