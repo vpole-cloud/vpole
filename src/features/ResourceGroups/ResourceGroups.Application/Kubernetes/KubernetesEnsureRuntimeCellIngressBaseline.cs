@@ -35,6 +35,12 @@ internal sealed class KubernetesEnsureRuntimeCellIngressBaseline(
         {
             result = await ensureNamespace(cell, cancellationToken);
         }
+        catch (Exception exception) when (!cell.OnlyMissingAnswersSinceReady &&
+                                          KubernetesAnswer.MarkUnrepairedRule(exception))
+        {
+            // The filter only marks the exception, so that the caller does not take it for a missing answer either.
+            throw;
+        }
         catch (Exception exception) when (!KubernetesAnswer.IsMissing(exception))
         {
             await persistence.RecordOtherFailureAsync(cell);

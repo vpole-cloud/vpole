@@ -34,8 +34,9 @@ public static class KubernetesAnswer
     };
 
     /// <summary>
-    ///     Records that the check had already seen a missing or different network or pod security rule when the call
-    ///     failed. That is a failure of the rules, whatever the call failed with.
+    ///     Records that this check or an earlier one had already seen something wrong, such as a missing or different
+    ///     network or pod security rule, when the call failed. Then it is no missing answer, whatever the call failed
+    ///     with.
     /// </summary>
     /// <returns>Always false, so that an exception filter can call it and let the exception pass.</returns>
     public static bool MarkUnrepairedRule(Exception exception)

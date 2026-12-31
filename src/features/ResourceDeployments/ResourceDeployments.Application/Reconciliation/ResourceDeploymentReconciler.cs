@@ -29,6 +29,8 @@ public sealed class ResourceDeploymentReconciler(
     ILogger<ResourceDeploymentReconciler> logger
 )
 {
+    private const string KubernetesFailureMessage = "Kubernetes could not complete the resource deployment operation.";
+
     public async Task HandleAsync(
         string tenantId,
         string deploymentId,
@@ -129,13 +131,34 @@ public sealed class ResourceDeploymentReconciler(
                 return;
             }
 
-            var ingressBaseline = await ensureRuntimeCellIngressBaseline(
-                new EnsureRuntimeCellIngressBaselineRequest(
-                    TenantId: claimed.TenantId,
-                    RuntimeCellId: claimed.RuntimeCellId,
-                    DeploymentTargetId: claimed.ResolvedPlacement.DeploymentTargetId,
-                    KubernetesNamespace: claimed.ResolvedPlacement.KubernetesNamespace),
-                cancellationToken: cancellationToken);
+            EnsureRuntimeCellIngressBaselineOutcome ingressBaseline;
+            try
+            {
+                ingressBaseline = await ensureRuntimeCellIngressBaseline(
+                    new EnsureRuntimeCellIngressBaselineRequest(
+                        TenantId: claimed.TenantId,
+                        RuntimeCellId: claimed.RuntimeCellId,
+                        DeploymentTargetId: claimed.ResolvedPlacement.DeploymentTargetId,
+                        KubernetesNamespace: claimed.ResolvedPlacement.KubernetesNamespace),
+                    cancellationToken: cancellationToken);
+            }
+            catch (Exception exception) when (exception is HttpRequestException ||
+                                              (exception is OperationCanceledException &&
+                                                  !cancellationToken.IsCancellationRequested))
+            {
+                // Without a stored failure, the deployment would look like one that is being checked until its lease ends.
+                await PersistFailureAsync(
+                    claimed,
+                    generation,
+                    operation,
+                    exception is HttpRequestException ? "KubernetesTransportFailed" : "KubernetesRequestTimedOut",
+                    KubernetesFailureMessage,
+                    retryable: true,
+                    cancellationToken,
+                    KubernetesAnswer.IsMissing(exception));
+                return;
+            }
+
             (string Code, string Message, bool Retryable)? baselineFailure = ingressBaseline switch
             {
                 null => throw new InvalidOperationException("The ingress baseline returned no outcome."),
@@ -367,7 +390,7 @@ public sealed class ResourceDeploymentReconciler(
             generation,
             operation,
             failureCode,
-            "Kubernetes could not complete the resource deployment operation.",
+            KubernetesFailureMessage,
             retryable: true,
             cancellationToken,
             clusterDidNotAnswer);
