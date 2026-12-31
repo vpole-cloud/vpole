@@ -157,6 +157,35 @@ test('every registered platform view opens for the administrator', async ({ page
   }
 })
 
+test('a reader without the role gets one explanation at every address of the area', async ({
+  page,
+}) => {
+  const asked: string[] = []
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url())
+    if (pathname.includes('/api/v1/platform/')) asked.push(pathname)
+  })
+  await page.goto('/')
+  const views = (await catalog(page)).views.filter(({ access }) => access === 'platform')
+  expect(views.length).toBeGreaterThan(3)
+  const profiles = '/admin/compute-profiles'
+  for (const address of [
+    ...views.map(({ path }) => path),
+    `${profiles}/new`,
+    `${profiles}/medium`,
+  ]) {
+    await page.goto(address)
+    await expect(page.getByRole('main'), address).toHaveText(
+      'This page needs a platform administrator.Your account does not have this role.Open overview',
+    )
+  }
+  await expect(
+    page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Administration' }),
+  ).toHaveCount(0)
+  // Hiding a page is no protection, but a page that nobody may read must not ask for its data either.
+  expect(asked).toEqual([])
+})
+
 test('the owner of a tenant who is also an administrator has both menus', async ({ page }) => {
   await page.goto('/')
   await select(page, 'User', 'owner-administrator')

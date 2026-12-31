@@ -39,16 +39,6 @@ const profiles = [
     tenantAccess: { kind: 'selected-tenants', tenantIds: ['tenant-a', 'tenant-b'] },
   },
 ]
-/** Every page of the area, also those without an entry in the menu. */
-const addresses = [
-  '/admin/compute-profiles',
-  '/admin/compute-profiles/new',
-  '/admin/compute-profiles/medium',
-  '/admin/storage',
-  '/admin/owner-recovery',
-  '/admin/activity',
-]
-
 const computeProfiles = (api: FakePoleApi) => {
   api.on('GET', catalog, ({ query }) => ({
     body: {
@@ -106,26 +96,6 @@ test('the area keeps the place in the tenant, and leads back to it', async ({
   await expect(menu.getByRole('link', { name: 'Web services' })).toHaveCount(0)
   await menu.getByRole('link', { name: 'Back to Alpha' }).click()
   await expect(page).toHaveURL('/web-services?search=shop')
-})
-
-test('a reader without the role gets one explanation at every address of the area', async ({
-  page,
-  api,
-}) => {
-  memberOf(api, alpha)
-  emptyOverview(api)
-
-  for (const address of addresses) {
-    await page.goto(address)
-    await expect(main(page), address).toHaveText(
-      'This page needs a platform administrator.Your account does not have this role.Open overview',
-    )
-  }
-  await expect(
-    page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Administration' }),
-  ).toHaveCount(0)
-  // Hiding a page is no protection, but a page that nobody may read must not ask for its data either.
-  expect(api.requests.filter(({ path }) => path.startsWith('/api/v1/platform/'))).toEqual([])
 })
 
 test('the entry of the area stays in sight in the menu of a tenant on a phone', async ({
