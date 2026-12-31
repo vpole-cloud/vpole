@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Text;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Primitives;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Runtime.Activation;
@@ -211,7 +212,9 @@ public sealed class FunctionHttpGateway(
         }
 
         var invocationId = Guid.NewGuid().ToString("N");
-        var reservedBytes = context.Request.ContentLength ?? options.MaxRequestBodyBytes;
+        var reservedBytes = CanHaveBody(context.Request)
+            ? context.Request.ContentLength ?? options.MaxRequestBodyBytes
+            : 0;
         var coordinationKey = new FunctionRevisionCoordinationKey(
             resolved.App.TenantId,
             resolved.App.Id,
@@ -1168,9 +1171,13 @@ public sealed class FunctionHttpGateway(
         return true;
     }
 
+    /// <remarks>An ordinary GET has no Content-Length, so only the server knows that no body follows.</remarks>
+    private static bool CanHaveBody(HttpRequest request) => request.ContentLength != 0 &&
+        request.HttpContext.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody != false;
+
     private async Task<byte[]?> ReadBodyAsync(HttpRequest request, CancellationToken cancellationToken)
     {
-        if (request.ContentLength == 0)
+        if (!CanHaveBody(request))
             return null;
         using var buffer = new MemoryStream(
             request.ContentLength is > 0 and <= int.MaxValue ? (int)request.ContentLength.Value : 0);
