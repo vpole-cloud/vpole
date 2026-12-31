@@ -704,6 +704,9 @@ describe('a deleted resource whose data is kept', () => {
     const attention = main().querySelector('[aria-label="Needs attention"]')!
     expect(attention.textContent).toContain(`orders ${title}`)
     expect(attention.textContent).toContain(`Reason: ${state.failureCode ?? 'OwnershipConflict'}.`)
+    expect(tile('orders')).toContain(
+      state.desiredOperation === 'Delete' ? 'Deleted, not erased' : 'Deleted, not stopped',
+    )
   })
 
   it('counts one that could not be stopped with those that need attention', async () => {
@@ -724,6 +727,12 @@ describe('a deleted resource whose data is kept', () => {
       'its S3 address is still open',
       later,
       { failureCode: 'SeaweedFSAccessClosing', failedAttempts: 5 },
+    ],
+    // An attempt that runs has no code.
+    [
+      'its S3 address is still open',
+      later,
+      { status: 'Reconciling', failureCode: null, failedAttempts: 5 },
     ],
     // A normal erasure takes that many steps.
     [

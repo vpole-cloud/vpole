@@ -127,8 +127,14 @@ export function useResourceStates({
     if (resource.keptUntilUtc) {
       // A stop or an erasure that keeps failing needs somebody: the resource can go on running.
       const stop = resource.deployment && deploymentStatus(resource.deployment)
-      if (stop?.kind === 'failed') return stop
-      if (stop?.tone === 'warning' && !isErasingSeaweedFS(resource)) return stop
+      if (stop?.kind === 'failed' || (stop?.tone === 'warning' && !isErasingSeaweedFS(resource)))
+        return {
+          ...stop,
+          label:
+            resource.deployment?.desiredOperation === 'Delete'
+              ? 'Deleted, not erased'
+              : 'Deleted, not stopped',
+        }
       return Date.parse(resource.keptUntilUtc) > now ? deleted : erasing
     }
     if (!resource.deployment) return null

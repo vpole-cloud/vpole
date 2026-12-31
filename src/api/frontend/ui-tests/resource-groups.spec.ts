@@ -139,7 +139,7 @@ for (const theme of ['light', 'dark'] as const)
       ...orders.placement,
       status: 'Failed',
       failureCode: 'SeaweedFSAccessClosing',
-      failedAttempts: 9,
+      failedAttempts: 1,
       retryable: true,
     }
     api.on('GET', `${read}/resources`, (request) => ({
@@ -169,6 +169,30 @@ for (const theme of ['light', 'dark'] as const)
     await expect(main.getByTestId(`resource-row-${orders.id}`)).toContainText('Deleted')
     await expectFitsViewport(page)
     await expectReadableText(main)
+
+    // After five attempts this is more than a wait.
+    api.on('GET', `${read}/resources`, (request) => ({
+      body: pageOf(request, [
+        registration(
+          'pole/seaweedfs',
+          orders,
+          { ...closing, failedAttempts: 5 },
+          '2099-01-06T10:00:00Z',
+        ),
+      ]),
+    }))
+    for (const [path, text] of [
+      [`${address}/resources`, 'Deleted, not stopped'],
+      [address, 'orders is deleted, but its S3 address is still open'],
+    ] as const) {
+      await page.goto(path)
+      await expect(main).toContainText(text)
+      for (const viewport of [desktop, mobile]) {
+        await page.setViewportSize(viewport)
+        await expectFitsViewport(page)
+        await expectReadableText(main)
+      }
+    }
   })
 
 test('a group opens from the list with the keyboard, and its map leads to a resource', async ({
