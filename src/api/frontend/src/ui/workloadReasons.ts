@@ -14,11 +14,21 @@ export const workloadReason = (code: string) => explanations[code] ?? code
 const kubernetesReasons: Record<string, string> = {
   ImagePullBackOff: 'The image could not be pulled from the registry. The cluster keeps trying.',
   ErrImagePull: 'The image could not be pulled from the registry. The cluster keeps trying.',
-  CrashLoopBackOff: 'The container stops soon after each start. Its logs may say why.',
+  CrashLoopBackOff: 'The container stops soon after each start.',
+  Error: 'The container stopped with an error.',
 }
+const logsMayTell = ['CrashLoopBackOff', 'Error']
 
 /** What a reason that Kubernetes reports for a pod means, for the common ones. */
-export const kubernetesReason = (code: string): string | undefined => kubernetesReasons[code]
+export function kubernetesReason(
+  code: string,
+  /** Whether the resource has a page with its logs. Of the kinds that use this text, only web services do. */
+  { logs }: { logs: boolean },
+): string | undefined {
+  if (!Object.hasOwn(kubernetesReasons, code)) return undefined
+  const hint = logs && logsMayTell.includes(code) ? ' Its logs may say why.' : ''
+  return `${kubernetesReasons[code]}${hint}`
+}
 
 /** Said once for all instances that wait for their network policy. Their code may not run before that. */
 export const waitsForNetworkRules =

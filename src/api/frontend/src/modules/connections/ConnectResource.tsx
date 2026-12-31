@@ -368,7 +368,9 @@ function ConnectionForm({
           ? (obstacles(source.noun)[reason ?? ''] ??
             `The ${source.noun} cannot reach this resource at the moment.`)
           : !endpoints.length
-            ? 'This resource offers nothing to connect to yet.'
+            ? type === 'pole/web-service'
+              ? `${name} has no port that another resource can reach. It may work in the background.`
+              : 'This resource offers nothing to connect to yet.'
             : null
         : null
   const waits = releases ? blocked : undefined

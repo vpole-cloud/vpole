@@ -42,6 +42,15 @@ it('says once that starting instances wait for their network rules and need no a
   )
 })
 
+it.each(['Error', 'CrashLoopBackOff'])(
+  'explains %s without the logs, which most kinds of resources do not show',
+  async (reason) => {
+    const shown = await instances({ ready: false, reasons: [reason] })
+    expect(shown).toContain('The container stop')
+    expect(shown).not.toMatch(/logs/i)
+  },
+)
+
 it('says nothing about network rules when the instance is ready or has an error', async () => {
   const reasons = ['WaitingForNetworkPolicy']
   expect(await instances({ ready: true, reasons })).not.toContain('network rules')

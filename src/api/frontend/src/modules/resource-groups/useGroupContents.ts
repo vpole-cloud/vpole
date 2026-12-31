@@ -183,7 +183,7 @@ const openAction = (item?: GroupItem) =>
 function explain(
   name: string,
   status: DeploymentStatus,
-  { deployment }: ResourceRegistration,
+  { deployment, resourceTypeId }: ResourceRegistration,
   pods: readonly ObservedWorkloadPod[],
 ) {
   if (status.label === 'Not ready') {
@@ -191,7 +191,8 @@ function explain(
     return {
       title: `${name} is not ready`,
       text: code
-        ? (kubernetesReason(code) ?? `${workloadReason(code)}.`)
+        ? (kubernetesReason(code, { logs: resourceTypeId === 'pole/web-service' }) ??
+          `${workloadReason(code)}.`)
         : 'An instance reports a problem.',
     }
   }

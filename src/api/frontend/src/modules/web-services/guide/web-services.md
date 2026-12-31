@@ -1,10 +1,14 @@
 # Web services
 
-A web service runs an application that answers over HTTP, from a container image or from your code.
+A web service runs an application all the time, from a container image or from your code.
 
 ## When to use it
 
-Use it for a website, an API or any other application that listens on a port and runs all the time.
+There are two kinds:
+
+- **Answers requests**: a website, an API or any other application that listens on a port.
+- **Works in the background**: an application that nobody opens, for example one that takes tasks from a queue. It has no
+  port and no address, so nothing can connect to it. It can still connect to other resources, such as a database.
 
 Keep the data of the application in a database or in SeaweedFS. A file that the application writes to its own disk is
 lost when the instance is replaced, and each instance has its own files.
@@ -21,18 +25,20 @@ lost when the instance is replaced, and each instance has its own files.
   `USER app`, or runs as root, enter a number above 0 in **User ID**, for example the number of that user.
 - A way to see that the application is healthy: a path that answers over HTTP, a port that accepts connections, or a
   command. vPole sends traffic to an instance only while this check succeeds. The default is the path `/`. You can turn the
-  check off, but then vPole cannot know whether the application works.
+  check off, but then vPole cannot know whether the application works. An application that works in the background has no
+  check until you choose one. A command fits best: it ends with the code 0 while all is well.
 
 ## Create a service
 
 1. On the **Web services** page, choose **New service**, then **Container image** or **Git repository**.
 2. Enter the image, or select the repository, the branch and how to build it.
-3. Enter a name and select the group. In **Application port**, enter the port that the application listens on.
+3. Enter a name and select the group. Choose **Answers requests** or **Works in the background**. For the first one,
+   enter the port that the application listens on in **Application port**.
 4. Open **More settings** to choose the number of **Instances**, the **Compute profile**, which sets CPU and memory for
    each of them, the command that starts, and the health check.
 5. Choose **Create service**, or **Create and build** for a repository.
 
-Only connected resources can open the service, unless you choose otherwise in **Who can open it**. See
+Only connected resources can open a service that answers requests, unless you choose otherwise in **Who can open it**. See
 [Public addresses and domains](../../domains/guide/public-addresses.md).
 
 ## Connect it to other resources

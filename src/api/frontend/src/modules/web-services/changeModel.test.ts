@@ -277,6 +277,23 @@ it('marks as live only the releases of ready instances', () => {
   expect(isLive(current, { revision: 15, placement: null, observed: null })).toBe(false)
 })
 
+it.each([
+  [['Error'], 'The container stopped with an error. Its logs may say why.'],
+  [['CrashLoopBackOff'], 'The container stops soon after each start. Its logs may say why.'],
+  // Two instances of a release that ends at its start, seen at different moments.
+  [
+    ['Error', 'CrashLoopBackOff'],
+    'The container stops soon after each start. Its logs may say why.',
+  ],
+  [
+    ['ImagePullBackOff'],
+    'The image could not be pulled from the registry. The cluster keeps trying.',
+  ],
+])('explains %s once and without its code', (codes, text) => {
+  const pods = codes.map((code) => pod({ ready: false, reasons: [code] }))
+  expect(instanceProblems(observed(pods))).toEqual([text])
+})
+
 it('names a problem of the current instances once', () => {
   const broken = pod({ ready: false, reasons: ['ImageRunsAsRoot'] })
   const earlier = pod({ ready: false, currentGeneration: false, reasons: ['CrashLoopBackOff'] })
