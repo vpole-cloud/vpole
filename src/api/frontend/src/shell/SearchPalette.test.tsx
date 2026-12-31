@@ -295,3 +295,36 @@ it.each(['gadget', 'small PARTS', 'cogwheel'])('finds an article by “%s”', a
   await act(async () => options[0].click())
   expect(goTo).toHaveBeenCalledWith('guide', 'about-widgets')
 })
+
+it.each([true, false])(
+  'offers only views that the menu shows, administrator: %s',
+  async (admin) => {
+    const platform = createAppRegistry([
+      {
+        id: 'platform',
+        views: [
+          {
+            id: 'disks',
+            label: 'Disks',
+            path: '/disks',
+            navigation: inMenu,
+            component: () => null,
+            access: 'authenticated',
+            available: ({ auth }) => auth.isPlatformAdmin,
+          },
+        ],
+      },
+    ])
+    const reader = services()
+    await act(async () =>
+      root.render(
+        <AppContext.Provider
+          value={{ ...reader, auth: { ...reader.auth, isPlatformAdmin: admin } }}
+        >
+          <SearchPalette registry={platform} onClose={close} />
+        </AppContext.Provider>,
+      ),
+    )
+    expect(container.textContent!.includes('Open disks')).toBe(admin)
+  },
+)

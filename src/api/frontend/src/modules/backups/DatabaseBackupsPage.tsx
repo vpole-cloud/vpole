@@ -14,6 +14,7 @@ import { BackupConfirmation } from './BackupConfirmation'
 import { stillHolds } from './confirmations'
 import { DatabaseHistory } from './DatabaseHistory'
 import { DatabaseOverview } from './DatabaseOverview'
+import { MissingConfiguration } from './MissingConfiguration'
 import { databaseSections, policyType, setupHref } from './pages'
 import { backupPermissions } from './permissions'
 import { protectionWords, type ProtectedDatabase } from './protection'
@@ -271,7 +272,7 @@ function DatabaseBackups({
               onDirtyChange={setConfigurationDirty}
             />
           ) : (
-            <EmptyState title="The configuration of these backups is read-only." />
+            <MissingConfiguration database={database} />
           )}
         </div>
       )}

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
-import { inMenu } from '../../test/inMenu'
 import { act, useLayoutEffect } from 'react'
 import { useQuerySession, type QuerySession } from '../../data/querySession'
 import { createRoot, type Root } from 'react-dom/client'
@@ -11,6 +10,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { TestAppShell } from '../../test/tenantAccess'
 import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
+import { auditModule } from '../audit/AuditModule'
+import { tenantsModule } from '../tenants/TenantsModule'
+import { storageModule } from './PlatformModules'
 import { StorageView } from './PlatformViews'
 import { deferred, strictFetch } from '../../test/http'
 
@@ -129,18 +131,12 @@ afterEach(async () => {
 async function render(admin = true, token = 'bearer') {
   const tenant = { id: 'alpha', name: 'Alpha', role: 'Owner' as const, isDefault: true }
   const registry = createAppRegistry([
+    // Its article belongs to the guide, which is not here.
+    { ...tenantsModule, articles: [] },
+    auditModule,
     {
-      id: 'storage',
-      views: [
-        {
-          id: 'storage',
-          label: 'Storage',
-          path: '/admin/storage',
-          navigation: inMenu,
-          component: StorageProbe,
-          access: 'authenticated',
-        },
-      ],
+      ...storageModule,
+      views: storageModule.views.map((view) => ({ ...view, component: StorageProbe })),
     },
   ])
   await act(async () =>
@@ -323,6 +319,15 @@ it('does not read platform inventory or expose editing to a tenant owner without
   expect(fetchMock).not.toHaveBeenCalled()
   expect(container.textContent).toContain('Platform administrator access is required')
   expect(container.querySelector('form')).toBeNull()
+})
+
+it('shows the platform pages in the menu only to a platform administrator', async () => {
+  const menu = () => container.querySelector('nav[aria-label="Primary"]')!.textContent
+  await render(false)
+  expect(menu()).toContain('Members')
+  expect(menu()).not.toMatch(/Platform|Storage/)
+  await render()
+  expect(menu()).toMatch(/Platform.*Storage/)
 })
 
 it('clears an administrator draft when platform permission is revoked', async () => {
