@@ -474,8 +474,8 @@ While a function serves for this reason:
 - **Network policies stay as they are in the cluster.** If a tenant removes a permission, for example internet access,
   the running pods keep it until a check succeeds. vPole also does not see what others change in the policies.
 
-**A check can also end without a result.** This happens when its very first call to the cluster gets no connection, a
-timeout, a certificate that is not accepted or an unreadable answer. vPole then repeats the check after about five
+**A check can also end without a result.** This happens when its first step, the check of the namespace and its common
+policies, meets a lost connection, a timeout, a certificate that is not accepted or an unreadable answer. vPole then repeats the check after about five
 minutes. A function that was already stopped stays stopped. A healthy one is treated as healthy until then:
 
 - vPole may try to start pods for it. This normally fails while the cluster cannot be reached, and callers can get
