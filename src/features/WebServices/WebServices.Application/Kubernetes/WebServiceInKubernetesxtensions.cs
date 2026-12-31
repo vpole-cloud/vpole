@@ -26,6 +26,18 @@ public static class WebServiceInKubernetesxtensions
             placementIdentity);
     }
 
+    extension(ProcessArguments arguments)
+    {
+        /// <summary>
+        ///     Kubernetes replaces <c>$(NAME)</c> and <c>$$</c> in the command of a probe. An escaped dollar sign comes back
+        ///     as it was, so the process gets the text that was written.
+        /// </summary>
+        public IList<string> ToKubernetes() =>
+        [
+            .. arguments.Values.Select(value => value.Replace("$", "$$", StringComparison.Ordinal))
+        ];
+    }
+
     extension(ProbeConfig probeConfig)
     {
         public V1Probe ToV1Probe() => new()
@@ -35,7 +47,7 @@ public static class WebServiceInKubernetesxtensions
                 : null,
             TcpSocket = probeConfig.Action is TcpProbe tcp ? new V1TCPSocketAction { Port = tcp.Port } : null,
             Exec = probeConfig.Action is CommandProbe command
-                ? new V1ExecAction { Command = command.Command.Values }
+                ? new V1ExecAction { Command = command.Command.ToKubernetes() }
                 : null,
             InitialDelaySeconds = probeConfig.InitialDelaySeconds,
             PeriodSeconds = probeConfig.PeriodSeconds,

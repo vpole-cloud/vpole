@@ -301,7 +301,8 @@ the DNS name of a Service.
 
 No kind, two kinds or a wrong value is refused with the name of the field, for example `spec.probes.readiness`.
 `WebServiceProbeSpecValidator` holds this rule for the API and for manifests. Use port numbers: the names of generated
-container ports are internal and can change. A command is not secret: everyone who may read the service sees it, also in
+container ports are internal and can change. The program gets exactly the text that was written: Kubernetes would replace
+`$$` and `$(NAME)`, so vPole escapes every `$`. A command is not secret: everyone who may read the service sees it, also in
 its releases.
 
 Without a readiness check Kubernetes counts a container as ready when it has started. So that a version that ends right

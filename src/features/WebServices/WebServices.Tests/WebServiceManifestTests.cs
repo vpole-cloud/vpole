@@ -338,6 +338,24 @@ public sealed class WebServiceManifestTests
         Assert.Null(pod.ReadinessProbe);
     }
 
+    /// <summary>
+    ///     Kubernetes turns <c>$$</c> into <c>$</c> and replaces <c>$(NAME)</c>, so the text needs an escape to arrive as it
+    ///     was written.
+    /// </summary>
+    [Theory]
+    [InlineData("echo $$", "echo $$$$")]
+    [InlineData("--db=$(DB_HOST)", "--db=$$(DB_HOST)")]
+    [InlineData("touch /tmp/$(date +%s)", "touch /tmp/$$(date +%s)")]
+    [InlineData("$$(DB_HOST)", "$$$$(DB_HOST)")]
+    [InlineData("costs 5$", "costs 5$$")]
+    [InlineData("no dollar", "no dollar")]
+    public void Probe_command_reaches_the_process_as_it_was_written(string written, string rendered)
+    {
+        var probe = new ProbeConfig(new CommandProbe(new ProcessArguments(["sh", "-c", written])), 5, 6, 7, 8, 1);
+
+        Assert.Equal(["sh", "-c", rendered], Pod(new ProbeSpec(null, null, probe)).ReadinessProbe.Exec.Command);
+    }
+
     /// <summary>Without the wait, a version that ends right after its start would replace the running one.</summary>
     [Fact]
     public void Deployment_waits_before_an_instance_counts_as_available_only_without_a_readiness_probe()
