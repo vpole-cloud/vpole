@@ -453,15 +453,15 @@ public sealed class TelemetryBindingApiTests(
         used.ImportFromPem(TelemetryCredentialRules.NormalizeCertificateAuthority(stored));
         Assert.Equal(["CN=root", "CN=intermediate"], used.Select(certificate => certificate.Subject));
         Assert.Null(
-            TelemetryCredentialRules.NormalizeCertificateAuthority(
-                bundle.Replace("\n", "", StringComparison.Ordinal)));
+            TelemetryCredentialRules.NormalizeCertificateAuthority(bundle.Replace("\n", "", StringComparison.Ordinal)));
         return;
 
         static string CertificatePem(string subject)
         {
             using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-            using var certificate = new CertificateRequest(subject, key, HashAlgorithmName.SHA256)
-                .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+            using var certificate = new CertificateRequest(subject, key, HashAlgorithmName.SHA256).CreateSelfSigned(
+                DateTimeOffset.UtcNow.AddDays(-1),
+                DateTimeOffset.UtcNow.AddDays(1));
             return certificate.ExportCertificatePem();
         }
     }

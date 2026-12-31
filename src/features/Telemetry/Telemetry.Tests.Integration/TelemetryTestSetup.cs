@@ -177,7 +177,10 @@ internal sealed class TelemetryTestSetup(
         return new TelemetryPlacement(groupId, scopeId, await SecretAsync(client, "exporter"));
     }
 
-    internal static async Task<string> SecretAsync(HttpClient client, string name, string ca = SecretValue)
+    internal static async Task<string> SecretAsync(
+        HttpClient client,
+        string name,
+        string ca = SecretValue)
     {
         using var response = await client.PostAsJsonAsync(
             "/api/v1/secrets/",

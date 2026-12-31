@@ -130,7 +130,7 @@ public sealed class PublicServiceBindingsJourney(
                 .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 20_000 });
             await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.New, "New secret");
             var initialValue = $"test-{Guid.NewGuid():N}";
-            await content.GetByLabel("Value 1").FillAsync(initialValue);
+            await content.GetByLabel("Value 1", new LocatorGetByLabelOptions { Exact = true }).FillAsync(initialValue);
             var accepted = await page.RunAndWaitForResponseAsync(
                 () => create.ClickAsync(),
                 response => response.Request.Method == "POST" &&
@@ -184,7 +184,8 @@ public sealed class PublicServiceBindingsJourney(
                 .ClickAsync();
             await BrowserWorkspaceReadiness.AssertAsync(page, secret, name);
             var replacementValue = $"test-{Guid.NewGuid():N}";
-            await content.GetByLabel("Value 1").FillAsync(replacementValue);
+            await content.GetByLabel("Value 1", new LocatorGetByLabelOptions { Exact = true })
+                .FillAsync(replacementValue);
             await content.GetByRole(
                     AriaRole.Button,
                     new LocatorGetByRoleOptions { Name = "Replace values", Exact = true })
@@ -194,7 +195,8 @@ public sealed class PublicServiceBindingsJourney(
                 .ClickAsync();
             await WaitForProjectionAsync(secret, 2, "Ready", token);
             await page.ReloadAsync();
-            await Assertions.Expect(content.GetByLabel("Value 1")).ToHaveValueAsync("");
+            await Assertions.Expect(content.GetByLabel("Value 1", new LocatorGetByLabelOptions { Exact = true }))
+                .ToHaveValueAsync("");
             await content.GetByTestId("section-links")
                 .GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Used by", Exact = true })
                 .ClickAsync();
