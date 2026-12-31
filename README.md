@@ -1,6 +1,6 @@
 # Console mockups, December 2026
 
-Mockups of the vPole console, accepted by the maintainer on 2026-12-24 and 2026-12-25. The issues of
+Mockups of the vPole console, accepted by the maintainer since 2026-12-24. The issues of
 [#269](https://github.com/vpole-cloud/vpole/issues/269) link to them. This branch holds only these files. It is never merged,
 and must not be deleted while an issue links to it.
 
@@ -18,6 +18,7 @@ theme. The pictures show the light theme unless the name says otherwise.
 | `functions.html` | Functions: list, empty list, creation with a timer and with an HTTP handler, Overview, Runs, Deployments, Configuration, a function that did not start; detecting the handlers of an image ([#367](https://github.com/vpole-cloud/vpole/issues/367)): start, reading, found, failed, a new image |
 | `activity-and-small-admin.html` | Activity of a tenant, of one resource as a member sees it, and without results; administration: Activity of the installation, public addresses, volumes, restoring the owner of a tenant |
 | `guide-and-introduction.html` | Guide ([#241](https://github.com/vpole-cloud/vpole/issues/241)): its page, two articles, an article without access, Guide without a tenant, articles in search, a link from an empty list; the introduction ([#242](https://github.com/vpole-cloud/vpole/issues/242)): the offer, five steps that work by click and keyboard, afterwards |
+| `first-application.html` | Deploy your first application ([#243](https://github.com/vpole-cloud/vpole/issues/243)), accepted on 2026-12-31: the offer on Overview and in the Guide, five steps beside the real pages, an own value of the reader, a failure, a missing compute profile for an administrator and for a member, closed and resumed, a phone. The image is the ready nginx; the own page in `first-application-open.png` is only a later option |
 | `telemetry.html` | Telemetry destinations ([#198](https://github.com/vpole-cloud/vpole/issues/198)): list, empty list, creation, a destination that is not used, delivers, fails or is in use, the reasons of failures; the choice of a service and of PostgreSQL, the metrics port of a web service, the default of a group |
 | `monitoring-sketch.html` | **Sketch**, details may change when the telemetry stack is chosen ([#200](https://github.com/vpole-cloud/vpole/issues/200)): live logs, logs of a period, metrics of a web service and of PostgreSQL, a list of traces, one trace, what to say when there is nothing to show |
 
@@ -51,6 +52,8 @@ where it differs. Some screens need data that the API does not return yet.
   replace them with simpler words.
 - A chart uses stronger blue and red than the state colors, so that thin bars stay readable, and has a legend and a table view.
 - A record in Activity is one sentence: who, what, which resource, when. It opens to the old and new values and the request.
+- Step-by-step help stands beside the real page; on a narrow screen it is a bar that opens and closes. It may fill a field, but only the person sends a form, and a value
+  that the person typed is replaced only by a button that says so.
 - Guide is in the top bar, because it belongs to every user, also without a tenant. The introduction is offered and never starts by itself.
 - The delivery state of telemetry belongs to the destination. It never changes the status of a service that sends data there.
 - Logs, metrics and traces of a resource are one section, Monitoring, with one period for all three.
