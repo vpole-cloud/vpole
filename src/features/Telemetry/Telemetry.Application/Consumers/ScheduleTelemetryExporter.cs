@@ -29,9 +29,20 @@ public sealed class ScheduleExporterOnEffectiveDestinationChanged(
 }
 
 /// <summary>
-///     Removes the resource from the routes. A new resource needs no such event: it follows its group, which the exporter
-///     knows, or its own choice has an event.
+///     The first resource that follows a default can need the queues that the exporter had no room for. Every other one finds
+///     the exporter ready, and the turn changes nothing.
 /// </summary>
+public sealed class ScheduleExporterOnResourceRegistered(
+    TelemetryExporterTurns turns,
+    BindableTelemetryResources bindable
+) : IConsumer<ResourceRegisteredEvent>
+{
+    public Task Consume(ConsumeContext<ResourceRegisteredEvent> context) =>
+        bindable.Contains(context.Message.ResourceType)
+            ? turns.RecordChangeAsync(false, context.CancellationToken)
+            : Task.CompletedTask;
+}
+
 public sealed class ScheduleExporterOnResourceUnregistered(
     TelemetryExporterTurns turns,
     BindableTelemetryResources bindable

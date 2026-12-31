@@ -75,6 +75,7 @@ flowchart LR
 | `ResourceDeploymentReconciliationRequestedEvent` | ResourceDeployments | Postgres, RedisServices, SeaweedFS, WebServices |
 | `ResourceDeploymentReconciliationStartedEvent` | ResourceDeployments | Postgres, RedisServices, SeaweedFS, WebServices |
 | `ResourceGroupDeletedEvent` | ResourceGroups | Telemetry, Tenants |
+| `ResourceRegisteredEvent` | ResourceGroups | Telemetry |
 | `ResourceUnregisteredEvent` | ResourceGroups | Backups, Secrets, Telemetry |
 | `RuntimeCellReadyEvent` | ResourceGroups | ResourceDeployments |
 | `SecretChangedEvent` | Secrets | Telemetry |

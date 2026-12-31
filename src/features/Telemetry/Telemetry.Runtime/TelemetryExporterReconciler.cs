@@ -242,7 +242,8 @@ public sealed class TelemetryExporterReconciler(
                         route.TenantId,
                         route.LogGroupIds,
                         route.MetricGroupIds,
-                        route.TraceGroupIds)));
+                        route.TraceGroupIds),
+                    route.InUse));
         }
 
         state = state.Revoke(revisions.Keys);

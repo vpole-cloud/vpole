@@ -920,7 +920,8 @@ public sealed class TelemetryExporterReconcilerTests
         [],
         [],
         [],
-        []);
+        [],
+        true);
 
     private LookupDefaultDeploymentTargetOutcome DefaultTarget() => connected
         ? Target()

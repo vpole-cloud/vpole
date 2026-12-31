@@ -16,6 +16,7 @@ public sealed class TelemetryRouteReads(
     IMongoCollection<TelemetryBinding> bindings,
     IMongoCollection<TelemetryGroupDefault> groupDefaults,
     LoadRegisteredResources loadResources,
+    LoadRegisteredResourcesOfGroups loadGroups,
     BindableTelemetryResources bindable,
     TelemetryDestinationConnections connections
 )
@@ -67,6 +68,16 @@ public sealed class TelemetryRouteReads(
         var resources = delivering.Where(binding => registered.Contains((binding.ResourceType, binding.ResourceId)))
             .Select(binding => (Id: binding.ResourceId, Delivery: (DestinationDelivery)binding.Delivery))
             .ToLookup(item => item.Delivery.DestinationId, StringComparer.Ordinal);
+        var choices = own.Select(binding => (binding.ResourceType, binding.ResourceId)).ToHashSet();
+        var followed
+            = (await loadGroups(
+                new LoadRegisteredResourcesOfGroupsRequest(
+                    tenantId,
+                    [.. defaults.Select(item => item.ResourceGroupId)]),
+                ct)).Where(resource => bindable.Contains(resource.ResourceTypeId.Value) &&
+                !choices.Contains((resource.ResourceTypeId.Value, resource.ResourceId)))
+            .Select(resource => resource.ResourceGroupId)
+            .ToHashSet(StringComparer.Ordinal);
         var groups = defaults.Select(item => (Id: item.ResourceGroupId, item.Delivery))
             .ToLookup(item => item.Delivery.DestinationId, StringComparer.Ordinal);
         foreach (var destinationId in resources.Select(item => item.Key)
@@ -86,7 +97,9 @@ public sealed class TelemetryRouteReads(
                     Senders(resources[destinationId], signals => signals.Traces),
                     Senders(groups[destinationId], signals => signals.Logs),
                     Senders(groups[destinationId], signals => signals.Metrics),
-                    Senders(groups[destinationId], signals => signals.Traces)));
+                    Senders(groups[destinationId], signals => signals.Traces),
+                    resources.Contains(destinationId) ||
+                    groups[destinationId].Any(group => followed.Contains(group.Id))));
         }
     }
 

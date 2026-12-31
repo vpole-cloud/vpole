@@ -116,18 +116,57 @@ public sealed class TelemetryExporterTests
         Assert.Null(Read(configuration, "logs.json")["connectors"]!["routing/logs"]!["default_pipelines"]);
     }
 
-    /// <summary>The first service of the group must find the exporter ready for it.</summary>
+    /// <summary>The first service of the group must find the exporter ready for it, and must not replace it.</summary>
     [Fact]
     public void A_default_has_its_queues_before_the_group_has_a_service()
     {
-        var configuration = Create(
-            Destination(1, new([], [], [])) with
-            {
-                Groups = new TelemetryExporterGroups(Id(900), [Id(20)], [], [Id(20)]),
-            });
+        var before = Create(Default(1, inUse: false), Destination(2));
 
-        Assert.Equal([$"exporter_otlp_http_{Id(1)}_logs", $"exporter_otlp_http_{Id(1)}_traces"], configuration.Queues);
-        Assert.Equal([Id(1)], configuration.Entries.Keys);
+        Assert.Equal([$"exporter_otlp_http_{Id(1)}_logs", $"exporter_otlp_http_{Id(2)}_logs"], before.Queues);
+        Assert.Equal(before.Files, Create(Default(1, inUse: true), Destination(2)).Files);
+    }
+
+    /// <summary>
+    ///     A tenant can create any number of groups. Their defaults take only room that leaves every queue its full size.
+    /// </summary>
+    [Theory]
+    [InlineData(2, 2)]
+    [InlineData(4, 0)]
+    [InlineData(5, 0)]
+    [InlineData(32, 0)]
+    public void A_default_that_nobody_follows_takes_no_room_from_others(int inUse, int expected)
+    {
+        // Room for 4 queues of the full size, or for 32 of the smallest one.
+        const long storage = 768L << 20;
+        TelemetryExporterDestination[] others = [.. Enumerable.Range(100, inUse).Select(index => Destination(index))];
+        // Older than all others, so only the rule about their use can put them last.
+        TelemetryExporterDestination[] unused =
+            [.. Enumerable.Range(1, 10).Select(index => Default(index, inUse: false))];
+
+        var alone = Configure(others);
+        var together = Configure([.. unused, .. others]);
+
+        Assert.Equal(expected, together.Queues.Count - alone.Queues.Count);
+        Assert.Empty(together.Rejected);
+        Assert.All(
+            others,
+            destination => Assert.Equal(
+                QueueSize(alone, destination.DestinationId),
+                QueueSize(together, destination.DestinationId)));
+        Assert.Equal(
+            unused.Take(expected).Select(item => item.DestinationId),
+            together.Entries.Keys.Except(alone.Entries.Keys).Order(StringComparer.Ordinal));
+        // The first service that follows a default gives it the same right as others have.
+        if (inUse < 32)
+            Assert.Contains(Id(10), Configure([.. unused[..^1], Default(10, inUse: true), .. others]).Entries.Keys);
+        return;
+
+        static TelemetryExporterConfiguration Configure(TelemetryExporterDestination[] destinations) =>
+            TelemetryExporterConfiguration.Create(destinations, [], storage, TelemetryExporterHistory.None);
+
+        static long QueueSize(TelemetryExporterConfiguration configuration, string id) =>
+            (long)Read(configuration, "destinations-0.json")["exporters"]![$"otlp_http/{id}"]!["sending_queue"]![
+                "queue_size"]!;
     }
 
     [Fact]
@@ -504,6 +543,12 @@ public sealed class TelemetryExporterTests
             [.. (headers ?? []).Keys]),
         new TelemetryDestinationCredentials(1, (headers ?? []).ToImmutableDictionary(), null),
         resources ?? new TelemetryExporterResources([Id(100_000 + id)], [], []));
+
+    private static TelemetryExporterDestination Default(int id, bool inUse) => Destination(id, new([], [], [])) with
+    {
+        Groups = new TelemetryExporterGroups(Id(900), [Id(20 + id)], [], []),
+        InUse = inUse,
+    };
 
     private static (string Condition, string Pipeline)[] Table(
         TelemetryExporterConfiguration configuration,

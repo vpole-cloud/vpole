@@ -40,17 +40,24 @@ public sealed record TelemetryExporterGroups(
 /// </param>
 /// <param name="Resources">Resources that have chosen the destination themselves.</param>
 /// <param name="Groups">Null when no group uses the destination.</param>
+/// <param name="InUse">
+///     False when no resource sends to the destination yet. It then gets queues only while there is room for everybody.
+/// </param>
 public sealed record TelemetryExporterDestination(
     string DestinationId,
     ExternalTelemetryConnection Connection,
     TelemetryDestinationCredentials? Credentials,
     TelemetryExporterResources Resources,
-    TelemetryExporterGroups? Groups = null
+    TelemetryExporterGroups? Groups = null,
+    bool InUse = true
 )
 {
     public bool SendsLogs => !Resources.Logs.IsEmpty || Groups is { Logs.IsEmpty: false };
     public bool SendsMetrics => !Resources.Metrics.IsEmpty || Groups is { Metrics.IsEmpty: false };
     public bool SendsTraces => !Resources.Traces.IsEmpty || Groups is { Traces.IsEmpty: false };
+
+    /// <summary>One for each signal.</summary>
+    public int Queues => Convert.ToInt32(SendsLogs) + Convert.ToInt32(SendsMetrics) + Convert.ToInt32(SendsTraces);
 }
 
 /// <summary>One exporter of the collector, without its queue.</summary>

@@ -73,13 +73,20 @@ public sealed record TelemetryExporterConfiguration(
         long storageBytes,
         TelemetryExporterHistory history)
     {
-        var capacity = MaximumQueues(storageBytes);
         var rejected = new List<RejectedTelemetryDestination>();
         var accepted = new List<Exporter>();
         var queues = new List<string>();
-        // IDs begin with their creation time, so a new destination never takes the place of an older one.
-        foreach (var destination in destinations.OrderBy(item => item.DestinationId, StringComparer.Ordinal))
+        TelemetryExporterDestination[] ordered =
+        [
+            .. destinations.Where(item => item.Queues > 0).OrderBy(item => item.DestinationId, StringComparer.Ordinal),
+        ];
+        var withRoom = WithRoom(ordered, storageBytes);
+        foreach (var destination in ordered)
         {
+            // Not a problem to report: it gets its queues with the first resource that follows it.
+            if (!destination.InUse && !withRoom.Contains(destination.DestinationId))
+                continue;
+
             var id = Id(destination.DestinationId);
             var resources = new SortedDictionary<string, string[]>(StringComparer.Ordinal)
             {
@@ -97,11 +104,9 @@ public sealed record TelemetryExporterConfiguration(
             [
                 .. resources.Keys.Where(signal => resources[signal].Length > 0 || groups[signal].Length > 0)
             ];
-            if (signals.Length == 0)
-                continue;
 
             var (entry, problem) = Resolve(id, destination, history);
-            if (queues.Count + signals.Length > capacity)
+            if (!withRoom.Contains(destination.DestinationId))
                 problem = TelemetryDestinationProblem.NoCapacity;
             // Data that already waits stays until the owner repairs the destination, so its queue counts too.
             if (problem != TelemetryDestinationProblem.NoCapacity)
@@ -149,6 +154,32 @@ public sealed record TelemetryExporterConfiguration(
         }
 
         return entries;
+    }
+
+    /// <summary>
+    ///     A tenant can create any number of groups with a default, but only as many resources as its quota allows. So a
+    ///     destination that nobody sends to yet gets its queues only while every queue can have its full size. It never makes
+    ///     the queue of another one smaller, and the first resource of its groups then changes nothing.
+    /// </summary>
+    private static HashSet<string> WithRoom(TelemetryExporterDestination[] ordered, long storageBytes)
+    {
+        var withRoom = new HashSet<string>(StringComparer.Ordinal);
+        var queues = 0;
+        // IDs begin with their creation time, so a new destination never takes the place of an older one.
+        Add(ordered.Where(item => item.InUse), MaximumQueues(storageBytes));
+        Add(ordered.Where(item => !item.InUse), (int)(storageBytes / StorageShare / MaximumQueueBytes));
+        return withRoom;
+
+        void Add(IEnumerable<TelemetryExporterDestination> destinations, int capacity)
+        {
+            foreach (var destination in destinations)
+            {
+                if (queues + destination.Queues > capacity)
+                    continue;
+                queues += destination.Queues;
+                withRoom.Add(destination.DestinationId);
+            }
+        }
     }
 
     private static (TelemetryExporterEntry Entry, TelemetryDestinationProblem? Problem) Resolve(

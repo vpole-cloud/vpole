@@ -9,6 +9,7 @@ namespace Pole.Features.Telemetry.Contracts;
 ///     A destination that gets data, with the resources that have chosen it for each signal, and the groups whose default it
 ///     is. Resources that follow their group are not listed, so a new one changes nothing.
 /// </summary>
+/// <param name="InUse">False when the destination is only the default of groups in which no resource follows it.</param>
 public sealed record TelemetryRoute(
     string TenantId,
     TelemetryDestinationDescription Destination,
@@ -18,7 +19,8 @@ public sealed record TelemetryRoute(
     ImmutableArray<string> TraceResourceIds,
     ImmutableArray<string> LogGroupIds,
     ImmutableArray<string> MetricGroupIds,
-    ImmutableArray<string> TraceGroupIds
+    ImmutableArray<string> TraceGroupIds,
+    bool InUse
 );
 
 /// <param name="Destinations">Every destination that a resource or a group uses.</param>

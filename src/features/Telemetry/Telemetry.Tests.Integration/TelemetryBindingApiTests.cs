@@ -611,6 +611,7 @@ public sealed class TelemetryBindingApiTests(
             });
         var ofGroup = routes.Destinations.Single(route => route.Destination.DestinationId == byDefault);
         Assert.Empty(ofGroup.LogResourceIds);
+        Assert.True(ofGroup.InUse);
         Assert.Equal(placement.GroupId, Assert.Single(ofGroup.LogGroupIds));
         Assert.Equal(
             SecretValue,
@@ -626,17 +627,25 @@ public sealed class TelemetryBindingApiTests(
         Assert.Equal(
             (foreign, otherPlacement.GroupId),
             (ofOther.Destination.DestinationId, Assert.Single(ofOther.LogGroupIds)));
+        Assert.False(ofOther.InUse);
+        // A service with its own choice does not follow the default.
+        var apart = await RegisterServiceAsync(host, otherPlacement.GroupId, tenantId: otherTenant);
+        await SetAsync(other, apart, OptedOut);
+        Assert.False((await RoutesAsync()).Destinations.Single(route => route.TenantId == otherTenant).InUse);
+        routes = await RoutesAsync();
 
         // A service that follows its group changes nothing, so nobody's exporter is replaced for it.
         await RegisterServiceAsync(host, placement.GroupId);
         await RegisterServiceAsync(host, otherPlacement.GroupId, tenantId: otherTenant);
-        Assert.Equal(Text(routes), Text(await RoutesAsync()));
+        var followed = await RoutesAsync();
+        Assert.Equal(Text(routes), Text(followed));
+        Assert.All(followed.Destinations, route => Assert.True(route.InUse));
 
-        // Without a default, only the services with their own destination are left.
+        // Without a default, only the services with their own destination are left. The other tenant keeps its own.
         using var removed = await client.DeleteAsync($"{Defaults}/{placement.GroupId}");
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
         var without = await RoutesAsync();
-        Assert.Empty(without.OwnChoiceResourceIds);
+        Assert.Equal([apart], without.OwnChoiceResourceIds);
         Assert.Equal(
             bound,
             Assert.Single(without.Destinations, route => route.TenantId == TestPlatformDefaults.TenantId)
