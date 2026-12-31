@@ -135,6 +135,111 @@ public sealed partial class FunctionServingDuringOutageTests(
         await AssertServesAsync();
     }
 
+    [Fact]
+    public async Task New_revision_waits_for_the_cluster_and_the_old_one_keeps_serving()
+    {
+        (await Mediator.Send(Data.Change("outage", RevisionRequest(), ["changed"]))).RequireSuccess();
+        _api.Disconnect(IsEgressPolicy);
+
+        await ReconcileAsync();
+
+        await AssertFailedAsync("EgressPolicyReconciliationFailed");
+        await AssertServesAsync();
+        var app = await AppAsync();
+        Assert.Equal(_created.RevisionId, app.ActiveRevisionId);
+        Assert.NotNull(app.PendingRevisionId);
+        Assert.IsType<FunctionResourcePlacementNotReady>((await PlacementResolver().ResolveForStartAsync(app)).Value);
+
+        _api.Restore();
+        await RetryAsync();
+        await ReconcileAsync();
+
+        Assert.IsType<FunctionResourcePlacement>((await PlacementResolver().ResolveForStartAsync(app)).Value);
+        Assert.False(Assert.IsType<FunctionResourcePlacement>(await ServingPlacementAsync()).RunningPodsOnly);
+    }
+
+    [Fact]
+    public async Task Failed_checks_are_counted_and_repeated_while_the_function_serves()
+    {
+        await RequestCheckAsync();
+        _api.Disconnect(IsEgressPolicy);
+        await ReconcileAsync();
+        var first = Assert.IsType<FailedResourceDeploymentState>((await DeploymentAsync()).State);
+
+        await RetryAsync();
+        await ReconcileAsync();
+
+        var second = Assert.IsType<FailedResourceDeploymentState>((await DeploymentAsync()).State);
+        Assert.Equal((first.FailureCode, first.AttemptCount + 1), (second.FailureCode, second.AttemptCount));
+        Assert.True(second.Retryable);
+        Assert.NotNull(second.RetryNotBeforeUtc);
+        await AssertServesAsync();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Waiting_deployment_stops_serving_when_its_cell_fails_for_another_reason(bool otherReason)
+    {
+        _api.Disconnect();
+        await FailCellAsync();
+        (await Mediator.Send(Data.Change("outage", RevisionRequest(), ["changed"]))).RequireSuccess();
+        await ChangeCellAsync(cell => cell.RequestReconciliation(cell.UpdatedAtUtc.AddMinutes(6)));
+        await RecoverAsync();
+        await AssertServesAsync();
+
+        if (otherReason)
+        {
+            _api.Restore();
+            _api.Fail(_ => true, HttpStatusCode.Forbidden, int.MaxValue);
+        }
+
+        await CheckCellAsync();
+        Assert.IsType<FailedRuntimeCellState>((await CellAsync()).State);
+        await RecoverAsync();
+
+        Assert.IsType<WaitingForRuntimeCellResourceDeploymentState>((await DeploymentAsync()).State);
+        if (otherReason)
+            await AssertStoppedAsync();
+        else
+            await AssertServesAsync();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Record_that_was_stored_without_the_value_stops_the_function(bool deployment)
+    {
+        if (deployment)
+            await DbContext.ResourceDeployments.UpdateOneAsync(
+                item => item.Id == _created.Placement.DeploymentId,
+                Builders<ResourceDeployment>.Update.Unset(item => item.OnlyMissingAnswersSinceSuccess));
+        else
+            await DbContext.RuntimeCells.UpdateOneAsync(
+                item => item.Id == _created.Placement.RuntimeCellId,
+                Builders<RuntimeCell>.Update.Unset(item => item.OnlyMissingAnswersSinceReady));
+        _api.Disconnect();
+        await FailCellAsync();
+        await RequestCheckAsync();
+
+        await ReconcileAsync();
+
+        await AssertFailedAsync("RuntimeCellNotReady");
+        await AssertStoppedAsync();
+    }
+
+    [Fact]
+    public async Task Deletion_stops_the_function_while_the_cluster_does_not_answer()
+    {
+        await RequestCheckAsync();
+        _api.Disconnect(IsEgressPolicy);
+        await ReconcileAsync();
+        await AssertServesAsync();
+
+        await ChangeDeploymentAsync(deployment => deployment.RequestDeletion(DateTime.UtcNow));
+        await AssertStoppedAsync();
+    }
+
     /// <summary>Answers that are no missing answer, so a failure with one of them stops the function.</summary>
     public enum Refusal
     {
@@ -569,9 +674,20 @@ public sealed partial class FunctionServingDuringOutageTests(
     private async Task AssertStoppedAsync() =>
         Assert.IsType<FunctionResourcePlacementNotReady>(await ServingPlacementAsync());
 
-    private async Task<object?> ServingPlacementAsync() => (await new FunctionResourcePlacementResolver(
-        Services.GetRequiredService<LoadExactResourceDeploymentRuntimePlacement>()).ResolveForServingAsync(
-        await AppAsync())).Value;
+    private async Task<object?> ServingPlacementAsync() =>
+        (await PlacementResolver().ResolveForServingAsync(await AppAsync())).Value;
+
+    private FunctionResourcePlacementResolver PlacementResolver() =>
+        new(Services.GetRequiredService<LoadExactResourceDeploymentRuntimePlacement>());
+
+    /// <summary>The job that looks at each deployment every minute.</summary>
+    private Task RecoverAsync() => new RecoverResourceDeploymentOperation(
+        DbContext.ResourceDeployments,
+        (operation, ct) => DbContext.RunOutcomeInTransactionAsync(operation, cancellationToken: ct),
+        Fixture.StoreOutboxWrites,
+        Services.GetRequiredService<LoadResourcePlacementInTransaction>()).InvokeAsync(
+        _created.Placement.DeploymentId,
+        DateTime.UtcNow);
 
     private async Task AssertFailedAsync(string code)
     {

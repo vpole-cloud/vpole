@@ -61,6 +61,37 @@ public sealed partial class FunctionScalerTests
         Assert.Equal(scales ? [1] : [], harness.Kubernetes.ScaleRequests);
     }
 
+    [Theory]
+    // Demand without a pod, demand for more pods, fewer pods than the minimum, and idle pods.
+    [InlineData(0, 0, 5)]
+    [InlineData(0, 1, 5)]
+    [InlineData(2, 1, 0)]
+    [InlineData(0, 3, 0)]
+    public async Task Cluster_that_does_not_answer_changes_no_instances(
+        int minInstances,
+        int pods,
+        int pending)
+    {
+        Assert.NotEmpty(await ScaleAsync(placementResolver: null));
+        Assert.Empty(await ScaleAsync(DeploymentPlacements.WithoutAnswer()));
+
+        // Without the first call the test could pass because nothing had to change for this reason.
+        async Task<IReadOnlyList<int>> ScaleAsync(IFunctionResourcePlacementResolver? placementResolver)
+        {
+            var harness = CreateHarness(
+                scaling: new FunctionScalingPolicy(minInstances, 4, 2, 8, 30, 30),
+                replicaState: new FunctionReplicaState(pods, pods, pods, pods),
+                endpoints: [.. Enumerable.Range(1, pods).Select(pod => Endpoint($"pod-{pod}"))],
+                placementResolver: placementResolver);
+            harness.Agent.StatusFactory = endpoint => ValidStatus(endpoint);
+            harness.Coordinator.AdmissionRequests = pending;
+            await harness.Scaler.RunOnceAsync(CancellationToken.None);
+            harness.Time.Advance(TimeSpan.FromMinutes(1));
+            await harness.Scaler.RunOnceAsync(CancellationToken.None);
+            return harness.Kubernetes.ScaleRequests;
+        }
+    }
+
     [Fact]
     public async Task Durable_timer_demand_activates_zero_scaled_revision()
     {
@@ -319,6 +350,7 @@ public sealed partial class FunctionScalerTests
     [InlineData("no pod is ready")]
     [InlineData("idle, with a long scale-down delay")]
     [InlineData("the deployment failed")]
+    [InlineData("the cluster did not answer")]
     public async Task Replaced_revision_stops_at_the_drain_limit_and_not_before(string state)
     {
         var harness = CreateDrainingHarness(state);
@@ -740,9 +772,12 @@ public sealed partial class FunctionScalerTests
                 _ => [Endpoint("pod-1")],
             },
             durableDemand: timerRuns == 0 ? null : new Dictionary<string, int> { ["webhook"] = timerRuns },
-            placementResolver: state == "the deployment failed"
-                ? DeploymentPlacements.Resolver(ResourceDeploymentStatus.Failed)
-                : null);
+            placementResolver: state switch
+            {
+                "the deployment failed" => DeploymentPlacements.Resolver(ResourceDeploymentStatus.Failed),
+                "the cluster did not answer" => DeploymentPlacements.WithoutAnswer(),
+                _ => null,
+            });
         var answers = 0;
         harness.Agent.StatusFactory = endpoint => state switch
         {

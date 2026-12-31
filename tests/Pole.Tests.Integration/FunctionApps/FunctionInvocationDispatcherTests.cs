@@ -640,21 +640,7 @@ public sealed class FunctionInvocationDispatcherTests(
         var subject = CreateSubject();
         var invocation = CreateInvocation(subject);
         await InsertAsync(subject, invocation);
-        var placementResolver = new FunctionResourcePlacementResolver((request, _) =>
-            Task.FromResult<ResourceDeploymentRuntimePlacementDto?>(
-                new ResourceDeploymentRuntimePlacementDto(
-                    request.DeploymentId,
-                    request.ResourceId,
-                    subject.App.Placement.RuntimeCellId,
-                    subject.App.Placement.DeploymentTargetId,
-                    "pole-tenant-rg",
-                    DeploymentRevision: 1,
-                    DesiredGeneration: 1,
-                    Compute: null!,
-                    status,
-                    ResourceDeploymentDesiredOperation.Apply,
-                    "507f1f77bcf86cd799439044",
-                    ServesAppliedGeneration: false)));
+        var placementResolver = PlacementResolver(subject, status, keepsServingWithoutAnswer: false);
 
         await CreateDispatcher(new RecordingAgentClient(), placementResolver: placementResolver)
             .RunOnceAsync(CancellationToken.None);
@@ -664,6 +650,48 @@ public sealed class FunctionInvocationDispatcherTests(
             .SingleAsync();
         Assert.Equal(expected, persisted.State);
         Assert.Null(persisted.Lease);
+    }
+
+    [Theory]
+    [InlineData(true, false, FunctionInvocationState.Succeeded)]
+    [InlineData(false, false, FunctionInvocationState.Pending)]
+    [InlineData(true, true, FunctionInvocationState.Pending)]
+    public async Task Timer_call_uses_only_a_running_pod_while_the_cluster_does_not_answer(
+        bool hasReadyPod,
+        bool requiresFence,
+        FunctionInvocationState expected)
+    {
+        var subject = CreateSubject();
+        var invocation = CreateInvocation(subject);
+        await InsertAsync(subject, invocation);
+        var admission = new RecordingAdmissionCoordinator
+        {
+            AcquireHandler = (_, request) => Task.FromResult(
+                new FunctionAdmissionDecision(
+                    FunctionAdmissionDecisionKind.Granted,
+                    new FunctionAdmissionToken(request.AdmissionId, "lease", "coordinator-1", Now.AddYears(1)),
+                    FunctionAdmissionRejection.None,
+                    0,
+                    requiresFence)),
+        };
+
+        // The activator of this dispatcher throws, so a start of a pod would not end with this error.
+        await CreateDispatcher(
+                new RecordingAgentClient(),
+                hasReadyPod ? null : [],
+                admission,
+                placementResolver: PlacementResolver(
+                    subject,
+                    ResourceDeploymentStatus.Failed,
+                    keepsServingWithoutAnswer: true))
+            .RunOnceAsync(CancellationToken.None);
+
+        var persisted = await LoadAsync(invocation);
+        Assert.Equal(expected, persisted.State);
+        Assert.Equal(1, persisted.AttemptNumber);
+        Assert.Null(persisted.Lease);
+        if (expected == FunctionInvocationState.Pending)
+            Assert.Equal("function_placement_unavailable", persisted.Error?.Code);
     }
 
     [Theory]
@@ -1406,6 +1434,26 @@ public sealed class FunctionInvocationDispatcherTests(
             time,
             logger ?? NullLogger<FunctionInvocationDispatcher>.Instance);
     }
+
+    private static FunctionResourcePlacementResolver PlacementResolver(
+        FunctionSubject subject,
+        ResourceDeploymentStatus status,
+        bool keepsServingWithoutAnswer) => new((request, _) =>
+        Task.FromResult<ResourceDeploymentRuntimePlacementDto?>(
+            new ResourceDeploymentRuntimePlacementDto(
+                request.DeploymentId,
+                request.ResourceId,
+                subject.App.Placement.RuntimeCellId,
+                subject.App.Placement.DeploymentTargetId,
+                "pole-tenant-rg",
+                DeploymentRevision: 1,
+                DesiredGeneration: 1,
+                Compute: null!,
+                status,
+                ResourceDeploymentDesiredOperation.Apply,
+                "507f1f77bcf86cd799439044",
+                ServesAppliedGeneration: false,
+                keepsServingWithoutAnswer)));
 
     private Task<FunctionInvocation> LoadAsync(FunctionInvocation invocation) => DbContext.FunctionInvocations
         .Find(candidate => candidate.Id == invocation.Id)
