@@ -62,13 +62,13 @@ does not name the users, because they may be in hidden groups.
 `TelemetrySources` says what a collector can gather from the pods of a resource type. The feature that owns the type
 declares it once, with the constants of its manifests:
 
-| Kind               | Containers with logs                       | Metrics endpoints, all at `/metrics`                                                     | OTLP |
-| ------------------ | ------------------------------------------ | ---------------------------------------------------------------------------------------- | ---- |
-| `WebService`       | Every container of the user                | Port `metrics` with the port and path of the service's setting, or none                  | Yes  |
-| `FunctionApp`      | `function-agent`                           | None                                                                                     | Yes  |
-| `PostgresCluster`  | `postgres`                                 | `metrics` 9187                                                                           | No   |
-| `RedisService`     | `redis`                                    | `metrics` 9121 of the container `metrics`                                                | No   |
-| `SeaweedFSService` | `master`, `volume`, `filer`, `s3`          | `master-metrics` 9324, `volume-metrics` 9325, `filer-metrics` 9326 and `s3-metrics` 9327 | No   |
+| Kind               | Containers with logs              | Metrics endpoints, all at `/metrics`                                                     | OTLP |
+| ------------------ | --------------------------------- | ---------------------------------------------------------------------------------------- | ---- |
+| `WebService`       | Every container of the user       | Port `metrics` with the port and path of the service's setting, or none                  | Yes  |
+| `FunctionApp`      | `function-agent`                  | None                                                                                     | Yes  |
+| `PostgresCluster`  | `postgres`                        | `metrics` 9187                                                                           | No   |
+| `RedisService`     | `redis`                           | `metrics` 9121 of the container `metrics`                                                | No   |
+| `SeaweedFSService` | `master`, `volume`, `filer`, `s3` | `master-metrics` 9324, `volume-metrics` 9325, `filer-metrics` 9326 and `s3-metrics` 9327 | No   |
 
 - The signals that a type can send follow from its sources: every type has logs and metrics, and traces need OTLP. A
   binding may still select a signal that the type cannot send, because a group default covers different types.
