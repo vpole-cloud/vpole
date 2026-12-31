@@ -104,6 +104,20 @@ public sealed class ResourceConnectionEndpointCatalog
         };
     }
 
+    /// <summary>
+    ///     Whether the owner of a resource says that it is deleted. A deleted resource that can be restored keeps its
+    ///     placement, so the placement does not say it. Every other source, such as a function, loses its placement at once.
+    /// </summary>
+    internal async Task<bool> IsDeletedAsync(
+        string tenantId,
+        ResourceTypeId type,
+        string resourceId,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken) => destinations.TryGetValue(type, out var owner) && await owner.LoadAsync(
+        new LoadResourceConnectionDestinationRequest(TenantId: tenantId, ResourceId: resourceId),
+        session,
+        cancellationToken) is ResourceConnectionDestinationDeleting;
+
     private static ResolveConnectionEndpointOutcome Resolve(
         IEnumerable<ResourceConnectionEndpoint> endpoints,
         string endpointId)

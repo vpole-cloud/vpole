@@ -1,9 +1,11 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Bson;
+using Pole.Actors;
 using Pole.Features.Audit.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Quotas.Contracts;
@@ -17,6 +19,7 @@ using Pole.Features.RedisServices.Domain;
 using Pole.Features.RedisServices.Tests.Integration.Infrastructure;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Domain;
+using Pole.Mediator;
 using Xunit;
 
 namespace Pole.Features.RedisServices.Tests.Integration.RedisServices;
@@ -30,8 +33,22 @@ public sealed class RedisRetentionTests(
 
     private readonly SettableTime time = new();
 
-    protected override void ConfigureServices(IServiceCollection services) =>
+    private Func<Task>? afterRead;
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
         services.Replace(ServiceDescriptor.Singleton<TimeProvider>(time));
+        var load = services.Last(item => item.ServiceType == typeof(LoadRedisByName)).ImplementationFactory!;
+        services.AddScoped<LoadRedisByName>(provider => async (
+            tenantId, name,
+            cancellationToken) =>
+        {
+            var read = await ((LoadRedisByName)load(provider))(tenantId, name, cancellationToken);
+            if (afterRead is { } interrupt)
+                await interrupt();
+            return read;
+        });
+    }
 
     [Fact]
     public async Task Deletion_stops_the_service_and_keeps_it_until_the_deadline()
@@ -189,18 +206,37 @@ public sealed class RedisRetentionTests(
         Assert.Equal(running with { Storage = 10 }, await UsageAsync());
     }
 
-    [Fact]
-    public async Task Restore_and_erasure_at_the_same_moment_have_one_winner()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Restore_and_erasure_at_the_same_moment_have_one_winner(bool restoreIsFirst)
     {
         await CreateAsync();
         _ = (await Mediator.Send(RedisTestData.DeleteRedis())).AssertSuccess();
         var deleted = await RedisAsync();
-        ResourceVersion version = new(deleted.Id, deleted.Revision);
+        ImmutableHashSet<ResourceVersion> version = [new(deleted.Id, deleted.Revision)];
+        IMediatorRequest<RedisCommandOutcome> restore = Restore() with { ExpectedVersions = version };
+        IMediatorRequest<RedisCommandOutcome> erase = Erase() with { ExpectedVersions = version };
+        var (first, second) = restoreIsFirst ? (restore, erase) : (erase, restore);
 
-        _ = (await Mediator.Send(Restore() with { ExpectedVersions = [version] })).AssertSuccess();
-        (await Mediator.Send(Erase() with { ExpectedVersions = [version] })).AssertRefused<RedisRevisionChanged>();
+        // The second request has read the service when the first one is committed.
+        afterRead = async () =>
+        {
+            afterRead = null;
+            using var scope = Services.CreateScope();
+            scope.ServiceProvider
+                .GetRequiredService<ActorContext>()
+                .Establish(Services.GetRequiredService<IActorContext>().Current);
+            _ = (await scope.ServiceProvider.GetRequiredService<IMediator>().Send(first)).AssertSuccess();
+        };
+        (await Mediator.Send(second)).AssertRefused<RedisRevisionChanged>();
 
-        Assert.IsType<ActiveRedisLifecycle>((await RedisAsync()).Lifecycle);
+        Assert.Null(afterRead);
+        var lifecycle = (await RedisAsync()).Lifecycle;
+        if (restoreIsFirst)
+            Assert.IsType<ActiveRedisLifecycle>(lifecycle);
+        else
+            Assert.True(lifecycle.IsBeingErased(time.GetUtcNow().UtcDateTime));
     }
 
     [Fact]

@@ -28,9 +28,9 @@ public sealed record AcceptedRedisRemoval(
 );
 
 /// <summary>
-///     Stops a service, removes its connections and keeps its data until the deletion deadline. A user confirms the connections with the value
-///     that <c>GET /redis-services/{name}/deletion</c> returns; Git with the versions in its approved plan. A service that
-///     is already being deleted stays as it is.
+///     Stops a service, suspends its connections and keeps its data until the deletion deadline. A user confirms the
+///     connections with the value that <c>GET /redis-services/{name}/deletion</c> returns; Git with the versions in its
+///     approved plan. A service that is already being deleted stays as it is.
 /// </summary>
 [RequiresTenantPermission(RedisServicesPermissions.Delete)]
 public sealed record DeleteRedis(

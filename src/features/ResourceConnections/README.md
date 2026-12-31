@@ -232,6 +232,9 @@ names the lost connections whose two groups the caller may read and only counts 
 `pole/resource-connection.deletion-requested` audit record. A connection that Git removed together with the resource is
 deleted and not suspended, so a restore neither opens it nor names it as lost.
 
+A new connection from or to a deleted resource is refused with `resource-connections.deployment-deleting`. A deleted
+source keeps its placement, so `ResourceConnectionTopologyAdmission` asks the feature that owns it.
+
 The other end can be changed meanwhile, also its ports. Only a web service with variables of a suspended connection cannot:
 as with any connection that is not active, its change is refused until the restore, or until the variables are removed.
 

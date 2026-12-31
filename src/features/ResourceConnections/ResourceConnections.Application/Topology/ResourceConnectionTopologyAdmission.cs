@@ -53,7 +53,14 @@ internal sealed class ResourceConnectionTopologyAdmission(
                     session,
                     cancellationToken) switch
                 {
-                    ConnectionTargetSnapshot target => new ResolvedResourceConnectionTopology(target),
+                    ConnectionTargetSnapshot target => await endpoints.IsDeletedAsync(
+                        definition.TenantId,
+                        definition.SourceResourceType,
+                        definition.SourceResourceId,
+                        session,
+                        cancellationToken)
+                        ? new ConnectionPlacementDeleting()
+                        : new ResolvedResourceConnectionTopology(target),
                     ConnectionSourceHasNoPlacements error => error,
                     ConnectionDestinationHasNoPlacement error => error,
                 };

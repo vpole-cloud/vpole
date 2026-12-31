@@ -113,8 +113,9 @@ with the [exceptions of every restart][redis-restart].
   removal.
 
 The stop is a new generation of the same placement (`RedisKubernetesResourceManager.StopAsync`), not its removal, so the
-regular verification repeats it. While the cluster is unreachable or disabled, a deleted Redis can still run. The
-deployment is not `Applied` until the stop is confirmed.
+regular verification repeats it. It has the same preconditions as every apply: while the cluster is unreachable or
+disabled, does not enforce network policies yet, or has no ingress baseline, a deleted Redis can still run. The deployment
+is not `Applied` until the stop is confirmed.
 
 An apply from before the deletion can arrive late, because an expired lease does not stop its worker. Two checks keep it
 from starting a deleted Redis:

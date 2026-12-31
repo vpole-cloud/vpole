@@ -19,6 +19,7 @@ using Pole.Features.RedisServices.Application.Lifecycle;
 using Pole.Features.RedisServices.Application.Services;
 using Pole.Features.RedisServices.Contracts;
 using Pole.Features.RedisServices.Domain;
+using Pole.Features.ResourceConnections.Application.Commands;
 using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceConnections.Domain;
@@ -269,11 +270,46 @@ public sealed class RedisCommandParityTests(
             Assert.IsType<ActiveResourceConnection>(opened.Lifecycle).Target.Snapshot);
 
         await DeleteAsync();
-        Saved(await SendAsync(new EraseRedis(Data.TenantId, Requested)));
-        using (var scope = Services.CreateScope())
-            await ActivatorUtilities.CreateInstance<RedisRetentionJob>(scope.ServiceProvider)
-                .ProcessAsync(CancellationToken.None);
+        await EraseAsync();
         Assert.IsType<DeletingResourceConnection>((await ConnectionAsync()).Lifecycle);
+    }
+
+    /// <summary>A deleted service keeps its placement, so only its owner can say that nothing may start at it.</summary>
+    [Fact]
+    public async Task A_deleted_service_starts_no_new_connection_and_an_open_one_does_not_stop_its_erasure()
+    {
+        await ApplyGroupsAsync();
+        Saved(await SendAsync(Creation()));
+        Saved(await SendAsync(Creation("other")));
+        await ConnectAsync(Requested, "first", "other");
+        var open = await ConnectionAsync();
+        await DeleteAsync();
+
+        Assert.IsType<ConnectionPlacementDeleting>(
+            Assert.IsType<ResourceConnectionCommandError>(
+                    (await Services.SendAsUserAsync(
+                        Data,
+                        new CreateResourceConnection(
+                            Data.TenantId,
+                            "late",
+                            new ResourceReference("RedisService", Requested),
+                            new ResourceReference("RedisService", "other"),
+                            RedisConnectionEndpoints.Redis.Id))).Value)
+                .Value);
+
+        await Connections.ReplaceOneAsync(item => item.Id == open.Id, open);
+        await EraseAsync();
+        Assert.IsType<PurgingRedisLifecycle>(
+            (await RedisResources.Find(item => item.Name == Requested).SingleAsync()).Lifecycle);
+        Assert.IsType<DeletingResourceConnection>((await ConnectionAsync()).Lifecycle);
+    }
+
+    private async Task EraseAsync()
+    {
+        Saved(await SendAsync(new EraseRedis(Data.TenantId, Requested)));
+        using var scope = Services.CreateScope();
+        await ActivatorUtilities.CreateInstance<RedisRetentionJob>(scope.ServiceProvider)
+            .ProcessAsync(CancellationToken.None);
     }
 
     private async Task DeleteAsync() => Saved(
@@ -326,11 +362,14 @@ public sealed class RedisCommandParityTests(
           """);
 
     /// <summary>A user connects the service to itself: the smallest connection that its deletion must remove.</summary>
-    private Task ConnectAsync(string service, string name) => Services.ConnectAsync(
+    private Task ConnectAsync(
+        string service,
+        string name,
+        string? destination = null) => Services.ConnectAsync(
         Data,
         name,
         new ResourceReference("RedisService", service),
-        new ResourceReference("RedisService", service),
+        new ResourceReference("RedisService", destination ?? service),
         RedisConnectionEndpoints.Redis.Id);
 
     private async Task<ResourceDeletionConnections> DeletionAsync() => Assert.IsType<ResourceDeletionConnections>(

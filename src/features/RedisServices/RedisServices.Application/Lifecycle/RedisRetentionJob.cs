@@ -90,6 +90,17 @@ public sealed class RedisRetentionJob(
                         cancellationToken: token)).ModifiedCount != 1)
                     return transaction.Abort(new RedisPurgeConflict());
 
+                // The service cannot be restored any more, so its suspended connections release their names. This comes before
+                // the removal of the placement, which an active connection would refuse.
+                if (await cascadeConnections(
+                        new CascadeConnectionsForResourceDeletionRequest(
+                            redis.TenantId,
+                            RedisResourceDeployment.ResourceType,
+                            redis.Id),
+                        transaction.Session,
+                        token) is ResourceConnectionCascadeConflict)
+                    return transaction.Abort(new RedisPurgeConflict());
+
                 if (await loadPlacement(
                         new LoadResourceDeploymentRequest(
                             redis.TenantId,
@@ -110,16 +121,6 @@ public sealed class RedisRetentionJob(
                             ResourceRevision: purging.Revision),
                         transaction.Session,
                         token) is ResourceDeploymentMutationError)
-                    return transaction.Abort(new RedisPurgeConflict());
-
-                // The service cannot be restored any more, so its suspended connections release their names.
-                if (await cascadeConnections(
-                        new CascadeConnectionsForResourceDeletionRequest(
-                            redis.TenantId,
-                            RedisResourceDeployment.ResourceType,
-                            redis.Id),
-                        transaction.Session,
-                        token) is ResourceConnectionCascadeConflict)
                     return transaction.Abort(new RedisPurgeConflict());
 
                 await cleanupProofs.RecordDeletionStepAsync(redis, purging, transaction.Session, token);
