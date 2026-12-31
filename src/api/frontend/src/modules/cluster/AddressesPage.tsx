@@ -103,7 +103,7 @@ function AddressesForm({ cluster }: { cluster: Cluster }) {
           )}
           {domain && (
             <>
-              <h3>DNS records</h3>
+              <h3 className="cluster-form__records">DNS records</h3>
               <p className="field__hint">
                 Create them at your DNS provider. vPole does not check them.
               </p>

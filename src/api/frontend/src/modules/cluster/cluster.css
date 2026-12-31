@@ -55,6 +55,9 @@
   font-family: var(--font-code);
   resize: vertical;
 }
+.cluster-form__records {
+  margin-top: var(--space-4);
+}
 .cluster-form__secret .field {
   grid-template-columns: minmax(0, 1fr) auto;
   column-gap: var(--space-2);

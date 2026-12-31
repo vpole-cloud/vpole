@@ -62,18 +62,22 @@ test('a new cluster is connected and its isolation answered, with nothing chosen
   await page.goto('/')
   await main(page).getByRole('link', { name: 'Connect the cluster' }).click()
   await expect(main(page).getByRole('radio', { checked: true })).toHaveCount(0)
+  const kubeconfig = 'apiVersion: v1\nkind: Config\nusers: []\n'
+  // The clipboard gets its text from a field with several lines. A browser joins the lines that are pasted
+  // into a field with one line, so only a real paste shows that they stay.
+  await main(page)
+    .getByRole('radio', { name: /^Somewhere else, I have a service account token/ })
+    .check()
+  await main(page).getByLabel('Certificate of the API server').fill(kubeconfig)
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.press('ControlOrMeta+x')
   await main(page)
     .getByRole('radio', { name: /^Somewhere else, I have a kubeconfig/ })
     .check()
-  const kubeconfig = 'apiVersion: v1\nkind: Config\nusers: []\n'
-  await main(page).getByLabel('Kubeconfig', { exact: true }).focus()
-  await page.evaluate((text) => {
-    const clipboardData = new DataTransfer()
-    clipboardData.setData('text/plain', text)
-    document.activeElement!.dispatchEvent(
-      new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
-    )
-  }, kubeconfig)
+  const pasted = main(page).getByLabel('Kubeconfig', { exact: true })
+  await pasted.focus()
+  await page.keyboard.press('ControlOrMeta+v')
+  await expect(pasted).toHaveAccessibleDescription(/ 3 lines\./)
   await expect(main(page)).not.toContainText('kind: Config')
 
   api.json('POST', clusters, connected, 201)
@@ -96,6 +100,56 @@ test('a new cluster is connected and its isolation answered, with nothing chosen
   await expect(page).toHaveURL('/admin/cluster')
   await expect(main(page)).toContainText('Confirmed')
   for (const { headers } of api.requests) expect(headers['x-pole-tenant-id']).toBeUndefined()
+})
+
+test('a base domain in use is explained at its field, and the DNS records keep the saved one', async ({
+  page,
+  api,
+  signIn,
+}) => {
+  await signIn(administrator)
+  world(api, [asSent(readyCluster)])
+  api.problem('PUT', `${clusters}/target-1`, 409, {
+    detail: 'The public base domain is in use.',
+    code: 'deployment-targets.public-base-domain-referenced',
+  })
+  await page.goto('/admin/cluster/public-addresses')
+  const domain = main(page).getByLabel('Base domain')
+  await domain.fill('services.example.com')
+  await main(page).getByLabel('Certificate issuer').fill('other-issuer')
+  await main(page).getByRole('button', { name: 'Save' }).click()
+
+  await expect(main(page).getByRole('alert')).toContainText('Nothing was saved')
+  await expect(domain).toHaveAccessibleDescription(
+    /Tenants already have addresses under apps\.example\.com/,
+  )
+  const records = main(page).getByRole('table', { name: 'DNS records' })
+  await expect(records).toContainText('*.apps.example.com')
+  await expect(records).not.toContainText('services.example.com')
+  await expect(domain).toHaveValue('services.example.com')
+  for (const viewport of [desktop, mobile]) {
+    await page.setViewportSize(viewport)
+    await expectFitsViewport(page)
+    await expectReadableText(main(page))
+  }
+  await main(page).getByRole('button', { name: 'Use apps.example.com again' }).click()
+  await expect(domain).toHaveValue('apps.example.com')
+  await expect(main(page).getByLabel('Certificate issuer')).toHaveValue('other-issuer')
+})
+
+test('the commands that decide about the isolation are visible without scrolling', async ({
+  page,
+  api,
+  signIn,
+}) => {
+  await signIn(administrator)
+  world(api, [asSent(readyCluster)])
+  await page.setViewportSize(desktop)
+  await page.goto('/guide/network-isolation')
+  const blocks = main(page).locator('pre')
+  await expect(blocks).toHaveCount(7)
+  for (const block of await blocks.all())
+    expect(await block.evaluate((box) => box.scrollWidth - box.clientWidth)).toBe(0)
 })
 
 for (const theme of ['light', 'dark'] as const)

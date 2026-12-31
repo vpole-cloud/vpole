@@ -47,16 +47,18 @@ public sealed partial class NetworkIsolationArticleKubernetesTests(
             .Select(block => (Language: block.Groups[1].Value,
                 Text: block.Groups[2].Value.Replace(ArticleNamespace, NamespaceName, StringComparison.Ordinal)))
             .ToList();
-        Assert.Equal(["yaml", "sh", "sh", "yaml", "sh", "sh"], blocks.Select(block => block.Language));
+        Assert.Equal(["yaml", "sh", "sh", "sh", "yaml", "sh", "sh"], blocks.Select(block => block.Language));
         await File.WriteAllTextAsync(Path.Combine(_directory, "pods.yaml"), blocks[0].Text, ct);
-        await File.WriteAllTextAsync(Path.Combine(_directory, "rules.yaml"), blocks[3].Text, ct);
-        var connections = blocks[2].Text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        await File.WriteAllTextAsync(Path.Combine(_directory, "rules.yaml"), blocks[4].Text, ct);
+        // The variable lives as long as the window of the reader. Here every command has a shell of its own.
+        var connections = Commands(blocks[3].Text).Select(command => blocks[2].Text + command).ToList();
+        Assert.Equal(WithRules.Length, connections.Count);
 
-        foreach (var command in blocks[1].Text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var command in Commands(blocks[1].Text))
             await RunAsync(command, ct);
         Assert.Equal(WithoutRules, await TryAsync(connections, ct));
 
-        await RunAsync(blocks[4].Text, ct);
+        await RunAsync(blocks[5].Text, ct);
         var waited = Stopwatch.StartNew();
         var result = await TryAsync(connections, ct);
         while (!result.SequenceEqual(WithRules) && waited.Elapsed < RulesTimeout)
@@ -69,14 +71,14 @@ public sealed partial class NetworkIsolationArticleKubernetesTests(
         // The result is no moment between two states: it stays.
         Assert.Equal(WithRules, await TryAsync(connections, ct));
         // The last command deletes the namespace. The base class does it, because it checks the owner first.
-        Assert.Equal($"kubectl delete namespace {NamespaceName}", blocks[5].Text.Trim());
+        Assert.Equal($"kubectl delete namespace {NamespaceName}", blocks[6].Text.Trim());
     }
 
     /// <summary>Whether each connection is open. Every other answer than the two of the article is a failure.</summary>
-    private async Task<bool[]> TryAsync(string[] commands, CancellationToken ct)
+    private async Task<bool[]> TryAsync(IReadOnlyList<string> commands, CancellationToken ct)
     {
-        var open = new bool[commands.Length];
-        for (var index = 0; index < commands.Length; index++)
+        var open = new bool[commands.Count];
+        for (var index = 0; index < commands.Count; index++)
         {
             var (exitCode, output) = await ShellAsync(commands[index], ct);
             open[index] = exitCode == 0;
@@ -88,6 +90,10 @@ public sealed partial class NetworkIsolationArticleKubernetesTests(
 
         return open;
     }
+
+    /// <summary>The commands of a block. One that ends with a backslash goes on in the next line.</summary>
+    private static string[] Commands(string block) =>
+        CommandEnd().Split(block).Where(command => command.Length > 0).ToArray();
 
     private async Task RunAsync(string command, CancellationToken ct)
     {
@@ -137,6 +143,9 @@ public sealed partial class NetworkIsolationArticleKubernetesTests(
 
     [GeneratedRegex(@"^```(\w+)\n(.*?)^```$", RegexOptions.Multiline | RegexOptions.Singleline)]
     private static partial Regex CodeBlock();
+
+    [GeneratedRegex(@"(?<!\\)\n")]
+    private static partial Regex CommandEnd();
 
     [GeneratedRegex(@"^\| (?:Server, port |Kubernetes )(\w+) *\| (\w+) *\| (\w+) *\|$", RegexOptions.Multiline)]
     private static partial Regex TableRow();

@@ -66,17 +66,26 @@ Create the pods and wait until they run:
 
 ```sh
 kubectl apply -f pods.yaml
-kubectl wait -n vpole-check --for=condition=Ready pod/server pod/client --timeout=120s
+kubectl wait -n vpole-check --for=condition=Ready \
+  pod/server pod/client --timeout=120s
 ```
 
 ## Try three connections
 
-The first two go to the server, the third goes to the Kubernetes API:
+Read the address of the server first. Use the same Bash window for the rest of the check, because it keeps the address:
 
 ```sh
-kubectl exec -n vpole-check client -- nc -zv -w 3 $(kubectl get pod server -n vpole-check -o 'jsonpath={.status.podIP}') 8080
-kubectl exec -n vpole-check client -- nc -zv -w 3 $(kubectl get pod server -n vpole-check -o 'jsonpath={.status.podIP}') 8081
-kubectl exec -n vpole-check client -- sh -c 'nc -zv -w 3 $KUBERNETES_SERVICE_HOST $KUBERNETES_SERVICE_PORT'
+SERVER=$(kubectl get pod server -n vpole-check \
+  -o 'jsonpath={.status.podIP}')
+```
+
+The first two connections go to the server, the third goes to the Kubernetes API:
+
+```sh
+kubectl exec -n vpole-check client -- nc -zv -w 3 $SERVER 8080
+kubectl exec -n vpole-check client -- nc -zv -w 3 $SERVER 8081
+kubectl exec -n vpole-check client -- sh -c \
+  'nc -zv -w 3 $KUBERNETES_SERVICE_HOST $KUBERNETES_SERVICE_PORT'
 ```
 
 A connection that works ends with `open`. One that is closed ends with `command terminated with exit code 1`.
