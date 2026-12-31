@@ -14,6 +14,7 @@ theme. The pictures show the light theme unless the name says otherwise.
 | `create-group-integrations.html` | Resource group, new resource, web service from Git, new database, YAML, Integrations |
 | `entry-and-empty.html` | Sign-in, signed out, session ended, sign-in unavailable, invitation, no tenant, new tenant, states and texts of empty lists |
 | `administration.html` | Administration: first start, connecting the cluster, overview, tenants, new tenant, one tenant, cluster, its credentials, network isolation, compute profiles, storage, and a tenant's form while new applications are paused |
+| `admin-area-*.png` | Administration area ([#605](https://github.com/vpole-cloud/vpole/issues/605)), accepted on 2026-12-31, pictures only. They win over `administration.html` where both show the same page: the size of a compute profile is fixed after creation, the refusal to delete it, a form that cannot create yet, the entry "Administration" at the bottom of the tenant menu, an administrator without a tenant; the cluster with its last check, network isolation with both questions, three kinds of credentials, a refused base domain; a phone. In the console the token and the kubeconfig are hidden like every secret value |
 | `private-access-and-profile.html` | Private Access: own access, everyone's access, none; the Access section of a database with giving, given, nobody and turned off; a member's page; the user's profile |
 | `functions.html` | Functions: list, empty list, creation with a timer and with an HTTP handler, Overview, Runs, Deployments, Configuration, a function that did not start; detecting the handlers of an image ([#367](https://github.com/vpole-cloud/vpole/issues/367)): start, reading, found, failed, a new image |
 | `activity-and-small-admin.html` | Activity of a tenant, of one resource as a member sees it, and without results; administration: Activity of the installation, public addresses, volumes, restoring the owner of a tenant |
@@ -45,7 +46,7 @@ where it differs. Some screens need data that the API does not return yet.
 - An empty list says in one sentence what the resource is for and offers its create action, if the user may create it. Only this
   message has a picture; a filter without results, a failure and an empty page do not.
 - Administration has its own menu with a yellow frame instead of the tenant selector, because its changes affect the whole
-  installation. It never shows what a tenant runs.
+  installation. It never shows what a tenant runs. One entry at the bottom of the tenant menu leads there and stays in sight.
 - What belongs to one tenant is in the menu of that tenant. The profile holds only what belongs to the person: name, email, tenants,
   theme and the link to password settings.
 - Use the words that developers know, such as trigger, cron, public or scale to zero, and explain them in a hint beside the label. Do not
