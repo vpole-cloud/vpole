@@ -267,7 +267,7 @@ public sealed class SeaweedFSHostTests(
         return request;
     }
 
-    private async Task<ComputeProfileUsage> ComputeUsageAsync(string serviceId)
+    private async Task<ProfileUsage> ComputeUsageAsync(string serviceId)
     {
         var deployment = await Case.Collection<ResourceDeployment>("ResourceDeployments")
             .Find(item => item.ResourceId == serviceId)

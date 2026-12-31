@@ -9,18 +9,26 @@ using Pole.Features.ResourceDeployments.Domain;
 namespace Pole.Features.ResourceDeployments.Application.Admission;
 
 /// <summary>Counts what <see cref="MongoEnsureProfileUnreferenced" /> would refuse a deletion for.</summary>
-internal sealed class MongoCountComputeProfileUsage(
+internal sealed class MongoCountProfileUsage(
     IMongoCollection<ResourceDeployment> resourceDeployments,
     IEnumerable<IDeletedResourceFinder> deletedResources
 )
 {
-    public async Task<ComputeProfileUsage> InvokeAsync(
-        string computeProfileId,
-        CancellationToken cancellationToken = default)
+    public Task<ProfileUsage> ComputeAsync(string computeProfileId, CancellationToken cancellationToken = default) =>
+        CountAsync(
+            resourceDeployments.Find(ResourceDeploymentFilters.ReferencesComputeProfile(computeProfileId)),
+            cancellationToken);
+
+    public Task<ProfileUsage> StorageAsync(string storageProfileId, CancellationToken cancellationToken = default) =>
+        CountAsync(
+            resourceDeployments.Find(ResourceDeploymentFilters.ReferencesStorageProfile(storageProfileId)),
+            cancellationToken);
+
+    private async Task<ProfileUsage> CountAsync(
+        IFindFluent<ResourceDeployment, ResourceDeployment> references,
+        CancellationToken cancellationToken)
     {
-        var placements = await resourceDeployments
-            .Find(ResourceDeploymentFilters.ReferencesComputeProfile(computeProfileId))
-            .Project(deployment => new
+        var placements = await references.Project(deployment => new
             {
                 deployment.TenantId,
                 deployment.ResourceType,

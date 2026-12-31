@@ -276,7 +276,7 @@ public sealed class RedisRetentionTests(
         return await DbContext.ResourceDeployments.Find(deployment => deployment.ResourceId == id).SingleAsync();
     }
 
-    private async Task<ComputeProfileUsage> ComputeUsageAsync(ResourceDeployment deployment)
+    private async Task<ProfileUsage> ComputeUsageAsync(ResourceDeployment deployment)
     {
         using var scope = Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<CountComputeProfileUsage>()(

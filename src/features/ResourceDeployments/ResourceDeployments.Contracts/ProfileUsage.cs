@@ -5,18 +5,22 @@ using Pole.Workloads;
 
 namespace Pole.Features.ResourceDeployments.Contracts;
 
-/// <summary>How much uses a compute profile, over all tenants. Numbers only: whoever reads them may have no tenant access.</summary>
+/// <summary>How much uses a compute or storage profile, over all tenants. Numbers only: whoever reads them may have no tenant access.</summary>
 /// <param name="Resources">Every resource whose placement keeps the profile, so whatever prevents its deletion.</param>
 /// <param name="Tenants">The tenants that own these resources.</param>
 /// <param name="DeletedResources">Those of them that a user has deleted and vPole has not erased yet.</param>
-public sealed record ComputeProfileUsage(
+public sealed record ProfileUsage(
     int Resources,
     int Tenants,
     int DeletedResources
 );
 
-public delegate Task<ComputeProfileUsage> CountComputeProfileUsage(
+public delegate Task<ProfileUsage> CountComputeProfileUsage(
     string computeProfileId,
+    CancellationToken cancellationToken = default);
+
+public delegate Task<ProfileUsage> CountStorageProfileUsage(
+    string storageProfileId,
     CancellationToken cancellationToken = default);
 
 /// <summary>

@@ -23,6 +23,7 @@ public static class StorageProfileEndpoints
                 .WithoutTenantContext()
                 .WithTags("PlatformStorage")
                 .MapGetStorageProfilesEndpoint()
+                .MapGetStorageProfileUsageEndpoint()
                 .MapCreateStorageProfileEndpoint()
                 .MapUpdateStorageProfileEndpoint()
                 .MapDeleteStorageProfileEndpoint()

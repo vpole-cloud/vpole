@@ -92,7 +92,7 @@ public sealed class ResourceDeploymentBoundaryArchitectureTests
             typeof(MongoLoadCurrentResourceDeploymentCompute),
             typeof(MongoEnsureProfileUnreferenced),
             typeof(MongoEnsureProfileTargetsUnreferenced),
-            typeof(MongoCountComputeProfileUsage),
+            typeof(MongoCountProfileUsage),
             typeof(MongoEnsureNoUnfinishedResourceGroupDeployments),
             typeof(MongoEnsureNoUnfinishedIsolationScopeDeployments),
             typeof(MongoGetResourceDeploymentFinalizationReadiness),
