@@ -194,7 +194,11 @@ function DroppedData({
       )}{' '}
       since {clockTime(since, now)} came without the header <code>x-vpole-deployment</code>. If the
       application sets its own OTLP headers, add this one from{' '}
-      <code>OTEL_EXPORTER_OTLP_HEADERS</code>.{' '}
+      <code>OTEL_EXPORTER_OTLP_HEADERS</code>. If the service has its own{' '}
+      <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> with the address of the collector of vPole, vPole
+      does not set that variable. Remove your variable, and vPole sets both. Or keep it and give the
+      header the value of <code>vpole.resource_deployment.id</code> in{' '}
+      <code>OTEL_RESOURCE_ATTRIBUTES</code>.{' '}
       <a href={`${navigation.href(guideViewId, telemetryArticle.id)}#the-header-of-vpole`}>
         Read more
       </a>

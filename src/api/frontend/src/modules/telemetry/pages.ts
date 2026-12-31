@@ -11,6 +11,8 @@ export const telemetryType = 'pole/telemetry-destination'
 export const telemetryList = 'Telemetry'
 /** The form with the telemetry choice, a section without a tab on the pages of services and groups. */
 export const telemetrySection = 'telemetry'
+/** The part of a link to the form of a group that names the destination to start with. */
+export const requestedDestination = 'destination'
 /** For the registration of these pages, after the sections with a tab. */
 export const telemetryForm = { id: telemetrySection, label: telemetryList }
 export const destinationSections = [

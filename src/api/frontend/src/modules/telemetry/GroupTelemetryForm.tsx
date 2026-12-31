@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useState } from 'react'
 import { useAppServices } from '../../shell/AppContext'
 import { Button, Notice } from '../../ui/components'
 import { ChoiceCards } from '../../ui/ChoiceCards'
@@ -16,6 +17,7 @@ import {
 import { DestinationField, SignalFields } from './ChoiceFields'
 import { ChoiceForm, KeptForm, NoForm, type FormHome } from './ChoiceForm'
 import { groupSources } from './kinds'
+import { requestedDestination } from './pages'
 import { telemetryPermissions } from './permissions'
 import type { TelemetryGroupDefault } from './types'
 import { useChoiceDraft } from './useChoiceDraft'
@@ -77,6 +79,7 @@ function Form({
   onDirtyChange,
   current,
 }: Props & { current: TelemetryGroupDefault | null }) {
+  const { navigation } = useAppServices()
   const { client } = useTelemetryClient()
   const groupNames = useGroupNames()
   const destinations = useUsableDestinations()
@@ -90,12 +93,22 @@ function Form({
       }
     : { target: 'nowhere', destinationId: '', signals: everySignal }
   const version = versionOf(current, group.id)
+  /** The destination that a link asks for. It is read once, so a changed address does not change a form in use. */
+  const [asked, setAsked] = useState(() =>
+    new URLSearchParams(navigation.search).get(requestedDestination),
+  )
+  // One that the reader may not use is left out without a word about it.
+  const requested = destinations.items.find(({ id }) => id === asked)
   const draft = useChoiceDraft({
     name: `Default telemetry of ${group.name}`,
     version,
     saved,
     // Without a default there is one reason to open this form.
-    start: { ...saved, target: 'destination' },
+    start: {
+      ...saved,
+      target: 'destination',
+      destinationId: requested?.id ?? saved.destinationId,
+    },
     onDirtyChange,
   })
   const { target, destinationId, signals } = draft.value
@@ -116,7 +129,13 @@ function Form({
       label="Default telemetry of the group"
       home={homeOf(group.id)}
       shown={shown}
-      draft={draft}
+      draft={{
+        ...draft,
+        resolve: (keep) => {
+          if (keep === 'server') setAsked(null)
+          draft.resolve(keep)
+        },
+      }}
       destinations={destinations}
       writes={writes}
       summaryTitle="Who it affects"
@@ -138,6 +157,12 @@ function Form({
       }}
       summary={
         <>
+          {before && requested && before.id !== requested.id && (
+            <div>
+              <dt>Default now</dt>
+              <dd>{before.destination}</dd>
+            </div>
+          )}
           {services.resource ? (
             effectOnServices(services.resource, before, after).map(({ title, names }) => (
               <div key={title}>

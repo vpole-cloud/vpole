@@ -15,6 +15,7 @@ import { TestAppShell } from '../../test/tenantAccess'
 import { overrideTenantAccess, withTenantAccess } from '../../test/tenantAccessFetch'
 import type { TenantRole } from '../../types'
 import { guideModule } from '../guide/GuideModule'
+import { telemetryArticle } from './article'
 import { GroupTelemetry } from './GroupTelemetry'
 import { GroupTelemetryForm } from './GroupTelemetryForm'
 import { telemetrySection } from './pages'
@@ -440,6 +441,21 @@ it('says that data came without the header, only for signals that are sent', asy
   )
   const more = [...container.querySelectorAll('a')].find((link) => link.textContent === 'Read more')
   expect(more?.getAttribute('href')).toBe('/guide/telemetry#the-header-of-vpole')
+  // The variable is not there for everybody, so the text says where the value is then.
+  expect(text()).toContain('add this one from OTEL_EXPORTER_OTLP_HEADERS.')
+  expect(text()).toContain(
+    'If the service has its own OTEL_EXPORTER_OTLP_ENDPOINT with the address of the collector of vPole, vPole does not set that variable.',
+  )
+  expect(text()).toContain('Remove your variable, and vPole sets both.')
+  expect(text()).toContain('vpole.resource_deployment.id in OTEL_RESOURCE_ATTRIBUTES')
+  const guide = JSON.stringify(await telemetryArticle.load())
+  for (const name of [
+    'x-vpole-deployment',
+    'OTEL_EXPORTER_OTLP_HEADERS',
+    'vpole.resource_deployment.id=',
+    'OTEL_RESOURCE_ATTRIBUTES',
+  ])
+    expect(guide).toContain(name)
   telemetry = { ...telemetry, ...own(main, { ...all, traces: false }) }
   await reread()
   expect(text()).toContain('About 1 log record since')
@@ -945,4 +961,63 @@ it('gives a group its first default', async () => {
     version: '"apps.0"',
     body: { delivery: { destinationId: 'main', signals: all } },
   })
+})
+
+it('starts with the destination that a link asks for, and saves it only on demand', async () => {
+  groupDefault = null
+  await open(`${groupForm}?destination=payments`)
+  expect(select().value).toBe('payments')
+  expect(facts()).not.toHaveProperty('Default now')
+  expect(writes()).toEqual([])
+  await save()
+  expect(writes()).toEqual([
+    {
+      method: 'PUT',
+      path: '/group-defaults/apps',
+      version: '"apps.0"',
+      body: { delivery: { destinationId: 'payments', signals: all } },
+    },
+  ])
+})
+
+it('says what the default is now when a link asks for another destination', async () => {
+  groupDefault = defaultOf({ signals: { ...all, traces: false } })
+  await open(`${groupForm}?destination=payments`)
+  expect(select().value).toBe('payments')
+  expect(option('Traces')?.checked).toBe(false)
+  expect(facts()['Default now']).toBe('main-otlp')
+  groupDefault = defaultOf({ destination: hidden, revision: 8 })
+  await reread()
+  expect(select().value).toBe('payments')
+  expect(facts()['Default now']).toBe('a destination in a group that you cannot see')
+})
+
+it.each(['unknown', 'payments'])(
+  'does not name a destination of a link that the reader may not use: %s',
+  async (id) => {
+    const access = accessFor('alpha', 'Member')
+    const use = 'pole/telemetry.destinations.use'
+    overrideTenantAccess('alpha', {
+      ...access,
+      resourceGroups: {
+        all: access.resourceGroups.all.filter((item) => item !== use),
+        groups: { apps: [use] },
+      },
+    })
+    await open(`${groupForm}?destination=${id}`)
+    expect(select().value).toBe('main')
+    expect(facts()).not.toHaveProperty('Default now')
+    expect(content().innerHTML).not.toContain(id)
+  },
+)
+
+it('forgets the destination of a link when the reader takes the saved default', async () => {
+  await open(`${groupForm}?destination=payments`)
+  await press(option('Traces'))
+  groupDefault = defaultOf({ revision: 8, signals: { ...all, logs: false } })
+  await reread()
+  expect(text()).toContain('Somebody else changed this choice')
+  await press(button('Use the saved choice'))
+  expect(select().value).toBe('main')
+  expect(facts()).not.toHaveProperty('Default now')
 })
