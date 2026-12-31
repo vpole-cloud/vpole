@@ -17,6 +17,7 @@ open Pole.Features.Postgres.Application.Lifecycle
 open Pole.Features.Postgres.Application.Mongo
 open Pole.Features.Postgres.Domain
 open Pole.Features.ResourceDeployments.Contracts
+open Pole.Features.ResourceGroups.Contracts
 open Pole.Mediator
 
 /// Ends the time in which a deleted cluster can be restored. The retention job then erases it.
@@ -42,6 +43,7 @@ type ErasePostgresHandler
         loadCluster: LoadPostgresClusterByName,
         reloadCluster: ReloadPostgresCluster,
         loadPlacement: LoadResourceDeployment,
+        recordRetention: RecordResourceRetention,
         storeOutboxWrites: StoreOutboxWrites,
         cleanupProofs: IGitLifecycleCleanupProofRecorder,
         transaction: PostgresCommandTransaction,
@@ -66,6 +68,18 @@ type ErasePostgresHandler
                 return Error(PostgresCommandChanges.refusal command.ExpectedVersions current.Id)
             else
                 do! PostgresCleanupProofs.recordDeletionStep cleanupProofs current erased session ct
+
+                do!
+                    recordRetention.Invoke(
+                        RecordResourceRetentionRequest(
+                            erased.TenantId,
+                            PostgresResourceDeployment.ResourceType,
+                            erased.Id,
+                            now
+                        ),
+                        session,
+                        ct
+                    )
 
                 do!
                     storeOutboxWrites.Invoke(

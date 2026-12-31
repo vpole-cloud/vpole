@@ -14,6 +14,7 @@ open Pole.Features.Postgres.Application.Creation
 open Pole.Features.Postgres.Application.Credentials
 open Pole.Features.Postgres.Domain
 open Pole.Features.ResourceDeployments.Contracts
+open Pole.Features.ResourceGroups.Contracts
 open Pole.Features.Secrets.Contracts
 
 type PostgresPreparation =
@@ -49,6 +50,7 @@ type PostgresProvisioning
         bootstrap: PostgresBootstrapInitializer,
         applyPlacements: RequestResourceDeploymentSetApply,
         persistUpdated: PersistUpdatedPostgresCluster,
+        recordRetention: RecordResourceRetention,
         git: IGitOwnership
     ) =
 
@@ -225,7 +227,24 @@ type PostgresProvisioning
             session: IClientSessionHandle,
             ct: CancellationToken
         ) =
-        store current (current.Restore nowUtc) target session ct
+        task {
+            match! store current (current.Restore nowUtc) target session ct with
+            | Error error -> return Error error
+            | Ok restored ->
+                do!
+                    recordRetention.Invoke(
+                        RecordResourceRetentionRequest(
+                            current.TenantId,
+                            PostgresResourceDeployment.ResourceType,
+                            current.Id,
+                            Nullable()
+                        ),
+                        session,
+                        ct
+                    )
+
+                return Ok restored
+        }
 
     /// The cluster already is what the command asks for. Only the owner may say so of a cluster of Git.
     member _.KeepAsync

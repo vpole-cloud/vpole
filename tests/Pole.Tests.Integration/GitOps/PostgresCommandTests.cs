@@ -20,6 +20,7 @@ using Pole.Features.Postgres.Application.ManagedDatabases;
 using Pole.Features.Postgres.Domain;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.Quotas.Domain;
+using Pole.Features.Quotas.Primitives;
 using Pole.Features.ResourceConnections.Application.Commands;
 using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Contracts;
@@ -268,6 +269,45 @@ public sealed class PostgresCommandTests(
         Saved(await SendAsync(Deletion(await ConfirmationAsync(cluster))));
         await EraseAsync();
         Assert.IsType<DeletingResourceConnection>((await ConnectionAsync()).Lifecycle);
+    }
+
+    /// <summary>The lists of a group read from the registration that a resource is deleted.</summary>
+    [Fact]
+    public async Task A_deleted_cluster_has_its_deadline_in_the_group_until_it_is_restored()
+    {
+        await PrepareAsync();
+        var cluster = await CreateAsync();
+        Assert.Null(await KeptUntilAsync());
+
+        Saved(await SendAsync(Deletion()));
+        Assert.Equal(await DeadlineAsync(), await KeptUntilAsync());
+
+        // The deletion gave the memory back, so the restore needs it again.
+        var quotas = Fixture.Database.GetCollection<TenantQuotaPolicy>("TenantQuotaPolicies");
+        await quotas.InsertOneAsync(
+            QuotaDomainFactory.CreatePolicy(
+                Data.TenantId,
+                QuotaDelta.Create([new QuotaValue(RamQuota.QuotaKey, 1)]),
+                DateTime.UtcNow));
+        Assert.True(Refused(await SendAsync(new RestorePostgres(Data.TenantId, Requested, null))).IsQuota);
+        Assert.Equal(await DeadlineAsync(), await KeptUntilAsync());
+
+        await quotas.DeleteManyAsync(FilterDefinition<TenantQuotaPolicy>.Empty);
+        Saved(await SendAsync(new RestorePostgres(Data.TenantId, Requested, null)));
+        Assert.Null(await KeptUntilAsync());
+
+        Saved(await SendAsync(Deletion()));
+        Saved(await SendAsync(new ErasePostgres(Data.TenantId, Requested, null)));
+        Assert.Equal(await DeadlineAsync(), await KeptUntilAsync());
+        Assert.True(await KeptUntilAsync() <= DateTime.UtcNow);
+
+        async Task<DateTime?> KeptUntilAsync() =>
+            (await DbContext.ResourceRegistrations.Find(item => item.ResourceId == cluster.Id).SingleAsync())
+            .KeptUntilUtc;
+
+        async Task<DateTime> DeadlineAsync() => Assert
+            .IsType<DeletingPostgresClusterLifecycle>((await ClusterAsync(Requested)).Lifecycle)
+            .DeletionDeadlineUtc;
     }
 
     /// <summary>A deleted cluster keeps its placement, so only its owner can say that nothing may start at it.</summary>

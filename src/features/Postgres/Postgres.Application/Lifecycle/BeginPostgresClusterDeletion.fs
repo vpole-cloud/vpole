@@ -44,6 +44,7 @@ type MongoBeginPostgresClusterDeletion
         git: IGitOwnership,
         ensureBindingsRemovable: EnsureConsumerSecretBindingRemoval,
         databaseGuard: PostgresManagedDatabaseGuard,
+        recordRetention: RecordResourceRetention,
         storeOutboxWrites: StoreOutboxWrites
     ) =
     let revisionConflict clusterId : PostgresOutcome<unit, PostgresClusterDeletionConflict> =
@@ -140,6 +141,18 @@ type MongoBeginPostgresClusterDeletion
                                         if persisted.ModifiedCount <> 1L then
                                             return revisionConflict current.Id
                                         else
+                                            do!
+                                                recordRetention.Invoke(
+                                                    RecordResourceRetentionRequest(
+                                                        current.TenantId,
+                                                        PostgresResourceDeployment.ResourceType,
+                                                        current.Id,
+                                                        keptUntil
+                                                    ),
+                                                    session,
+                                                    cancellationToken
+                                                )
+
                                             // A placement that still waits for its namespace publishes nothing on a stop.
                                             do!
                                                 storeOutboxWrites.Invoke(
