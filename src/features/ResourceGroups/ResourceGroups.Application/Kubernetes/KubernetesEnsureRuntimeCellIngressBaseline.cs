@@ -27,7 +27,7 @@ internal sealed class KubernetesEnsureRuntimeCellIngressBaseline(
             return new RuntimeCellIngressBaselinePlacementMismatch(runtimeCellId);
 
         if (!cell.ServesObservedGeneration)
-            return new RuntimeCellIngressBaselineNotReady(runtimeCellId);
+            return new RuntimeCellIngressBaselineNotReady(runtimeCellId, cell.FailedOnlyWithoutAnswer);
 
         var result = await ensureNamespace(cell, cancellationToken);
         return result switch
@@ -35,7 +35,9 @@ internal sealed class KubernetesEnsureRuntimeCellIngressBaseline(
             Unit => new RuntimeCellIngressBaselineReady(),
             RuntimeCellNamespaceOwnershipConflict => new RuntimeCellIngressBaselineNamespaceOwnershipConflict(
                 runtimeCellId),
-            RuntimeCellNamespaceUnavailable => new RuntimeCellIngressBaselineNamespaceUnavailable(runtimeCellId),
+            RuntimeCellNamespaceUnavailable failure => new RuntimeCellIngressBaselineNamespaceUnavailable(
+                runtimeCellId,
+                failure.ClusterDidNotAnswer),
             RuntimeCellDeploymentTargetUnavailable targetUnavailable => targetUnavailable.Reason switch
             {
                 DeploymentTargetUnavailableReason.NotFound => new RuntimeCellIngressBaselineTargetNotFound(
@@ -50,7 +52,9 @@ internal sealed class KubernetesEnsureRuntimeCellIngressBaseline(
             },
             RuntimeCellNetworkPolicyOwnershipConflict => new RuntimeCellIngressBaselinePolicyOwnershipConflict(
                 runtimeCellId),
-            RuntimeCellNetworkPolicyUnavailable => new RuntimeCellIngressBaselinePolicyUnavailable(runtimeCellId),
+            RuntimeCellNetworkPolicyUnavailable failure => new RuntimeCellIngressBaselinePolicyUnavailable(
+                runtimeCellId,
+                failure.ClusterDidNotAnswer),
         };
     }
 }

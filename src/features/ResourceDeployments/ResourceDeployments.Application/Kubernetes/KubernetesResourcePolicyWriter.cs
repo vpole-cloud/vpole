@@ -23,6 +23,9 @@ internal enum ResourcePolicyWriteOutcome
     PlacementMismatch,
     OwnershipConflict,
     Unavailable,
+
+    /// <summary>The cluster did not answer, and no difference of the policy was seen before that.</summary>
+    NoAnswer,
 }
 
 /// <param name="Policy">The policy to write, carrying the target revision that it was resolved from.</param>
@@ -93,6 +96,10 @@ internal sealed class KubernetesResourcePolicyWriter(
                 null => throw new InvalidOperationException("The ingress baseline returned no outcome."),
                 RuntimeCellIngressBaselineReady => null,
                 RuntimeCellIngressBaselinePlacementMismatch => ResourcePolicyWriteOutcome.PlacementMismatch,
+                RuntimeCellIngressBaselineNotReady { ClusterDidNotAnswer: true }
+                    or RuntimeCellIngressBaselineNamespaceUnavailable { ClusterDidNotAnswer: true }
+                    or RuntimeCellIngressBaselinePolicyUnavailable { ClusterDidNotAnswer: true } =>
+                    ResourcePolicyWriteOutcome.NoAnswer,
                 RuntimeCellIngressBaselineNotReady or RuntimeCellIngressBaselineNamespaceOwnershipConflict
                     or RuntimeCellIngressBaselineNamespaceUnavailable
                     or RuntimeCellIngressBaselinePolicyOwnershipConflict or RuntimeCellIngressBaselinePolicyUnavailable
@@ -104,6 +111,8 @@ internal sealed class KubernetesResourcePolicyWriter(
                 return failure;
         }
 
+        // Once the policy was seen to be missing or different, a lost connection does not excuse that.
+        var needsRepair = false;
         try
         {
             var kubernetes = await kubernetesClientProvider.GetAsync(identity.DeploymentTargetId, cancellationToken);
@@ -117,6 +126,7 @@ internal sealed class KubernetesResourcePolicyWriter(
                 var created = mayBeMissing ? null : await TryCreateClosedAsync(kubernetes, desired, cancellationToken);
                 if (created is not null)
                 {
+                    needsRepair = true;
                     if (!await StillCurrentAsync(identity, closing, targetRevision, allowTraffic, cancellationToken))
                     {
                         await RemoveIfDeletedAsync(kubernetes, identity, created, cancellationToken);
@@ -143,6 +153,7 @@ internal sealed class KubernetesResourcePolicyWriter(
                     {
                         if (mayBeMissing)
                             return ResourcePolicyWriteOutcome.Applied;
+                        needsRepair = true;
                         continue;
                     }
 
@@ -157,6 +168,7 @@ internal sealed class KubernetesResourcePolicyWriter(
                         return ResourcePolicyWriteOutcome.StaleRevision;
                     if (stored.Matches(desired))
                         return ResourcePolicyWriteOutcome.Applied;
+                    needsRepair = true;
                 }
 
                 try
@@ -183,21 +195,12 @@ internal sealed class KubernetesResourcePolicyWriter(
         {
             return ResourcePolicyWriteOutcome.Unavailable;
         }
-        catch (HttpOperationException)
+        catch (Exception exception) when (exception is HttpOperationException or HttpRequestException or JsonException
+                                              or OperationCanceledException)
         {
-            return ResourcePolicyWriteOutcome.Unavailable;
-        }
-        catch (HttpRequestException)
-        {
-            return ResourcePolicyWriteOutcome.Unavailable;
-        }
-        catch (JsonException)
-        {
-            return ResourcePolicyWriteOutcome.Unavailable;
-        }
-        catch (OperationCanceledException)
-        {
-            return ResourcePolicyWriteOutcome.Unavailable;
+            return !needsRepair && KubernetesAnswer.IsMissing(exception)
+                ? ResourcePolicyWriteOutcome.NoAnswer
+                : ResourcePolicyWriteOutcome.Unavailable;
         }
 
         return ResourcePolicyWriteOutcome.Unavailable;

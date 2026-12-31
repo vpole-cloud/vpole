@@ -53,6 +53,10 @@ public static class ResourcePlacementReferenceOwnerTypes
     public const string RuntimeCell = "RuntimeCell";
 }
 
+/// <summary>
+///     A runtime cell. With <paramref name="FailedOnlyWithoutAnswer" />, a cell that is not ready was ready before, and
+///     since then its checks only got no answer from the cluster.
+/// </summary>
 public sealed record ResourcePlacement(
     string ResourceGroupId,
     string IsolationScopeId,
@@ -60,7 +64,8 @@ public sealed record ResourcePlacement(
     string DeploymentTargetId,
     string KubernetesNamespace,
     long RuntimeCellGeneration,
-    ResourcePlacementState State
+    ResourcePlacementState State,
+    bool FailedOnlyWithoutAnswer = false
 );
 
 public enum ResourcePlacementState

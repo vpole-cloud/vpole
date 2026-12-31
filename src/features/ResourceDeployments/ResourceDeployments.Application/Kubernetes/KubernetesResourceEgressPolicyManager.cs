@@ -51,7 +51,9 @@ internal sealed class KubernetesResourceEgressPolicyManager(
                                               (exception is OperationCanceledException &&
                                                   !cancellationToken.IsCancellationRequested))
             {
-                return new ResourceEgressPolicyNotApplied(OwnershipConflict: false);
+                return new ResourceEgressPolicyNotApplied(
+                    OwnershipConflict: false,
+                    KubernetesAnswer.IsMissing(exception));
             }
 
             if (apiServer.Count == 0)
@@ -84,7 +86,9 @@ internal sealed class KubernetesResourceEgressPolicyManager(
             ResourcePolicyWriteOutcome.Applied when missing is not null =>
                 new ResourceEgressPolicyDestinationUnavailable(missing),
             ResourcePolicyWriteOutcome.Applied => new ResourceEgressPolicyApplied(),
-            _ => new ResourceEgressPolicyNotApplied(written == ResourcePolicyWriteOutcome.OwnershipConflict),
+            _ => new ResourceEgressPolicyNotApplied(
+                written == ResourcePolicyWriteOutcome.OwnershipConflict,
+                written == ResourcePolicyWriteOutcome.NoAnswer),
         };
     }
 }

@@ -168,15 +168,23 @@ public sealed class RuntimeCellLifecyclePersistence(
                 failureMessage,
                 IsConclusive(outcome),
                 attemptedAtUtc,
-                retryNotBeforeUtc)
+                retryNotBeforeUtc,
+                ClusterDidNotAnswer(outcome))
             : runtimeCell.MarkFailed(
                 generation,
                 RuntimeCellOperation.Reconciliation,
                 failureCode,
                 failureMessage,
                 attemptedAtUtc,
-                retryNotBeforeUtc);
+                retryNotBeforeUtc,
+                ClusterDidNotAnswer(outcome));
     }
+
+    private static bool ClusterDidNotAnswer(RuntimeCellEnsureOutcome outcome) => outcome is
+        RuntimeCellNamespaceUnavailable { ClusterDidNotAnswer: true } or RuntimeCellNetworkPolicyUnavailable
+        {
+            ClusterDidNotAnswer: true,
+        };
 
     /// <summary>
     ///     Whether the check got a clear answer that the cell must not be used: its namespace or policy belongs to

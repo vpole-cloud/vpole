@@ -105,7 +105,8 @@ internal sealed class MongoRequestExactResourceDeploymentApply(
             runtimeCell.State == ResourcePlacementState.Ready,
             timeProvider.GetUtcNow().UtcDateTime,
             request.ResourceRevision,
-            request.FixedReplicas);
+            request.FixedReplicas,
+            runtimeCell.FailedOnlyWithoutAnswer);
         return await ResourceDeploymentMutationSupport.ReplaceAndEnqueueAsync(
             resourceDeployments,
             storeOutboxWrites,

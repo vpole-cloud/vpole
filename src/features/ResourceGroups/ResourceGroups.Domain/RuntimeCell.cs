@@ -7,6 +7,12 @@ using Pole.Multitenancy.Primitives;
 
 namespace Pole.Features.ResourceGroups.Domain;
 
+/// <summary>A namespace with its network rules, where the resources of one isolation scope run.</summary>
+/// <remarks>
+///     <c>OnlyMissingAnswersSinceReady</c>: since the cell was last ready, every failed check only got no answer from the
+///     cluster. Another failure clears it until the next success. It is false for a cell that was never ready or was
+///     stored without the value.
+/// </remarks>
 public sealed record RuntimeCell(
     [property: BsonId]
     [property: BsonRepresentation(BsonType.ObjectId)]
@@ -25,7 +31,9 @@ public sealed record RuntimeCell(
     int ConsecutiveFailures,
     RuntimeCellState State,
     DateTime CreatedAtUtc,
-    DateTime UpdatedAtUtc
+    DateTime UpdatedAtUtc,
+    [property: BsonDefaultValue(false)]
+    bool OnlyMissingAnswersSinceReady
 ) : IResourceGroupOwned
 {
     /// <summary>How many verifications in a row must fail without a clear answer before the cell stops serving.</summary>
@@ -38,6 +46,13 @@ public sealed record RuntimeCell(
     public bool ServesObservedGeneration =>
         ObservedGeneration == DesiredGeneration && State.Generation == DesiredGeneration &&
         State is ReadyRuntimeCellState or VerifyingRuntimeCellState;
+
+    /// <summary>
+    ///     Whether the cell stopped serving, or is established again, only because the cluster did not answer. Its
+    ///     network rules were in place at the last answer.
+    /// </summary>
+    public bool FailedOnlyWithoutAnswer => OnlyMissingAnswersSinceReady && State is
+        ProvisioningRuntimeCellState or FailedRuntimeCellState { Operation: RuntimeCellOperation.Reconciliation };
 
     public RuntimeCell MarkReady(long expectedGeneration, DateTime readyAtUtc)
     {
@@ -58,6 +73,7 @@ public sealed record RuntimeCell(
         {
             ObservedGeneration = expectedGeneration,
             ConsecutiveFailures = 0,
+            OnlyMissingAnswersSinceReady = true,
             State = new ReadyRuntimeCellState(expectedGeneration, normalizedReadyAtUtc),
             UpdatedAtUtc = normalizedReadyAtUtc,
         };
@@ -69,7 +85,8 @@ public sealed record RuntimeCell(
         string failureCode,
         string failureMessage,
         DateTime attemptedAtUtc,
-        DateTime retryNotBeforeUtc)
+        DateTime retryNotBeforeUtc,
+        bool clusterDidNotAnswer = false)
     {
         var activeState = CurrentState(expectedGeneration);
         if (!MatchesOperation(activeState, operation))
@@ -89,6 +106,7 @@ public sealed record RuntimeCell(
         return this with
         {
             ConsecutiveFailures = checked(ConsecutiveFailures + 1),
+            OnlyMissingAnswersSinceReady = OnlyMissingAnswersSinceReady && clusterDidNotAnswer,
             State = new FailedRuntimeCellState(
                 expectedGeneration,
                 operation,
@@ -133,7 +151,8 @@ public sealed record RuntimeCell(
         string failureMessage,
         bool conclusive,
         DateTime attemptedAtUtc,
-        DateTime retryNotBeforeUtc)
+        DateTime retryNotBeforeUtc,
+        bool clusterDidNotAnswer = false)
     {
         var verifying = CurrentState<VerifyingRuntimeCellState>(expectedGeneration);
         var failed = MarkFailed(
@@ -142,7 +161,8 @@ public sealed record RuntimeCell(
             failureCode,
             failureMessage,
             attemptedAtUtc,
-            retryNotBeforeUtc);
+            retryNotBeforeUtc,
+            clusterDidNotAnswer);
         if (conclusive || failed.ConsecutiveFailures >= VerificationAttempts)
             return failed;
 
@@ -367,7 +387,8 @@ public static class RuntimeCellFactory
             ConsecutiveFailures: 0,
             new ProvisioningRuntimeCellState(initialGeneration, createdAtUtc),
             createdAtUtc,
-            createdAtUtc);
+            createdAtUtc,
+            OnlyMissingAnswersSinceReady: false);
     }
 
     public sealed record CreateOptions(

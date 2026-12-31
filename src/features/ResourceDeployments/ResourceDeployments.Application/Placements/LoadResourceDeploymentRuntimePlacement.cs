@@ -74,7 +74,8 @@ internal sealed class MongoLoadResourceDeploymentRuntimePlacement(
         },
         deployment.DesiredOperation.ToContractOperation(),
         deployment.IsolationScopeId,
-        deployment.ServesAppliedGeneration);
+        deployment.ServesAppliedGeneration,
+        deployment.KeepsServingWithoutAnswer);
 
     private static ResourceDeploymentComputeConfiguration
         ToContract(ResolvedComputeConfiguration compute, string deploymentTargetId) => new(

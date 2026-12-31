@@ -75,7 +75,15 @@ internal sealed class RecoverResourceDeploymentOperation(
                         session: transaction.Session,
                         cancellationToken: ct);
                     if (runtimeCell?.State != ResourcePlacementState.Ready)
+                    {
+                        if (current.KeepsServingWithoutAnswer && runtimeCell is not { FailedOnlyWithoutAnswer: true })
+                            await resourceDeployments.ReplaceOneAsync(
+                                transaction.Session,
+                                ResourceDeploymentFilters.ForRecoveryAtRevision(current),
+                                current.StopServingWithoutAnswer(now),
+                                cancellationToken: ct);
                         return transaction.Commit(0L);
+                    }
 
                     return transaction.Commit(
                         await PersistRecoveryAsync(

@@ -145,20 +145,17 @@ public sealed partial class FakeKubernetesApi
     /// <summary>
     /// Fails matching requests in transport, as an unreachable API server would; state does not change.
     /// </summary>
-    public void Disconnect(Func<FakeKubernetesRequest, bool>? match = null, int times = int.MaxValue)
+    public void Disconnect(Func<FakeKubernetesRequest, bool>? match = null, int times = int.MaxValue) => Break(
+        match ?? (_ => true),
+        () => new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused (fake-kubernetes.test:80)"),
+        times);
+
+    /// <summary>Fails matching requests in transport with a new <paramref name="failure"/>; state does not change.</summary>
+    public void Break(Func<FakeKubernetesRequest, bool> match, Func<Exception> failure, int times = int.MaxValue)
     {
-        var failure = new HttpRequestException(
-            HttpRequestError.ConnectionError,
-            "Connection refused (fake-kubernetes.test:80)");
         lock (_lock)
             _interceptions.Add(
-                new Interception(
-                    match ?? (_ => true),
-                    FakeKubernetesGatePoint.BeforeHandling,
-                    times,
-                    null,
-                    null,
-                    failure));
+                new Interception(match, FakeKubernetesGatePoint.BeforeHandling, times, null, null, failure));
     }
 
     /// <summary>Sets the text returned for the pod's log subresource.</summary>
@@ -348,7 +345,7 @@ public sealed partial class FakeKubernetesApi
         while (Take(request, FakeKubernetesGatePoint.BeforeHandling) is { } before)
         {
             if (before.Failure is { } failure)
-                throw failure;
+                throw failure();
             if (before.Response is { } injected)
                 return request.Answer(injected);
             await before.Gate!.PassAsync(cancellationToken);
@@ -502,7 +499,7 @@ public sealed partial class FakeKubernetesApi
         int Remaining,
         FakeKubernetesResponse? Response,
         FakeKubernetesGate? Gate,
-        Exception? Failure
+        Func<Exception>? Failure
     );
 
     private sealed class Handler(

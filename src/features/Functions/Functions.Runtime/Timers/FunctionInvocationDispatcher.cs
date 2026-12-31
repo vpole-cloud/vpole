@@ -270,14 +270,7 @@ public sealed class FunctionInvocationDispatcher(
                     cancellationToken: admissionOwnership.Token);
                 if (resolvedPlacement is not FunctionResourcePlacement placement)
                 {
-                    await DeferDispatchAsync(
-                        invocation,
-                        FunctionInvocationError.Create(
-                            "function_placement_unavailable",
-                            "The Function placement is temporarily unavailable.",
-                            retryable: true),
-                        RetryDelay(invocation, revision),
-                        cancellationToken);
+                    await DeferForPlacementAsync(invocation, revision, cancellationToken);
                     return;
                 }
 
@@ -289,6 +282,12 @@ public sealed class FunctionInvocationDispatcher(
                 snapshot = endpointRegistry.GetSnapshot(service);
                 if (!snapshot.HasReadyEndpoints || admission.RequiresActivationFence)
                 {
+                    if (placement.RunningPodsOnly)
+                    {
+                        await DeferForPlacementAsync(invocation, revision, cancellationToken);
+                        return;
+                    }
+
                     var activation = await activator.EnsureActiveAsync(
                         subject,
                         admissionOwnership.Token,
@@ -611,6 +610,18 @@ public sealed class FunctionInvocationDispatcher(
             now);
         await SaveTransitionAsync(invocation, deferred, meter: null, cancellationToken);
     }
+
+    private Task DeferForPlacementAsync(
+        FunctionInvocation invocation,
+        FunctionRevision revision,
+        CancellationToken cancellationToken) => DeferDispatchAsync(
+        invocation,
+        FunctionInvocationError.Create(
+            "function_placement_unavailable",
+            "The Function placement is temporarily unavailable.",
+            retryable: true),
+        RetryDelay(invocation, revision),
+        cancellationToken);
 
     /// <summary>
     ///     No pod answered or became ready. Normally the run just waits. A revision that was replaced longer than the
