@@ -82,7 +82,8 @@ internal sealed class MongoResourceRegistrationReads(
         registration.DisplayName,
         registration.OwningPluginId,
         registration.CreatedAtUtc,
-        registration.UpdatedAtUtc);
+        registration.UpdatedAtUtc,
+        registration.KeptUntilUtc);
 
     public async Task<ResourceRegistrationPage> LoadPageAsync(
         ResourceRegistrationPageQuery query,

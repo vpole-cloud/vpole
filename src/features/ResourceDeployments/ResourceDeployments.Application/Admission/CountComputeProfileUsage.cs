@@ -5,13 +5,15 @@ using MongoDB.Driver;
 using Pole.Features.ResourceDeployments.Application.Mongo;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
+using Pole.Features.ResourceGroups.Contracts;
+using Pole.Workloads;
 
 namespace Pole.Features.ResourceDeployments.Application.Admission;
 
 /// <summary>Counts what <see cref="MongoEnsureProfileUnreferenced" /> would refuse a deletion for.</summary>
 internal sealed class MongoCountComputeProfileUsage(
     IMongoCollection<ResourceDeployment> resourceDeployments,
-    IEnumerable<IDeletedResourceFinder> deletedResources
+    LoadRegisteredResources loadRegisteredResources
 )
 {
     public async Task<ComputeProfileUsage> InvokeAsync(
@@ -35,14 +37,21 @@ internal sealed class MongoCountComputeProfileUsage(
                 placement.DesiredOperation == ResourceDeploymentOperation.Delete))
             .Select(resource => resource.Key)
             .ToHashSet();
-        foreach (var finder in deletedResources)
+        // The placement of a deleted resource that is still kept looks like any other. Its registration says so.
+        foreach (var tenant in placements.GroupBy(placement => placement.TenantId))
         {
-            var type = finder.ResourceType.Value;
-            var ids = resources.Where(resource => resource.Key.ResourceType == type)
-                .Select(resource => resource.Key.ResourceId)
-                .ToList();
-            if (ids.Count > 0)
-                deleted.UnionWith((await finder.FindAsync(ids, cancellationToken)).Select(id => (type, id)));
+            var registered = await loadRegisteredResources(
+                new LoadRegisteredResourcesRequest(
+                    tenant.Key,
+                    tenant.Select(placement => new RegisteredResourceIdentity(
+                            ResourceTypeId.Create(placement.ResourceType),
+                            placement.ResourceId))
+                        .Distinct()
+                        .ToList()),
+                cancellationToken);
+            deleted.UnionWith(
+                registered.Where(resource => resource.KeptUntilUtc is not null)
+                    .Select(resource => (resource.ResourceTypeId.Value, resource.ResourceId)));
         }
 
         return new(

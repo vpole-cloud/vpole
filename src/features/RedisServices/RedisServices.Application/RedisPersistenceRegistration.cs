@@ -24,7 +24,6 @@ public static class RedisPersistenceRegistration
             serviceProvider.GetRequiredService<IMongoDatabase>().GetCollection<Redis>(RedisCollectionName));
         services.AddScoped<IResourceConnectionDestinationCapability, MongoLoadRedisConnectionEndpoints>();
         services.AddScoped<IResourceConnectionDestinationNameCapability, MongoLoadRedisConnectionEndpoints>();
-        services.AddScoped<IDeletedResourceFinder, MongoFindDeletedRedis>();
         services.AddScoped<RedisDeclarationPlanner>();
         services.AddScoped<RedisDeclarationReferences>();
         services.AddScoped<RedisDeclarationExecution>();
