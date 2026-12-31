@@ -278,7 +278,7 @@ it('names a problem of the current instances once', () => {
   const broken = pod({ ready: false, reasons: ['ImageRunsAsRoot'] })
   const earlier = pod({ ready: false, currentGeneration: false, reasons: ['CrashLoopBackOff'] })
   expect(instanceProblems(observed([broken, broken, earlier]))).toEqual([
-    expect.stringContaining('The image runs as root'),
+    expect.stringMatching(/^The image runs as root.* Set a User ID above 0/),
   ])
 })
 

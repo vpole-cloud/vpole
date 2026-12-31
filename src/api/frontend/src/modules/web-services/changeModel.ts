@@ -4,8 +4,8 @@
 import { fieldName, fromTo } from '../audit/fields'
 import type { ResourcePlacement, WorkloadObservation } from '../operations/types'
 import { deploymentStatus, podErrors } from '../operations/deploymentStatus'
+import { instanceReason } from './instanceReasons'
 import type { ProbeConfig } from './types'
-import { workloadReason } from '../../ui/workloadReasons'
 import type { ChangeStep, RollbackAvailability, WebServiceChange } from './changeTypes'
 
 type Observed = Extract<WorkloadObservation, { kind: 'Observed' }>
@@ -177,7 +177,7 @@ export const instanceProblems = (observed: Observed | null) => [
     (observed?.pods ?? [])
       .filter((pod) => pod.currentGeneration)
       .flatMap(podErrors)
-      .map(workloadReason),
+      .map(instanceReason),
   ),
 ]
 

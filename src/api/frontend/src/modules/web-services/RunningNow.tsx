@@ -9,7 +9,6 @@ import { Button, Notice } from '../../ui/components'
 import { CopyFact } from '../../ui/CopyButton'
 import { RelativeTime } from '../../ui/RelativeTime'
 import { RunningInstances } from '../../ui/RunningInstances'
-import { workloadReason } from '../../ui/workloadReasons'
 import type { ObservedPods } from '../operations/useObservedPods'
 import {
   changeTitle,
@@ -27,6 +26,7 @@ import {
 import { fetchWebServiceChange, fetchWebServiceChanges } from './changesApi'
 import type { WebServiceChange } from './changeTypes'
 import { imageAddress } from './imageModel'
+import { instanceReason } from './instanceReasons'
 import type { WebService } from './types'
 import { useRelease } from './useRelease'
 import { ServiceSource } from './ServiceSource'
@@ -85,7 +85,11 @@ export function RunningNow({
   return (
     <section className="panel" aria-label="Running now">
       <h2 className="panel__title">Running now</h2>
-      {started ? <RunningInstances pods={pods} /> : <p>This service does not run yet.</p>}
+      {started ? (
+        <RunningInstances pods={pods} explain={instanceReason} />
+      ) : (
+        <p>This service does not run yet.</p>
+      )}
       {top && !top.release && <NewerBuild service={service} change={top} first={!newest} />}
       {newest && <NewestRelease service={service} change={newest} now={now} />}
       {earlier.unknown && (
@@ -136,7 +140,7 @@ export function RunningNow({
       </dl>
       {observed?.events.map((event, index) => (
         <p key={`${event.reason}:${index}`} className="field__hint">
-          Warning: {workloadReason(event.reason)}, {event.count}{' '}
+          Warning: {instanceReason(event.reason)}, {event.count}{' '}
           {event.count === 1 ? 'time' : 'times'}
           {event.lastSeenAtUtc && (
             <>

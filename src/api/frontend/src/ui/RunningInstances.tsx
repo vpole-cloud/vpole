@@ -14,7 +14,13 @@ import {
 } from './workloadReasons'
 
 /** The observed pods as numbered instances. Pod names and numbers belong to the deployment details. */
-export function RunningInstances({ pods }: { pods: ObservedPods }) {
+export function RunningInstances({
+  pods,
+  explain = workloadReason,
+}: {
+  pods: ObservedPods
+  explain?: (code: string) => string
+}) {
   const observed = pods.current
   if (!observed) return <NotObserved pods={pods} />
   const names = inInstanceOrder(observed.pods)
@@ -41,7 +47,7 @@ export function RunningInstances({ pods }: { pods: ObservedPods }) {
                 {word}
               </span>
               {error && kubernetesReason(error) && <span>{kubernetesReason(error)}</span>}
-              {error && <span>{workloadReason(error)}</span>}
+              {error && <span>{explain(error)}</span>}
             </li>
           )
         })}
