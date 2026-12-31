@@ -75,8 +75,8 @@ The grain is keyed by `(tenantId, functionAppId, revisionId)` and coordinates:
 
 Short-lived admission counters are held by the active grain and protected by leases. Durable
 activation, quiescing, scaling, generation, and recovery state uses an Orleans Mongo grain-storage
-provider. After reactivation, a recovery grace period prevents scale-down while prior admissions
-and external writes may still be unknown.
+provider. When a coordinator is loaded again, a recovery grace period prevents scale-down while prior admissions
+and external writes may still be unknown. The first activation of a new revision has no such period.
 
 The distributed grain directory gives one active grain owner. Persistent intents and fencing make
 external Kubernetes changes recoverable if that owner or a `Pole.Server` instance fails midway.
@@ -230,6 +230,12 @@ how long ago that was, and checks it again when the scaler wants to close admiss
 A coordinator that was loaded again, for example after its server stopped, does not know the last call. It counts from
 its own start, as if a call had just ended. So a restart can delay a stop but never cause one. It also stops nothing for
 `Functions:Coordination:RecoveryGraceSeconds` (300 seconds).
+
+This recovery grace applies only to a coordinator that was loaded again. A new revision had no earlier calls, so without
+calls it stops after its own `scaleDownDelaySeconds`. The coordinator recognizes a new revision by its missing stored
+state, and stores the state at once, because calls alone never do. The next activation finds it and sets the grace. A
+revision whose state was lost, or was never stored by an earlier version, counts as new for that one activation: it still
+waits for its delay, and the scaler still asks its Pods for running calls.
 
 A revision that is called more often than its delay keeps all its instances, also the additional ones of an earlier peak.
 
