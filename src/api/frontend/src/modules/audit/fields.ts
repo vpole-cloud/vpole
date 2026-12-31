@@ -53,6 +53,7 @@ const fields: Record<string, readonly [name: string, format?: Format]> = {
   accountType: ['account type'],
   allowedResourceTypes: ['allowed resource types'],
   architecture: ['architecture'],
+  args: ['arguments'],
   'autoscaling.maxReplicas': ['largest number of instances'],
   'autoscaling.metric': ['scaling metric'],
   'autoscaling.minReplicas': ['smallest number of instances'],
@@ -60,6 +61,7 @@ const fields: Record<string, readonly [name: string, format?: Format]> = {
   backupId: ['copy'],
   branch: ['branch'],
   bucket: ['bucket'],
+  command: ['command'],
   commit: ['commit'],
   computeProfile: ['compute profile'],
   connectionEnvironmentReferences: ['variables from connections'],
@@ -185,6 +187,7 @@ const fields: Record<string, readonly [name: string, format?: Format]> = {
   'tls.certificate': ['certificate'],
   tokenName: ['token'],
   user: ['given to'],
+  userId: ['user ID'],
   version: ['version'],
 }
 

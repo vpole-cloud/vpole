@@ -74,7 +74,10 @@ internal static class WebServicesEventExtensions
             spec.Autoscaling?.ToSnapshot(),
             spec.Probes.ToSnapshot(),
             spec.InternetAccess,
-            spec.Metrics is { } metrics ? new WebServiceMetricsSnapshot(metrics.Port, metrics.Path) : null);
+            spec.Metrics is { } metrics ? new WebServiceMetricsSnapshot(metrics.Port, metrics.Path) : null,
+            spec.Command?.Values,
+            spec.Args?.Values,
+            spec.UserId);
     }
 
     extension(WebServiceSpecSnapshot spec)
@@ -85,7 +88,10 @@ internal static class WebServicesEventExtensions
             spec.Autoscaling?.ToDomain(),
             spec.Probes.ToDomain(),
             spec.InternetAccess,
-            spec.Metrics is { } metrics ? new WebServiceMetrics(metrics.Port, metrics.Path) : null);
+            spec.Metrics is { } metrics ? new WebServiceMetrics(metrics.Port, metrics.Path) : null,
+            spec.Command is { } command ? new ProcessArguments(command) : null,
+            spec.Args is { } args ? new ProcessArguments(args) : null,
+            spec.UserId);
     }
 
     extension(WebServiceExposure exposure)

@@ -27,8 +27,14 @@ public sealed record ProcessArguments(
         return hash.ToHashCode();
     }
 
-    /// <summary>Whether a process can start with these values. The operating system ends an argument at a null character.</summary>
+    /// <summary>Whether these values name a program first and a process can start with them.</summary>
+    public static bool IsValidCommand(IReadOnlyCollection<string>? values) =>
+        AreValid(values) && !string.IsNullOrWhiteSpace(values!.First());
+
+    /// <summary>
+    ///     Whether a process can take these values. The operating system ends an argument at a null character, and
+    ///     Kubernetes reads an empty list as no list.
+    /// </summary>
     public static bool AreValid(IReadOnlyCollection<string>? values) => values is { Count: > 0 and <= MaximumCount } &&
-        !string.IsNullOrWhiteSpace(values.First()) &&
         values.All(value => value is { Length: <= MaximumLength } && !value.Contains('\0'));
 }

@@ -39,6 +39,7 @@ import {
 import { invalidateWebServiceState } from './invalidate'
 import { HealthCheckFields, type CheckFields } from './HealthCheckFields'
 import { serviceWork } from './serviceWork'
+import { StartFields } from './StartFields'
 import { isConnectedPortRefusal, isVariablesRefusal, settingRefusal } from './settingErrors'
 import type { PortMapping, WebService } from './types'
 import { useSourceBuildsManager } from './useSourceBuilds'
@@ -51,6 +52,9 @@ import { WebServiceSource } from './WebServiceSource'
 const advancedSettings: SettingName[] = [
   'servicePort',
   'portName',
+  'command',
+  'args',
+  'userId',
   ...probeNames.flatMap((probe) =>
     (['Kind', 'Path', 'Port', 'Command'] as const).map((part) => `${probe}${part}` as const),
   ),
@@ -208,7 +212,11 @@ export function WebServiceConfiguration({
     if (!canConfigure)
       return (
         <ReadOnlySetting key={label} label={label}>
-          {lines ? <code className="command-lines">{value}</code> : value || 'None'}
+          {lines && value ? (
+            <code className="command-lines">{value}</code>
+          ) : (
+            value || (/^(command|args|userId)$/.test(name) ? 'From the image' : 'None')
+          )}
         </ReadOnlySetting>
       )
     const error = errorOf(names)
@@ -598,8 +606,19 @@ export function WebServiceConfiguration({
         onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
       >
         <summary>
-          <h2>Advanced: health check{settings.listens && ', ports'}</h2>
+          <h2>Advanced: start, health check{settings.listens && ', ports'}</h2>
         </summary>
+        <SettingsSection
+          title="Start"
+          description="What an instance runs, and as which user. The image decides about what is empty."
+        >
+          <StartFields
+            spec={service.spec}
+            settings={settings}
+            canEdit={canConfigure}
+            fields={{ text }}
+          />
+        </SettingsSection>
         <SettingsSection
           title="Health check"
           description="An instance is ready while its check succeeds. An instance whose check keeps failing is restarted."

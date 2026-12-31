@@ -1262,7 +1262,10 @@ public sealed class WebServiceResourceDeploymentAdapterTests
                     WebServiceTestData.HttpCheck("/health", "8080"),
                     WebServiceTestData.HttpCheck("/health", "8080")),
                 InternetAccess: false,
-                Metrics: null),
+                Metrics: null,
+                Command: null,
+                Args: null,
+                UserId: null),
             exposure: WebServiceExposure.Create(WebServiceExposureMode.Public),
             options: WebServiceFactory.DefaultOptions with
             {

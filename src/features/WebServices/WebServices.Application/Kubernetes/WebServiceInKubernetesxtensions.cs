@@ -29,8 +29,8 @@ public static class WebServiceInKubernetesxtensions
     extension(ProcessArguments arguments)
     {
         /// <summary>
-        ///     Kubernetes replaces <c>$(NAME)</c> and <c>$$</c> in the command of a probe. An escaped dollar sign comes back
-        ///     as it was, so the process gets the text that was written.
+        ///     Kubernetes replaces <c>$(NAME)</c> and <c>$$</c> in a command, and in a probe not in the same way as in a
+        ///     container. An escaped dollar sign comes back as it was, so the process gets the text that was written.
         /// </summary>
         public IList<string> ToKubernetes() =>
         [

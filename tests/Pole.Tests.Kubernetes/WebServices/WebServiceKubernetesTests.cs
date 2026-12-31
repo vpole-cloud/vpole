@@ -229,6 +229,50 @@ public sealed class WebServiceKubernetesTests(
     }
 
     /// <summary>
+    ///     The same image does not start in the test above. Kubernetes replaces parts of a command, and in a probe in
+    ///     another way, so only a real container shows that both get the text that was written. The variables come from the
+    ///     ConfigMap, where Kubernetes replaces nothing.
+    /// </summary>
+    [KubernetesFact]
+    public async Task Image_with_a_named_user_runs_two_services_with_a_user_and_commands_that_arrive_as_written()
+    {
+        const string written = "$$ $(MODE) $(date) 5$";
+        const string compare = "[ \"$1\" = \"$WRITTEN\" ]";
+        const string keepRunning = "exec sleep 3600";
+        var original = BuildTestWebService(
+            new ImageInfo("docker.io", "curlimages/curl", "8.10.1", SecretName: null),
+            environment: new Dictionary<string, string> { ["WRITTEN"] = written, ["MODE"] = "replaced" });
+        var worker = original with
+        {
+            Spec = original.Spec with
+            {
+                UserId = 100,
+                Command = new ProcessArguments(["sh", "-c", $"{compare} && {keepRunning}", "sh"]),
+                Args = new ProcessArguments([written]),
+            },
+        };
+        var other = worker with
+        {
+            Id = "507f1f77bcf86cd799439025",
+            Name = "web-other-command",
+            Spec = worker.Spec with
+            {
+                Command = new ProcessArguments(["sleep"]), Args = new ProcessArguments(["3600"])
+            },
+        };
+        var check = new CommandProbe(new ProcessArguments(["sh", "-c", compare, "sh", written]));
+        var probes = new ProbeSpec(null, null, new ProbeConfig(check, 0, 2, 5, 3, 1));
+
+        foreach (var service in new[] { worker, other })
+        {
+            var manifest = Worker(service, probes);
+            await ApplyAsync(manifest, generation: 1);
+            // The first start also pulls the image.
+            await WaitForDeploymentAvailableAsync(manifest.DeploymentName, timeoutSeconds: 180);
+        }
+    }
+
+    /// <summary>
     ///     A real API server refuses a Service without ports, and only real controllers wait for minReadySeconds. The third
     ///     version ends right after its start, so without that wait it would replace the running one.
     /// </summary>

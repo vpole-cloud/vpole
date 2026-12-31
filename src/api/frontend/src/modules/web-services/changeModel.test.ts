@@ -108,6 +108,9 @@ describe('the title of a change', () => {
       'Change instances from 1 to 2, and 1 more',
     )
     expect(update([{ field: 'environmentVariables', values: null }])).toMatch(/^Change \S/)
+    expect(['command', 'args', 'userId'].map((field) => update([{ field, values: null }]))).toEqual(
+      ['Change command', 'Change arguments', 'Change user ID'],
+    )
     expect(update(null)).toBe('Change the configuration')
   })
 
@@ -278,7 +281,7 @@ it('names a problem of the current instances once', () => {
   const broken = pod({ ready: false, reasons: ['ImageRunsAsRoot'] })
   const earlier = pod({ ready: false, currentGeneration: false, reasons: ['CrashLoopBackOff'] })
   expect(instanceProblems(observed([broken, broken, earlier]))).toEqual([
-    expect.stringContaining('The image runs as root'),
+    expect.stringMatching(/^The image runs as root.* Set a User ID above 0/),
   ])
 })
 

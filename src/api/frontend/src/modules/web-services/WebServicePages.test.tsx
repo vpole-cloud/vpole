@@ -689,6 +689,13 @@ describe('Overview', () => {
     expect(panel('Running now')).toContain('Its release is not known.')
   })
 
+  it('offers the User ID for an image with a named user, without naming the kind', async () => {
+    server.pods = [pod({ ready: false, reasons: ['ImageUserNotNumeric'] })]
+    await open(overview())
+    expect(panel('Running now')).toContain('Set the User ID of that user')
+    expect(panel('Running now')).not.toContain('For a web service')
+  })
+
   it('shows the addresses only of a public service, with the port of the application', async () => {
     const { placement } = server.service
     const ingress = { ...placement!.ingress!, hostnames: ['shop.example.com', 'www.example.com'] }

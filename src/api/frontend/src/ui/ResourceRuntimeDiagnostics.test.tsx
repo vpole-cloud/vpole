@@ -270,6 +270,7 @@ it('explains rejected image users in instances and events', async () => {
   expect(text()).toContain('The image runs as root')
   expect(text()).toContain('The image names its user')
   expect(text()).toContain('USER 1000')
+  expect(text()).toContain('For a web service, set the User ID of that user')
   expect(text()).not.toContain('ImageRunsAsRoot')
 })
 

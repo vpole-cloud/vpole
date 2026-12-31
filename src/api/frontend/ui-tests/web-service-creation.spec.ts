@@ -124,10 +124,20 @@ test('a worker is created without a port and without a check', async ({ page, ap
   await page.getByLabel('Name', { exact: true }).fill('mail-worker')
   await page.getByRole('radio', { name: 'Works in the background' }).check()
   await expect(page.getByLabel('Application port')).toHaveCount(0)
+  await page.getByText('More settings').click()
+  await page.getByLabel('Arguments').fill('work\n--queue=mail')
+  await page.getByLabel('User ID').fill('1000')
   await page.getByRole('button', { name: 'Create service' }).click()
   await expect(page).toHaveURL(`/web-services/${service.id}`)
   const [sent] = posts(api, '/api/v1/web-services')
-  expect(sent.body).toMatchObject({ exposure: 'Private', spec: { config: { portMappings: [] } } })
+  expect(sent.body).toMatchObject({
+    exposure: 'Private',
+    spec: {
+      config: { portMappings: [] },
+      args: ['work', '--queue=mail'],
+      userId: 1000,
+    },
+  })
   const { probes } = (sent.body as { spec: { probes: Record<string, unknown> } }).spec
   expect(Object.values(probes).filter(Boolean)).toEqual([])
 })

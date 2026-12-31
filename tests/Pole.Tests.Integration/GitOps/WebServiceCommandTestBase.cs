@@ -337,7 +337,10 @@ public abstract class WebServiceCommandTestBase(
             null,
             new ProbeSpecDto(probe, probe, probe),
             InternetAccess: false,
-            Metrics: null);
+            Metrics: null,
+            Command: null,
+            Args: null,
+            UserId: null);
     }
 
     /// <summary>The same change with connections in its environment.</summary>

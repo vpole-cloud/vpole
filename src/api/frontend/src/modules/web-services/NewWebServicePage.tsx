@@ -51,6 +51,7 @@ import { useWebServiceCreation } from './useWebServiceCreation'
 import { VariableFields } from './VariableFields'
 import { HealthCheckFields, type CheckFields } from './HealthCheckFields'
 import { serviceWork } from './serviceWork'
+import { StartFields } from './StartFields'
 import './webServices.css'
 
 const modes: Choice<CreationMode>[] = [
@@ -70,12 +71,16 @@ const moreSettings: SettingName[] = [
   'instances',
   'computeProfileId',
   'internetAccess',
+  'command',
+  'args',
+  'userId',
   ...probeNames.flatMap((probe) =>
     (['Kind', 'Path', 'Port', 'Command'] as const).map((part) => `${probe}${part}` as const),
   ),
   'servicePort',
   'portName',
 ]
+const optionalSettings: SettingName[] = ['portName', 'command', 'args', 'userId']
 const nameRule = `Use up to ${longestServiceName} lowercase letters, digits and hyphens. Start with a letter and end with a letter or a digit.`
 
 export function NewWebServicePage() {
@@ -218,7 +223,7 @@ function NewWebServiceForm() {
         change(Object.fromEntries(names.map((item) => [item, event.target.value]))),
     }
     return (
-      <Field label={label} hint={hint} required={names[0] !== 'portName'}>
+      <Field label={label} hint={hint} required={!optionalSettings.includes(names[0])}>
         {lines ? (
           <textarea rows={3} {...control} />
         ) : (
@@ -597,6 +602,8 @@ function NewWebServiceForm() {
               />
               The application may call addresses on the internet
             </label>
+            <h3>Start</h3>
+            <StartFields spec={service.spec} settings={settings} canEdit fields={{ text }} />
             <h3>Health check</h3>
             <p className="field__hint">
               An instance is ready while its check succeeds. An instance whose check keeps failing

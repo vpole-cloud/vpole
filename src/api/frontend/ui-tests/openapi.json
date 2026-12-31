@@ -24366,6 +24366,23 @@
                 "$ref": "#/components/schemas/WebServiceMetricsDto"
               }
             ]
+          },
+          "command": {
+            "type": ["null", "array"],
+            "items": {
+              "type": "string"
+            }
+          },
+          "args": {
+            "type": ["null", "array"],
+            "items": {
+              "type": "string"
+            }
+          },
+          "userId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["null", "integer", "string"],
+            "format": "int32"
           }
         },
         "additionalProperties": false
@@ -24994,6 +25011,23 @@
                 "$ref": "#/components/schemas/WebServiceMetricsDto"
               }
             ]
+          },
+          "command": {
+            "type": ["null", "array"],
+            "items": {
+              "type": "string"
+            }
+          },
+          "args": {
+            "type": ["null", "array"],
+            "items": {
+              "type": "string"
+            }
+          },
+          "userId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["null", "integer", "string"],
+            "format": "int32"
           }
         }
       },

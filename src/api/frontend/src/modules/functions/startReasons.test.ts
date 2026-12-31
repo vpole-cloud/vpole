@@ -31,6 +31,15 @@ it.each(published)('explains %s for a release that vPole has stopped', (reason) 
   expect(text).not.toMatch(/keeps trying|\blogs\b/)
 })
 
+it.each(['ImageRunsAsRoot', 'ImageUserNotNumeric'])(
+  'explains %s without the User ID, which a function does not have',
+  (reason) => {
+    expect(startReason(reason)).toContain('numeric')
+    expect(startReason(reason)).toContain('USER 1000')
+    expect(startReason(reason)).not.toMatch(/User ID|web service/i)
+  },
+)
+
 it('says nothing without a reason that it knows', () => {
   for (const reason of [null, '', 'Other', 'constructor'])
     expect(startReason(reason)).toBeUndefined()

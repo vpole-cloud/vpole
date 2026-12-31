@@ -52,6 +52,12 @@ public sealed record WebServiceDeclaration
 
     public WebServiceMetricsDto? Metrics { get; init; }
 
+    public ImmutableList<string>? Command { get; init; }
+
+    public ImmutableList<string>? Args { get; init; }
+
+    public int? UserId { get; init; }
+
     public int? Replicas { get; init; }
 
     public AutoscalingSpecDto? Autoscaling { get; init; }
@@ -217,6 +223,11 @@ internal static class WebServiceDeclarations
             value.Metrics is null || (value.Metrics.Port is >= MinimumPort and <= MaximumPort &&
                 WebServiceMetrics.IsValidPath(value.Metrics.Path)),
             "spec.metrics");
+        DeclarationJson.Require(
+            value.Command is null || ProcessArguments.IsValidCommand(value.Command),
+            "spec.command");
+        DeclarationJson.Require(value.Args is null || ProcessArguments.AreValid(value.Args), "spec.args");
+        DeclarationJson.Require(WebServiceProcessRules.IsNonRootUser(value.UserId), "spec.userId");
         DeclarationJson.Require(
             value.Environment is not null && value.SecretEnvironment is not null &&
             value.Environment.Count + value.SecretEnvironment.Count <= MaximumEnvironmentEntries &&

@@ -6,6 +6,7 @@ import { Notice } from '../../ui/components'
 import {
   fitsLines,
   hasOneHealthCheck,
+  isOnlyForApi,
   oneCheckForAll,
   probeNames,
   type ProbeKind,
@@ -73,7 +74,9 @@ export function HealthCheckFields({
     const kind = settings[`${probe}Kind`]
     const named = (part: 'Kind' | 'Path' | 'Port' | 'Command') =>
       probes.map((item) => `${item}${part}` as const)
-    const onlyApi = probes.some((item) => !fitsLines(spec.probes[item]?.command))
+    const onlyApi = probes.some((item) =>
+      isOnlyForApi(spec.probes[item]?.command, settings[`${item}Command`]),
+    )
     return (
       <div className="health-check" key={label}>
         {select(label, named('Kind'), kinds, { hint })}

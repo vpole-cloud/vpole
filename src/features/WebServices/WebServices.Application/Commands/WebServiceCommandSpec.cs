@@ -50,6 +50,12 @@ public sealed record WebServiceConfiguration(
 
 /// <summary>What a web service runs. It holds names only; the command turns them into IDs.</summary>
 /// <param name="Image">Null when the image comes from a build.</param>
+/// <param name="Command">
+///     The program and its first arguments, without a shell. It replaces the entrypoint of the image and drops the
+///     arguments of the image. Null keeps both.
+/// </param>
+/// <param name="Args">Replaces the arguments of the image. Null keeps them, unless there is a command.</param>
+/// <param name="UserId">Runs the application as this user instead of the one in the image. Root is not possible.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WebServiceCommandSpec(
     WebServiceImageReference? Image,
@@ -57,7 +63,10 @@ public sealed record WebServiceCommandSpec(
     AutoscalingSpecDto? Autoscaling,
     ProbeSpecDto Probes,
     bool InternetAccess,
-    WebServiceMetricsDto? Metrics
+    WebServiceMetricsDto? Metrics,
+    ImmutableList<string>? Command = null,
+    ImmutableList<string>? Args = null,
+    int? UserId = null
 )
 {
     internal WebServiceSpec ToDomain(
@@ -77,7 +86,10 @@ public sealed record WebServiceCommandSpec(
         Autoscaling?.ToDomain(),
         Probes.ToDomain(),
         InternetAccess,
-        Metrics?.ToDomain());
+        Metrics?.ToDomain(),
+        Command is null ? null : new ProcessArguments(Command),
+        Args is null ? null : new ProcessArguments(Args),
+        UserId);
 }
 
 /// <summary>The rules that hold for every caller. A manifest has some stricter ones, which its own reader checks.</summary>
@@ -100,6 +112,17 @@ public sealed partial class WebServiceCommandSpecValidator : AbstractValidator<W
         RuleFor(spec => spec.Metrics!)
             .SetValidator(new WebServiceMetricsValidator())
             .When(spec => spec.Metrics is not null);
+        RuleFor(spec => spec.Command)
+            .Must(ProcessArguments.IsValidCommand)
+            .WithMessage(WebServiceProcessRules.CommandMessage)
+            .When(spec => spec.Command is not null);
+        RuleFor(spec => spec.Args)
+            .Must(ProcessArguments.AreValid)
+            .WithMessage(WebServiceProcessRules.ArgumentsMessage)
+            .When(spec => spec.Args is not null);
+        RuleFor(spec => spec.UserId)
+            .Must(WebServiceProcessRules.IsNonRootUser)
+            .WithMessage("Use a user ID above 0. An application cannot run as root.");
         RuleFor(spec => spec.Autoscaling)
             .Must(WebServiceAutoscalingRules.IsValid)
             .WithMessage(WebServiceAutoscalingRules.Message)

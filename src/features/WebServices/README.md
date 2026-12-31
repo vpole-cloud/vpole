@@ -201,8 +201,28 @@ its token. Redeploy and rollback repeat a stored configuration instead of taking
 
 ## Image requirements
 
-An image must run as a numeric non-root user; see [pod security](../../../docs/workload-placement.md#pod-security).
-For example, use `nginxinc/nginx-unprivileged` instead of the stock `nginx` image.
+An application must run as a numeric non-root user; see [pod security](../../../docs/workload-placement.md#pod-security).
+For example, use `nginxinc/nginx-unprivileged` instead of the stock `nginx` image. An image with a named user, such as
+`USER node`, needs `userId`.
+
+## Command, arguments and user
+
+Three optional settings of `spec` replace what the image has. Without them the image decides.
+
+| Setting                             | Effect                                                                                       |
+| ----------------------------------- | -------------------------------------------------------------------------------------------- |
+| `command: [node]`                   | Replaces the entrypoint. **It also drops the arguments of the image**, so set `args` as well |
+| `args: [worker.js, "--queue=mail"]` | Replaces the arguments. Without `command` they go to the entrypoint of the image             |
+| `userId: 1000`                      | Runs the application as this user. Root (0) is refused                                       |
+
+- A command has up to 64 values of up to 1024 characters each, and `args` too. An empty list is refused, because Kubernetes
+  would read it as no list. `WebServiceCommandSpecValidator` and the manifest reader share the rules.
+- There is no shell, and **the process gets exactly the text that was written**. Kubernetes would turn `$$` into `$` and
+  replace `$(NAME)`, in a health check in another way than in a container. vPole escapes every `$`, also in the command of a
+  health check. To use a variable, start a shell: `[sh, -c, 'exec app --db="$DB_HOST"']`.
+- `userId` also starts an image that runs as root by default. It works only if this user may read and write the files that
+  the application needs. The image decides about the group; when it does not know the user, the group is 0.
+- `command` and `args` are not secret: everyone who may read the service sees them. The audit log names only the setting.
 
 ## Application dependencies
 
@@ -301,9 +321,8 @@ the DNS name of a Service.
 
 No kind, two kinds or a wrong value is refused with the name of the field, for example `spec.probes.readiness`.
 `WebServiceProbeSpecValidator` holds this rule for the API and for manifests. Use port numbers: the names of generated
-container ports are internal and can change. The program gets exactly the text that was written: Kubernetes would replace
-`$$` and `$(NAME)`, so vPole escapes every `$`. A command is not secret: everyone who may read the service sees it, also in
-its releases.
+container ports are internal and can change. The program gets exactly the text that was written. A command is
+not secret: everyone who may read the service sees it, also in its releases.
 
 Without a readiness check Kubernetes counts a container as ready when it has started. So that a version that ends right
 after its start does not replace the running one, the Deployment then waits until the instance has run for 10 seconds
@@ -422,6 +441,8 @@ state invariant; ordinary nested objects remain open so additive fields can roll
 
 `WebServiceProbeKindsSchemaMigration` replaces the part for the probes. It is closed too, because a probe with an unknown
 kind cannot be read. It converts nothing, so services that were stored with the earlier shape cannot be read.
+`WebServiceProcessSchemaMigration` adds the optional command, arguments and user. A service that was stored without them
+keeps those of its image.
 
 `MongoDocumentContractTester<WebService>` verifies the independent schema against real driver
 serialization. Tests cover collection creation, `collMod`, strict/error settings, nullable and

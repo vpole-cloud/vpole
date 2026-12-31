@@ -11,7 +11,10 @@ public sealed record WebServiceSpecSnapshot(
     AutoscalingSpecSnapshot? Autoscaling,
     WebServiceProbeSpecSnapshot Probes,
     bool InternetAccess = false,
-    WebServiceMetricsSnapshot? Metrics = null
+    WebServiceMetricsSnapshot? Metrics = null,
+    ImmutableList<string>? Command = null,
+    ImmutableList<string>? Args = null,
+    int? UserId = null
 );
 
 public sealed record WebServiceMetricsSnapshot(

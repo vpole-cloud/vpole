@@ -152,7 +152,10 @@ public sealed class WebServiceImageTests
                 WebServiceTestData.HttpCheck("/", "80"),
                 WebServiceTestData.HttpCheck("/", "80")),
             InternetAccess: false,
-            Metrics: null),
+            Metrics: null,
+            Command: null,
+            Args: null,
+            UserId: null),
         WebServiceExposure.Create(),
         WebServiceFactory.DefaultOptions with { Lifecycle = lifecycle });
 }

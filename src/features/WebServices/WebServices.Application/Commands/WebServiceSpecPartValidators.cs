@@ -8,6 +8,19 @@ using Pole.Workloads;
 
 namespace Pole.Features.WebServices.Application.Commands;
 
+/// <summary>What a process of a web service can start with. REST and the manifest share these rules.</summary>
+public static class WebServiceProcessRules
+{
+    public static string CommandMessage { get; }
+        = $"Name a program first, then its arguments: up to {ProcessArguments.MaximumCount} in all, each with up to {ProcessArguments.MaximumLength} characters.";
+
+    public static string ArgumentsMessage { get; }
+        = $"Give 1 to {ProcessArguments.MaximumCount} arguments, each with up to {ProcessArguments.MaximumLength} characters, or leave them out.";
+
+    /// <summary>Also accepts null, which keeps the user of the image. Kubernetes has no user above the largest int.</summary>
+    public static bool IsNonRootUser(int? userId) => userId is null or > 0;
+}
+
 public sealed class WebServiceProbeSpecValidator : AbstractValidator<ProbeSpecDto>
 {
     public WebServiceProbeSpecValidator()
@@ -46,9 +59,8 @@ public sealed class WebServiceProbeConfigValidator : AbstractValidator<ProbeConf
             probe => probe.Tcp is not null,
             () => RuleFor(probe => probe.Tcp!.Port).Must(IsPort).WithMessage(PortMessage));
         RuleFor(probe => probe.Command)
-            .Must(ProcessArguments.AreValid)
-            .WithMessage(
-                $"Name a program first, then its arguments: up to {ProcessArguments.MaximumCount} in all, each with up to {ProcessArguments.MaximumLength} characters.")
+            .Must(ProcessArguments.IsValidCommand)
+            .WithMessage(WebServiceProcessRules.CommandMessage)
             .When(probe => probe.Command is not null);
         RuleFor(probe => probe.InitialDelaySeconds).InclusiveBetween(0, 300);
         RuleFor(probe => probe.PeriodSeconds).InclusiveBetween(1, 120);

@@ -1,8 +1,6 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { workloadReason } from '../../ui/workloadReasons'
-
 const image =
   'The image could not be pulled from its registry. Check its name and tag. It is also possible that the registry needs a login or did not answer.'
 const notStarted =
@@ -15,11 +13,13 @@ const loading = `The cluster was still loading the image or creating the contain
 
 /**
  * vPole has stopped the release by the time somebody reads this, so nothing here says that the cluster still tries, or
- * points to logs.
+ * points to logs. A function has no User ID setting, so only a change to its image helps against a wrong user.
  */
 const reasons: Record<string, string> = {
-  ImageRunsAsRoot: `${workloadReason('ImageRunsAsRoot')}.`,
-  ImageUserNotNumeric: `${workloadReason('ImageUserNotNumeric')}.`,
+  ImageRunsAsRoot:
+    'The image runs as root, which is not allowed. Add a numeric non-root USER to its Dockerfile, for example USER 1000.',
+  ImageUserNotNumeric:
+    'The image names its user, so Kubernetes cannot verify that it is not root. Use a numeric USER in its Dockerfile, for example USER 1000.',
   InvalidImageName: 'The name of the image is not valid.',
   ErrImagePull: image,
   ImagePullBackOff: image,

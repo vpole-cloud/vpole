@@ -287,19 +287,26 @@ public sealed record DeletingWebServiceLifecycle(
 /// <summary>Configuration shared by every physical deployment of a logical web service.</summary>
 /// <param name="InternetAccess">Lets the pods open connections to public addresses.</param>
 /// <param name="Metrics">Null when the service serves no metrics.</param>
+/// <param name="Command">Replaces the entrypoint of the image, and also drops its arguments. Null keeps both.</param>
+/// <param name="Args">Replaces the arguments of the image. Null keeps them, unless there is a command.</param>
+/// <param name="UserId">Replaces the user of the image. Null keeps it.</param>
 public sealed record WebServiceSpec(
     WebServiceImage Image,
     WebServiceConfig Config,
     AutoscalingSpec? Autoscaling,
     ProbeSpec Probes,
     bool InternetAccess,
-    WebServiceMetrics? Metrics
+    WebServiceMetrics? Metrics,
+    ProcessArguments? Command,
+    ProcessArguments? Args,
+    int? UserId
 )
 {
     // Immutable collection instances change at HTTP and persistence boundaries.
     public bool HasSameConfiguration(WebServiceSpec other) => Image == other.Image &&
         Autoscaling == other.Autoscaling && Probes == other.Probes && InternetAccess == other.InternetAccess &&
-        Metrics == other.Metrics && Config.PortMappings.SequenceEqual(other.Config.PortMappings) &&
+        Metrics == other.Metrics && Command == other.Command && Args == other.Args && UserId == other.UserId &&
+        Config.PortMappings.SequenceEqual(other.Config.PortMappings) &&
         SameEntries(Config.EnvironmentVariables, other.Config.EnvironmentVariables) &&
         SameEntries(Config.ConnectionEnvironmentReferences, other.Config.ConnectionEnvironmentReferences) &&
         SameEntries(Config.SecretEnvironmentReferences, other.Config.SecretEnvironmentReferences);

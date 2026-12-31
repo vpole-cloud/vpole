@@ -123,7 +123,10 @@ public sealed class WebServiceReleaseDomainTests
                 null,
                 new ProbeSpec(probe, probe, probe),
                 InternetAccess: false,
-                Metrics: null),
+                Metrics: null,
+                Command: null,
+                Args: null,
+                UserId: null),
             WebServiceExposure.Create(WebServiceExposureMode.Public),
             WebServiceFactory.DefaultOptions with
             {

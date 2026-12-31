@@ -61,7 +61,10 @@ internal static class WebServiceCommandData
         spec.Autoscaling,
         spec.Probes,
         spec.InternetAccess,
-        spec.Metrics);
+        spec.Metrics,
+        spec.Command,
+        spec.Args,
+        spec.UserId);
 
     /// <summary>The stored form, for a service that a test seeds without a command.</summary>
     public static WebServiceSpec ToDomain(this WebServiceSpecDto spec) => spec.ToCommand()

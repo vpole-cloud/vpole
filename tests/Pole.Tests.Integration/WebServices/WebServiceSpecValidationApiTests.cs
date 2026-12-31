@@ -131,6 +131,9 @@ public sealed class WebServiceSpecValidationApiTests(
                 times with { Http = new HttpProbeDto("/health", "8080") },
                 times with { Tcp = new TcpProbeDto("1883") },
                 times with { Command = ["cat", "/tmp/ready"] }),
+            Command = ["node", "--enable-source-maps"],
+            Args = ["worker.js", "--price=5$", "first\nsecond"],
+            UserId = 1000,
         };
         var body = Data.CreateWebServiceRequest(group.Name).Body with
         {
@@ -143,6 +146,9 @@ public sealed class WebServiceSpecValidationApiTests(
 
         var first = await SaveAsReadAsync();
         Assert.Equal(spec.Probes.Readiness!.Command!, first.Spec.Probes.Readiness!.Command!);
+        Assert.Equal(spec.Command!, first.Spec.Command!);
+        Assert.Equal(spec.Args!, first.Spec.Args!);
+        Assert.Equal(1000, first.Spec.UserId);
 
         await PutAsync(
             first.Spec with
@@ -182,6 +188,7 @@ public sealed class WebServiceSpecValidationApiTests(
         await new WebServiceSchemaValidationMigration().Up(Fixture.Database);
         await new WebServiceDependencyReferencesSchemaMigration().Up(Fixture.Database);
         await new WebServiceProbeKindsSchemaMigration().Up(Fixture.Database);
+        await new WebServiceProcessSchemaMigration().Up(Fixture.Database);
     }
 
     private static async Task AssertValidationError(HttpResponseMessage response, string field)
@@ -204,6 +211,9 @@ public sealed class WebServiceSpecValidationApiTests(
 
         yield return (spec with { Metrics = new WebServiceMetricsDto(0) }, "Metrics.Port");
         yield return (spec with { Metrics = new WebServiceMetricsDto(9090, "metrics") }, "Metrics.Path");
+        yield return (spec with { Command = [] }, "Command");
+        yield return (spec with { Args = [] }, "Args");
+        yield return (spec with { UserId = 0 }, "UserId");
         yield return (spec with { Probes = null! }, "Probes");
         yield return (spec with { Config = null! }, "Config");
         yield return (spec with { Image = spec.Image! with { Server = new string('a', 256) } }, "Image.Server");

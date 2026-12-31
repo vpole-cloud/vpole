@@ -340,6 +340,8 @@ Image, ordinary/logical-secret environment, numeric TCP/UDP ports, probes and ta
 are preserved. Custom hostname/connectivity declarations are specified below.
 `metrics: { port, path }` declares where the pods serve Prometheus metrics; `path` defaults to `/metrics`, and removing the
 field turns the setting off. It [opens no port](../../WebServices/README.md#metrics-and-opentelemetry).
+`command`, `args` and `userId` replace the [entrypoint, arguments and user](../../WebServices/README.md#command-arguments-and-user)
+of the image; removing a field gives the decision back to the image.
 
 All operations retain revisioned plans, session-consistent reads, real resource/dependency fences,
 bounded replanning, receipts and atomic mutation/quota/ownership/revision/release/outbox writes. Manual
