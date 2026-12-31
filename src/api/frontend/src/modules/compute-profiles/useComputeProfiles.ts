@@ -7,6 +7,7 @@ import { useScopedQuery } from '../../data/useScopedQuery'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import { computeProfilesApi } from './api'
+import { describeReplacedDefault } from './model'
 import type { ComputeProfile, CreateComputeProfileInput, UpdateComputeProfileInput } from './types'
 
 /** `realtime/pilotQueries.ts` refreshes the queries with this name. */
@@ -35,9 +36,10 @@ export function useComputeProfilePage(pageNumber: number, pageSize: number) {
   })
 }
 
-/** The one default profile. The server lists it first. */
-export function useDefaultProfile() {
-  return useComputeProfilePage(1, 1).resource?.items.find(({ isDefault }) => isDefault)
+/** Says what another default profile replaces. The server lists the one default profile first. */
+export function useDefaultProfileHint() {
+  const { resource, failure } = useComputeProfilePage(1, 1)
+  return `Exactly one profile is the default. ${describeReplacedDefault(resource?.items, Boolean(failure))}`.trim()
 }
 
 export function useComputeProfile(id: string, enabled = true) {

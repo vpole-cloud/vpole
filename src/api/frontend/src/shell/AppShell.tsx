@@ -115,8 +115,11 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
     setPending,
   } = useConsoleNavigation(registry, scopeKey, clearNotification)
   // The page that the link back from the administration area opened.
-  const [returnedTo, setReturnedTo] = useState('')
-  const navigation = { ...consoleNavigation, returned: returnedTo === page }
+  const [returned, setReturned] = useState({ to: '', reached: false })
+  // Leaving that page ends it. A later visit to the same address is an ordinary one.
+  if (returned.to && returned.reached !== (returned.to === page))
+    setReturned(returned.reached ? { to: '', reached: false } : { ...returned, reached: true })
+  const navigation = { ...consoleNavigation, returned: returned.to === page }
   const introduction = useIntroduction(auth.userId, `${scopeKey}:${page}`)
   const introducing = Boolean(introduction.shown)
   const showsMenu = introduction.shown?.steps[introduction.shown.index].inMenu
@@ -263,7 +266,10 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
     event.preventDefault()
     closeMenu()
     if (href === back?.href)
-      setReturnedTo(pageKey(matchRoute(registry.views, ...splitAddress(href))))
+      setReturned({
+        to: pageKey(matchRoute(registry.views, ...splitAddress(href))),
+        reached: false,
+      })
     open(href)
   }
   if (noTenantPage) {

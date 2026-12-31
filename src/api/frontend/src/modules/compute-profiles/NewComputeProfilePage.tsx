@@ -27,15 +27,12 @@ import {
   useClusters,
   useComputeProfile,
   useComputeProfileWrites,
-  useDefaultProfile,
+  useDefaultProfileHint,
 } from './useComputeProfiles'
 
 export function NewComputeProfilePage() {
   const { navigation } = useAppServices()
   const from = new URLSearchParams(navigation.search).get('from') ?? ''
-  const source = useComputeProfile(from, Boolean(from))
-  // A copied profile may be deleted by now. Then the form starts empty.
-  const loading = Boolean(from) && !source.resource && source.status !== 'error'
   return (
     <div className="page">
       <PageHeader
@@ -44,28 +41,43 @@ export function NewComputeProfilePage() {
       >
         A size that people choose from when they create something.
       </PageHeader>
-      {loading ? (
-        <EmptyState title="Loading the values of the other profile…" />
-      ) : (
-        <NewProfileForm
-          // The values are read once. A later change of the other profile must not replace typed ones.
-          key={from}
-          source={source.resource ?? undefined}
-        />
-      )}
+      {from ? <CopiedProfileForm key={from} from={from} /> : <NewProfileForm />}
     </div>
   )
 }
 
-function NewProfileForm({ source: loaded }: { source?: ComputeProfile }) {
+/** Reads the other profile once. A later read must neither replace typed values nor close the form. */
+function CopiedProfileForm({ from }: { from: string }) {
+  const [source, setSource] = useState<ComputeProfile | 'missing'>()
+  const read = useComputeProfile(from, !source)
+  if (!source && read.resource) setSource(read.resource)
+  else if (!source && (read.errorStatus === 404 || read.errorStatus === 400)) setSource('missing')
+  if (source === 'missing')
+    return (
+      <>
+        <Notice>The profile to copy was not found, so the form starts without its values.</Notice>
+        <NewProfileForm />
+      </>
+    )
+  if (source) return <NewProfileForm source={source} />
+  if (read.failure)
+    return (
+      <EmptyState title="Unable to load the values of the other profile." error>
+        <p>{read.failure}</p>
+        <Button onClick={() => void read.refresh()}>Try again</Button>
+      </EmptyState>
+    )
+  return <EmptyState title="Loading the values of the other profile…" />
+}
+
+function NewProfileForm({ source }: { source?: ComputeProfile }) {
   const { navigation } = useAppServices()
-  const [source] = useState(loaded)
   const [draft, setDraft] = useState(() => newProfileDraft(source))
   const [dirty, setDirty] = useState(false)
   useUnsavedChanges(dirty, 'New compute profile')
   const clusters = useClusters()
   const writes = useComputeProfileWrites()
-  const defaultProfile = useDefaultProfile()
+  const defaultHint = useDefaultProfileHint()
   const copied = source && describeCopied(source)
   const errorId = useId()
   const change = (values: Partial<NewProfileDraft>) => {
@@ -211,11 +223,7 @@ function NewProfileForm({ source: loaded }: { source?: ComputeProfile }) {
               />
               <PolicyCheck
                 label="Default profile"
-                hint={`Exactly one profile is the default. ${
-                  defaultProfile
-                    ? `This one would replace “${defaultProfile.displayName}”.`
-                    : 'There is none yet.'
-                }`}
+                hint={defaultHint}
                 checked={draft.isDefault}
                 onChange={(isDefault) => change({ isDefault })}
               />

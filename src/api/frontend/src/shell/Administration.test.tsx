@@ -178,6 +178,13 @@ describe('the way into the area and back', () => {
     await follow('← Back to Alpha')
     expect(address()).toBe('/databases')
     expect(container.textContent).toContain('Page Databases')
+
+    // A later visit to the same address is not the way back any more.
+    await act(async () => {
+      window.history.pushState({}, '', '/databases/gone')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(container.textContent).toContain('This database was not found in Alpha')
   })
 
   it('asks about unsaved changes before it leaves the area', async () => {

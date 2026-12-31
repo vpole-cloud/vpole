@@ -36,7 +36,7 @@ import {
   useComputeProfile,
   useComputeProfileUsage,
   useComputeProfileWrites,
-  useDefaultProfile,
+  useDefaultProfileHint,
 } from './useComputeProfiles'
 
 export function ComputeProfilePage({ id }: { id: string }) {
@@ -192,7 +192,7 @@ function Usage({ id }: { id: string }) {
 
 function Settings({ profile }: { profile: ComputeProfile }) {
   const writes = useComputeProfileWrites()
-  const defaultProfile = useDefaultProfile()
+  const defaultHint = useDefaultProfileHint()
   // Only what the reader changed: a change that somebody else saves meanwhile appears in the other fields.
   const [edited, setEdited] = useState<Partial<ComputeProfilePolicy>>({})
   const changes = withoutStored(profile, edited)
@@ -270,14 +270,11 @@ function Settings({ profile }: { profile: ComputeProfile }) {
                   ? 'Exactly one profile is the default. To change it, make another profile the default.'
                   : !shown.isEnabled
                     ? 'Only a profile that people can choose can be the default.'
-                    : `Exactly one profile is the default. ${
-                        defaultProfile
-                          ? `This one would replace “${defaultProfile.displayName}”.`
-                          : 'There is none yet.'
-                      }`
+                    : defaultHint
               }
               checked={shown.isDefault}
-              disabled={profile.isDefault || !shown.isEnabled}
+              // Turned off meanwhile, a profile that is already marked can still be unmarked.
+              disabled={profile.isDefault || (!shown.isEnabled && !shown.isDefault)}
               onChange={(isDefault) => change({ isDefault })}
             />
           </div>

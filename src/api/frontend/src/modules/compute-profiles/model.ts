@@ -107,6 +107,18 @@ export const describeUsage = ({ resources, tenants }: ComputeProfileUsage) =>
   resources
     ? `${count(resources, 'resource')} in ${count(tenants, 'tenant')} ${resources === 1 ? 'uses' : 'use'} it.`
     : 'Nothing uses it.'
+
+/** What a new default replaces. An unread list must not look like a catalog without a default. */
+export const describeReplacedDefault = (
+  profiles: readonly ComputeProfile[] | null | undefined,
+  failed: boolean,
+) => {
+  const current = profiles?.find(({ isDefault }) => isDefault)
+  if (current) return `This one would replace “${current.displayName}”.`
+  if (profiles) return 'There is none yet.'
+  return failed ? 'vPole could not load the current one, which this one would replace.' : ''
+}
+
 export const describeDeleted = ({ resources, deletedResources }: ComputeProfileUsage) => {
   if (!deletedResources) return ''
   if (resources === 1)

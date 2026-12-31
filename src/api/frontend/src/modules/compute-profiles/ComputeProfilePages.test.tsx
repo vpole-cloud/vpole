@@ -28,6 +28,8 @@ let reactRoot: Root
 let profiles: ComputeProfile[]
 let usage: ComputeProfileUsage
 let clusters: unknown[]
+/** The path of a read that fails. */
+let failing: string
 /** What the next write answers, and what the writes were. */
 let answer: () => Promise<Response>
 let writes: { method: string; url: string; body: unknown }[]
@@ -44,6 +46,7 @@ beforeEach(() => {
   profiles = [computeProfile, medium]
   usage = { resources: 0, tenants: 0, deletedResources: 0 }
   clusters = [readyCluster]
+  failing = ''
   answer = () => Promise.resolve(new Response(null, { status: 204 }))
   writes = []
   requests.reset()
@@ -56,6 +59,7 @@ beforeEach(() => {
       writes.push({ method: init.method, url: url.pathname + url.search, body })
       return answer()
     }
+    if (failing === url.pathname) return problem(500, 'failed')
     if (url.pathname === '/api/v1/platform/deployment-targets') return jsonResponse(clusters)
     if (url.pathname === root)
       return jsonResponse({
@@ -323,6 +327,57 @@ it('says what a copy takes over from a profile for selected tenants', async () =
     tenantAccess,
     targetMappings,
   })
+})
+
+it('keeps the typed values of a copy whose source is gone when the catalog is read again', async () => {
+  await open('/new?from=gone', 'The profile to copy was not found')
+  await type('Name', 'Copy')
+  await type('CPU reserved', '2')
+  await type('CPU maximum', '2')
+  await type('Memory reserved', '512')
+  await type('Memory maximum', '512')
+  answer = () => problem(409, 'compute-profiles.technical-name-conflict')
+  // The refusal reads everything again, and so does a browser tab that comes back into view.
+  await press('Create profile')
+  await until(() => expect(text()).toContain('Another profile has this technical name.'))
+  for (const state of ['hidden', 'visible']) {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state as DocumentVisibilityState)
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  }
+  await until(() => expect(field('CPU reserved').value).toBe('2'))
+  expect(field('Name').value).toBe('Copy')
+  expect(text()).toContain('Another profile has this technical name.')
+  vi.restoreAllMocks()
+})
+
+it('does not open an empty form when the profile to copy could not be read', async () => {
+  failing = `${root}/medium`
+  await open('/new?from=medium', 'Unable to load the values of the other profile.')
+  expect(main().querySelector('form')).toBeNull()
+  failing = ''
+  await press('Try again')
+  await until(() => expect(field('CPU reserved').value).toBe('0.25'))
+})
+
+it('does not claim that there is no default profile when the catalog could not be read', async () => {
+  failing = root
+  await open('/medium', 'vPole could not load the current one, which this one would replace.')
+  expect(text()).not.toContain('There is none yet.')
+})
+
+it('lets a mark as the default be taken back after the profile was turned off', async () => {
+  usage = { resources: 1, tenants: 1, deletedResources: 0 }
+  await open('/medium', '1 resource in 1 tenant uses it.')
+  await toggle('Default profile')
+  await openDeletion()
+  answer = () => {
+    profiles[1] = { ...medium, isEnabled: false, revision: 8 }
+    return jsonResponse(profiles[1])
+  }
+  await press('Turn off')
+  await toggle('Default profile')
+  expect(field('Default profile').checked).toBe(false)
+  expect(field('People can choose this profile').disabled).toBe(false)
 })
 
 it('turns the form off while the cluster takes no new profile', async () => {
