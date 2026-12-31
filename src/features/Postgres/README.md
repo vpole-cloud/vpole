@@ -131,6 +131,9 @@ The stop is the hibernation of CloudNativePG: `StopAsync` of `PostgresClusterKub
 volumes. It stops only a healthy cluster: an unhealthy one keeps its pods until it is healthy, or until its erasure. So an
 applied stop does not mean that the pods are gone. The read by ID reports how many instances are still ready.
 
+A deletion refuses new sessions at once. A session that was open before can go on for about three minutes: PostgreSQL waits
+that long for it (`smartShutdownTimeout` of the operator) and then ends it. What it writes until then is kept.
+
 An administrator can hibernate a cluster too. Pole therefore stores the generation of its stop in
 `lifecycle.vpole.cloud/stopped-generation`, and only an apply of a cluster with this annotation writes `off`. The same
 generation decides between a stop and an apply that arrive in the wrong order, because an expired lease does not stop its
