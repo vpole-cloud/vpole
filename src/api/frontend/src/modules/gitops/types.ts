@@ -161,6 +161,8 @@ export interface PreviewAction {
   dependencies: string[]
   changedFields: string[]
   warnings: string[]
+  /** When the kept data of a removed resource is erased. The date is known when its removal runs already. */
+  erasure: { afterSeconds: number; atUtc: string | null } | null
 }
 export interface PreviewSummary {
   apply: number

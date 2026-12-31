@@ -326,8 +326,16 @@ the approved version vector; unrelated changes stop the unexecuted remainder. Re
 owner's delete/create workflows and can lose data or cause downtime. It does not copy Secret values,
 reset adopted PostgreSQL credentials or promise distributed rollback.
 
+A resource never changes its resource group or isolation scope. When the plan itself creates the declared one, the builder
+does not ask the provider: the resource is replaced, and an adoption is refused (`GitLifecycleAdoptionPlacementNotCreated`).
+A provider marks its scope with `DeclaredReference.ToIsolationScope`; the group always counts.
+
 A plan refuses to remove or replace a resource while another one that stays uses it (`GitLifecycleDependencyRetained`). A
 resource stays also when the same plan keeps or adopts it. `GitLifecycleDependencyCycle` is only for a real circle.
+
+A run finishes every removal before it creates or changes anything. A kind that keeps deleted data reports this in
+`GitLifecycleResourceSnapshot.Erasure`. The plan then warns on that resource, `ReplacementWaitsForErasure` for its own
+replacement and `PlanWaitsForErasure` when anything else waits, and shows the time and "Erase now".
 
 An approved removal can wait for days, for example until the retention of a deleted Redis or SeaweedFS ends. When the branch gets
 a new commit and every removal of the plan has started, the waiting run ends as `Superseded` and the next run applies the

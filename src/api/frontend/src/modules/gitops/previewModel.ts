@@ -166,14 +166,23 @@ export const dataLossActions = (actions: readonly PreviewAction[]) =>
   actions.filter(({ warnings: codes }) =>
     codes.some((code) => code === 'DataMayBeLost' || code === 'ProtectedData'),
   )
+const erasureWarnings = ['ReplacementWaitsForErasure', 'PlanWaitsForErasure']
+/** The removals that the rest of a plan waits for, because their data is kept for a while. */
+export const erasuresToWaitFor = (actions: readonly PreviewAction[]) =>
+  actions.flatMap(({ id, resource, erasure, warnings: codes }) =>
+    erasure && codes.some((code) => erasureWarnings.includes(code))
+      ? [{ id, resource, erasure }]
+      : [],
+  )
 const warnings: Record<string, string> = {
   ProtectedData: 'The plan affects protected data.',
   DataMayBeLost: 'Stored data may be permanently lost.',
   NoAutomaticDataMigration: 'No automatic data migration, backup or restore is performed.',
   IdentityWillChange: 'Replacement creates a new resource identity.',
   Downtime: 'Replacement may interrupt availability.',
-  RedisReplacementWaitsForErasure:
-    'The old Redis stops at once. The new one starts only after the old one is erased, up to seven days later by default, and until then there is no Redis. To go on sooner, open the deleted Redis and choose “Erase now”.',
+  ReplacementWaitsForErasure:
+    'The old one stops at once, and the new one starts only after the old one is erased. Until then there is none.',
+  PlanWaitsForErasure: 'The rest of this plan waits until its data is erased.',
   RedisDataRetainedUntilDeletionDeadline:
     'Redis keeps its data until the deletion deadline, then erases it.',
   RedisPersistentVolumeClaimsDeleted: 'The erasure deletes the volume of Redis.',

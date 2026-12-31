@@ -222,6 +222,7 @@ test('a run, a plan and every task of a GitOps source open', async ({ page }) =>
     ['source-shop/runs/run-shop-8', 'Run of commit'],
     ['source-billing/runs/run-billing-12', 'Run of commit'],
     ['source-shop/plans/plan-changes', 'Apply the branch'],
+    ['source-shop/plans/plan-wait', 'Approve this plan'],
     ['source-shop/plans/plan-old', 'About this plan'],
     ...planTasks.map(({ id, title }) => [`source-shop/plans/new?task=${id}`, title]),
   ]) {

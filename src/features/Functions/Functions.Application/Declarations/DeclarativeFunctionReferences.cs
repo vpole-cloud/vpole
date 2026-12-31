@@ -149,7 +149,9 @@ internal sealed class FunctionDeclarationReferences(
         }
         else if (scope is not { State: GitPreviewReferenceState.Planned })
         {
-            return Blocked(FunctionDeclarationError.ResourceGroupUnavailable);
+            return spec.Placement.IsolationScope is null
+                ? Blocked(FunctionDeclarationError.ResourceGroupUnavailable)
+                : new DeclarationReadBlocked(new DeclarationReferenceUnavailable(scopeAddress));
         }
 
         var current = await LoadCurrentPlacementAsync(

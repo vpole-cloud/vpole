@@ -92,7 +92,7 @@ internal sealed class DeclarativeBackupDestinationProvider(
                 RequiresAccess: true),
         };
         if (value.IsolationScope is not null)
-            refs.Add(new(new("IsolationScope", value.IsolationScope), DeclarationFieldPaths.IsolationScope));
+            refs.Add(DeclaredReference.ToIsolationScope(value.IsolationScope, DeclarationFieldPaths.IsolationScope));
         return new(new("ResourceGroup", value.ResourceGroup), [], refs, [], []);
     }
 

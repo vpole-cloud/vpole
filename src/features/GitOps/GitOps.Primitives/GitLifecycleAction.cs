@@ -34,6 +34,16 @@ public enum GitLifecycleBlockerManager
     ThisSourceKept,
 }
 
+/// <summary>
+///     vPole keeps the data of a removed resource and erases it later. Its removal ends only then.
+///     <paramref name="After" /> is the time from the start of the removal, and <paramref name="AtUtc" /> is the end when
+///     the removal runs already.
+/// </summary>
+public sealed record GitLifecycleErasure(
+    TimeSpan After,
+    DateTime? AtUtc = null
+);
+
 public enum GitLifecycleVersionSemantics { ObservedDocuments, ManagedConfiguration }
 
 public enum GitPreviewReferenceState { Existing, Planned }

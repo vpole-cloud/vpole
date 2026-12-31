@@ -378,6 +378,18 @@ test.describe('every GitOps screen fits desktop and phone and stays readable', (
   const sourcePath = `${sources}/${long.id}`
   const resource = (rest = '') => `/gitops/${long.id}${rest}`
   const plan = { ...previewFixture(6), id: 'plan-long' }
+  // The rest of the plan waits for this one, so the notice about the wait is on the screen too.
+  const waits = 'PlanWaitsForErasure'
+  Object.assign(plan.actions.items[0], {
+    resource: {
+      kind: 'RedisService',
+      name: 'sessions-'.repeat(6) + 'cache',
+      resourceId: 'resource-0',
+    },
+    warnings: [waits],
+    erasure: { afterSeconds: 604_800, atUtc: null },
+  })
+  plan.summary = { ...plan.summary, warnings: [...plan.summary.warnings, waits] }
   const screens: Record<
     string,
     {
@@ -405,7 +417,7 @@ test.describe('every GitOps screen fits desktop and phone and stays readable', (
     runs: { url: resource('/runs'), ready: 'ddddddd' },
     run: { url: resource(`/runs/${run.id}`), ready: 'scope-with-a-long-name' },
     plans: { url: resource('/plans'), ready: 'Plan a change' },
-    plan: { url: resource(`/plans/${plan.id}`), ready: 'resource-5' },
+    plan: { url: resource(`/plans/${plan.id}`), ready: '7 days after its deletion starts' },
     'form of a plan': { url: resource('/plans/new?task=move'), ready: 'Good to know' },
     settings: { url: resource('/settings'), ready: 'Save changes' },
     'form of a source': { url: '/gitops/new', ready: 'GitHub connection' },

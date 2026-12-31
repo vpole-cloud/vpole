@@ -161,7 +161,8 @@ public sealed class GitPruneAuthorizationTests
                 [],
                 [],
                 [],
-                GitLifecycleProtection.ConfigurationOnly),
+                GitLifecycleProtection.ConfigurationOnly,
+                null),
             new GitPreviewOperation(
                 "apply",
                 Kept,
@@ -171,7 +172,8 @@ public sealed class GitPruneAuthorizationTests
                 [],
                 [],
                 [],
-                GitLifecycleProtection.ConfigurationOnly),
+                GitLifecycleProtection.ConfigurationOnly,
+                null),
         ],
         Now);
 

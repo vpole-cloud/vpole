@@ -25,6 +25,7 @@ public sealed record GitPreviewSourceStamp(
     GitPreviewInput Input
 );
 
+/// <param name="Erasure">What a removal or a replacement waits for before the plan goes on.</param>
 public sealed record GitPreviewOperation(
     string Id,
     GitResourceIdentity Resource,
@@ -34,7 +35,8 @@ public sealed record GitPreviewOperation(
     ImmutableArray<string> Dependencies,
     ImmutableArray<string> ChangedFields,
     ImmutableArray<string> Warnings,
-    GitLifecycleProtection Protection
+    GitLifecycleProtection Protection,
+    [property: BsonDefaultValue(null)] GitLifecycleErasure? Erasure
 );
 
 public sealed record GitPreviewObservation(

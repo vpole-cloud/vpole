@@ -16,6 +16,7 @@ export function previewFixture(count = 2): GitOpsPreview {
     changedFields: [],
     warnings:
       index === count - 1 ? ['ProtectedData', 'DataMayBeLost', 'NoAutomaticDataMigration'] : [],
+    erasure: null,
   }))
   return {
     id: 'preview',
@@ -81,6 +82,7 @@ export function largePreviewPage(page: number) {
     dependencies: ['action-99'],
     changedFields: [],
     warnings: ['ProtectedData', 'DataMayBeLost', 'NoAutomaticDataMigration'],
+    erasure: null,
   }
   return { ...full, actions: { ...full.actions, items: [last], page: 2, hasMore: false } }
 }

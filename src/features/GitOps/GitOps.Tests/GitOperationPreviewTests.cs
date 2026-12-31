@@ -54,7 +54,8 @@ public sealed class GitOperationPreviewTests
         [],
         [],
         [],
-        GitLifecycleProtection.ConfigurationOnly);
+        GitLifecycleProtection.ConfigurationOnly,
+        null);
 
     [Theory]
     [InlineData(GitPreviewRemovalDisposition.Remove)]
@@ -77,6 +78,25 @@ public sealed class GitOperationPreviewTests
         var restored = BsonSerializer.Deserialize<GitOperationPreview>(preview.ToBsonDocument());
         Assert.Equal(removal, Assert.IsType<GitPreviewResourceChanges>(restored.Intent).Removal);
         RoundTrip(preview.Confirm(Context()));
+    }
+
+    [Fact]
+    public void A_plan_keeps_what_it_waits_for_and_reads_one_stored_without_it()
+    {
+        var erasure = new GitLifecycleErasure(TimeSpan.FromDays(7), Now);
+        var preview = GitOperationPreviewFactory.Create(
+            "preview",
+            Source,
+            new GitPreviewResourceChanges(GitPreviewRemovalDisposition.Remove),
+            [Operation() with { Action = GitLifecycleAction.Remove, Erasure = erasure }],
+            Now);
+        var document = preview.ToBsonDocument();
+        Assert.Equal(
+            erasure,
+            Assert.Single(BsonSerializer.Deserialize<GitOperationPreview>(document).Operations).Erasure);
+
+        document["Operations"].AsBsonArray.Single().AsBsonDocument.Remove("Erasure");
+        Assert.Null(Assert.Single(BsonSerializer.Deserialize<GitOperationPreview>(document).Operations).Erasure);
     }
 
     [Fact]

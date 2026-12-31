@@ -122,9 +122,7 @@ internal static class SeaweedFSDeclarations
                 .. value.Placement.IsolationScope is { } scope
                     ? new[]
                     {
-                        new DeclaredReference(
-                            new ResourceAddress("IsolationScope", scope),
-                            DeclarationFieldPaths.PlacementIsolationScope)
+                        DeclaredReference.ToIsolationScope(scope, DeclarationFieldPaths.PlacementIsolationScope)
                     }
                     : [],
                 .. value.Metadata is { } metadata

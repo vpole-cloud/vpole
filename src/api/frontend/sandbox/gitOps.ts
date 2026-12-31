@@ -162,6 +162,7 @@ const action = (
   dependencies: [],
   changedFields: [],
   warnings: [],
+  erasure: null,
   ...changes,
 })
 const plan = (
@@ -345,6 +346,21 @@ const tasks = (): Example => {
         action(worker, 'Replace', {
           replacement: identity('WebService', 'order-worker'),
           warnings: ['Downtime', 'IdentityWillChange', 'NoAutomaticDataMigration'],
+        }),
+      ]),
+      plan(shop, 'plan-wait', 'ResourceChanges', [
+        action(storefront, 'Apply', { changedFields: ['spec.image.tag'] }),
+        action(sessions, 'Replace', {
+          replacement: identity('RedisService', 'sessions-cache', 'rd-sessions-new'),
+          warnings: [
+            ...removalWarnings,
+            'Downtime',
+            'IdentityWillChange',
+            'PlanWaitsForErasure',
+            'RedisDataRetainedUntilDeletionDeadline',
+            'ReplacementWaitsForErasure',
+          ].sort(),
+          erasure: { afterSeconds: 604_800, atUtc: null },
         }),
       ]),
       plan(

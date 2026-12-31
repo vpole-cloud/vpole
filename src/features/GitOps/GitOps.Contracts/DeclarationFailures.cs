@@ -39,6 +39,7 @@ public static class DeclarationFailureDiagnostics
         GitLifecycleDependencyRetained => nameof(GitLifecycleDependencyRetained),
         GitLifecycleOperationInProgress => nameof(GitLifecycleOperationInProgress),
         GitLifecycleApprovalStale => nameof(GitLifecycleApprovalStale),
+        GitLifecycleAdoptionPlacementNotCreated => nameof(GitLifecycleAdoptionPlacementNotCreated),
         StaleGitExecution => "StaleExecution",
         GitDeclarationOwnershipConflict => "OwnershipConflict",
         _ => null,

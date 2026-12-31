@@ -44,6 +44,7 @@ export function runContext(run: GitOpsRun, activity: SourceActivity): BlockedPla
 // `{resource}` and `{missing}` stand for the names, which the message shows apart from the text.
 const retained = 'GitLifecycleDependencyRetained'
 const unreadableSnapshot = 'StoredSnapshotInvalid'
+const adoptionPlacement = 'GitLifecycleAdoptionPlacementNotCreated'
 const nothingToSolve = new Set(['GitLifecycleNoChanges', 'AwaitingConfirmation'])
 const changedMeanwhile = 'Something changed while the plan was built.'
 const repositoryUnreadable = 'The repository cannot be read. Check the connection.'
@@ -59,6 +60,8 @@ const sentences: Record<string, string> = {
   GitLifecycleDependencyCycle:
     'The changes depend on each other in a circle. Split them into two commits.',
   GitLifecycleApprovalStale: 'The approved plan is out of date.',
+  [adoptionPlacement]:
+    '{resource} cannot be adopted in the same plan that creates its resource group or isolation scope.',
   DeclarationIdentityChanged:
     '{resource} does not fit this plan. Check its name and whether its manifest is in the branch.',
   DeclarationManagedResourceMissing:
@@ -198,6 +201,8 @@ export function blockedPlanNextStep(
   // The same commit is refused again. A closed source takes no other commit.
   if (code === 'destination-not-created' && context !== 'closed-run')
     return 'First commit only the destination and apply it. Then adopt the policy with a second commit.'
+  if (code === adoptionPlacement && context !== 'closed-run')
+    return 'First adopt it where it is: write its current resource group and isolation scope in the manifest. Then move it with a second commit.'
   // A synchronization keeps the same resources again. The step of the blocker says which plan helps.
   if (
     (context === 'run' || context === 'paused-run') &&

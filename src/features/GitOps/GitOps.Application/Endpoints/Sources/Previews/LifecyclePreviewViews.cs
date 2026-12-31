@@ -16,6 +16,15 @@ public sealed record PreviewResourceView(
     string ResourceId
 );
 
+/// <summary>
+///     When the kept data of a removed resource is erased. The plan goes on only then. <paramref name="AtUtc" /> is known
+///     when the removal runs already.
+/// </summary>
+public sealed record LifecyclePreviewErasureView(
+    long AfterSeconds,
+    DateTime? AtUtc
+);
+
 public sealed record LifecyclePreviewActionView(
     string Id,
     PreviewResourceView Resource,
@@ -23,7 +32,8 @@ public sealed record LifecyclePreviewActionView(
     PreviewResourceView? Replacement,
     IReadOnlyList<string> Dependencies,
     IReadOnlyList<string> ChangedFields,
-    IReadOnlyList<string> Warnings
+    IReadOnlyList<string> Warnings,
+    LifecyclePreviewErasureView? Erasure
 );
 
 public sealed record LifecyclePreviewActionPage(
@@ -137,7 +147,10 @@ internal static class LifecyclePreviewViews
                     item.Replacement is { } next ? Resource(next) : null,
                     item.Dependencies,
                     item.ChangedFields,
-                    item.Warnings))
+                    item.Warnings,
+                    item.Erasure is { } erasure
+                        ? new LifecyclePreviewErasureView((long)erasure.After.TotalSeconds, erasure.AtUtc)
+                        : null))
                 .ToArray(),
             page,
             pageSize,

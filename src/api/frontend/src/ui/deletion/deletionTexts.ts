@@ -6,6 +6,22 @@ import type { ConnectionSuspension } from '../../data/resourceDeletion'
 const moment = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeStyle: 'short' })
 export const momentText = (at: string | number) => moment.format(new Date(at))
 
+const units = [
+  ['day', 86_400],
+  ['hour', 3_600],
+  ['minute', 60],
+] as const
+
+/** How long something is kept, in the largest unit that says it exactly. */
+export function periodText(seconds: number) {
+  const [unit, size] = units.find(([, size]) => seconds >= size && seconds % size === 0) ?? [
+    'second',
+    1,
+  ]
+  const count = seconds / size
+  return `${count} ${unit}${count === 1 ? '' : 's'}`
+}
+
 /** Why a connection is suspended, for somebody who may read both of its ends. */
 export function suspensionText(suspension: ConnectionSuspension | null | undefined) {
   // It opens only when both ends are back, so the earlier date is the last chance.

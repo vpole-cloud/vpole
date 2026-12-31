@@ -294,9 +294,7 @@ public sealed class RedisLifecycleTests(
             "PersistentVolumeReclaimPolicyDeterminesDataRetention", "RedisDataRetainedUntilDeletionDeadline",
             "RedisPersistentVolumeClaimsDeleted",
         ];
-        Assert.Equal(
-            action == GitLifecycleAction.Replace ? [.. expected, "RedisReplacementWaitsForErasure"] : expected,
-            codes.Order(StringComparer.Ordinal));
+        Assert.Equal(expected, codes.Order(StringComparer.Ordinal));
         Assert.Empty(await provider.ReadLifecycleWarningsAsync(request with { TenantId = Id() }, session, default));
         Assert.Empty(await provider.ReadLifecycleWarningsAsync(request with { ResourceId = Id() }, session, default));
         await session.CommitTransactionAsync();

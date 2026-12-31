@@ -277,6 +277,13 @@ describe('the reason', () => {
     expect(blockedPlanNextStep('destination-not-created', 'closed-run')).not.toContain('commit')
   })
 
+  it('asks to adopt a resource where it is before it moves', () => {
+    const code = 'GitLifecycleAdoptionPlacementNotCreated'
+    expect(blockedPlanSentence(reason({ code }))).toContain('cannot be adopted in the same plan')
+    expect(blockedPlanNextStep(code, 'preview')).toContain('First adopt it where it is')
+    expect(blockedPlanNextStep(code, 'closed-run')).not.toContain('First')
+  })
+
   it('has no next step when there is nothing to solve', () => {
     expect(blockedPlanNextStep('GitLifecycleNoChanges', 'preview')).toBeNull()
   })

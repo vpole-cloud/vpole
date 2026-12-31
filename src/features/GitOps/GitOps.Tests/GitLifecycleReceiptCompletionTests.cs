@@ -80,7 +80,8 @@ public sealed class GitLifecycleReceiptCompletionTests
             [],
             [],
             [],
-            GitLifecycleProtection.ConfigurationOnly);
+            GitLifecycleProtection.ConfigurationOnly,
+            null);
         var now = DateTime.UtcNow;
         var preview = GitOperationPreviewFactory.Create(
             "preview",

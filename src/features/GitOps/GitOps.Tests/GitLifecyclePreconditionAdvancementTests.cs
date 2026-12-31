@@ -119,7 +119,8 @@ public sealed class GitLifecyclePreconditionAdvancementTests
         [],
         [],
         [],
-        GitLifecycleProtection.ConfigurationOnly);
+        GitLifecycleProtection.ConfigurationOnly,
+        null);
 
     private static GitResourcePreconditions Expected(GitResourceIdentity resource, long revision) => new(
         resource,

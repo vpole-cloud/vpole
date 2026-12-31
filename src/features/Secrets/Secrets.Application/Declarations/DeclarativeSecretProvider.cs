@@ -63,10 +63,13 @@ internal sealed class DeclarativeSecretProvider(
         if (groupId is null)
             return new DeclarationReadBlocked(new DeclarationReferenceUnavailable(groupAddress));
 
+        // A scope that cannot be used is not a problem of its group.
+        var place = groupAddress;
         string? scopeId = null;
         if (spec.IsolationScope is not null)
         {
             var scopeAddress = new ResourceAddress("IsolationScope", spec.IsolationScope);
+            place = scopeAddress;
             scopeId = request.References.SingleOrDefault(item => item.Address == scopeAddress)?.ResourceId;
             if (scopeId is null)
                 return new DeclarationReadBlocked(new DeclarationReferenceUnavailable(scopeAddress));
@@ -74,7 +77,7 @@ internal sealed class DeclarativeSecretProvider(
 
         if (await loadPlanningScope(new IsolationScopePlanningRequest(request.TenantId, groupId, scopeId), session, ct)
             is not IsolationScopePlanningSnapshot scope)
-            return new DeclarationReadBlocked(new DeclarationReferenceUnavailable(groupAddress));
+            return new DeclarationReadBlocked(new DeclarationReferenceUnavailable(place));
 
         var desired = Project(groupId, scope.IsolationScopeId, spec.Purpose, spec.Keys) with
         {
@@ -263,9 +266,7 @@ internal sealed class DeclarativeSecretProvider(
                 ? []
                 :
                 [
-                    new DeclaredReference(
-                        new ResourceAddress("IsolationScope", value.IsolationScope),
-                        "spec.isolationScope"),
+                    DeclaredReference.ToIsolationScope(value.IsolationScope, DeclarationFieldPaths.IsolationScope),
                 ],
             [],
             []);
@@ -443,10 +444,13 @@ internal sealed class DeclarativeSecretProvider(
         if (groupId is null)
             return new DeclarationReadBlocked(new DeclarationReferenceUnavailable(address));
 
+        // A scope that cannot be used is not a problem of its group.
+        var place = address;
         string? scopeId = null;
         if (spec.IsolationScope is not null)
         {
             var scopeAddress = new ResourceAddress("IsolationScope", spec.IsolationScope);
+            place = scopeAddress;
             scopeId = await git.ResolveAsync(
                 new ResolveGitResourceRequest(request.TenantId, scopeAddress),
                 session,
@@ -459,7 +463,7 @@ internal sealed class DeclarativeSecretProvider(
                 new IsolationScopePlanningRequest(request.TenantId, groupId, scopeId),
                 session,
                 cancellationToken) is not IsolationScopePlanningSnapshot scope)
-            return new DeclarationReadBlocked(new DeclarationReferenceUnavailable(address));
+            return new DeclarationReadBlocked(new DeclarationReferenceUnavailable(place));
 
         return Project(groupId, scope.IsolationScopeId, spec.Purpose, spec.Keys) with
         {
