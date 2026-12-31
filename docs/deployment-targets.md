@@ -452,6 +452,33 @@ before the target accepts workloads.
 
 Invalidated clients are retained until provider shutdown because callers receive `IKubernetes` directly and may still be using an earlier instance. This favors no use-after-dispose over immediate socket reclamation; rotations are administrative and expected to be infrequent.
 
+## When the cluster does not answer
+
+vPole checks each running deployment about every five minutes. If a check fails, the deployment shows the failure and
+vPole repeats the check. Whether a function that already serves goes on depends on the reason:
+
+- **The cluster did not answer.** The API server cannot be reached, the connection is cut off, the call times out, or
+  the answer is HTTP 429, 502, 503 or 504. The function keeps serving with the pods that run.
+- **Anything else** stops the function: requests get 503 and timers wait. Examples are a refused permission, a
+  certificate that is not accepted, a disabled target, and a network policy that vPole found missing or changed and
+  could not repair. If the cluster stops answering after that, the function stays stopped until a check succeeds.
+
+While the cluster does not answer:
+
+- **No pod starts or stops.** A function without a ready pod answers 503 `function_placement_unavailable`, and its
+  timers wait. After a restart of vPole this applies to every function, because vPole does not know the running pods
+  then.
+- **Changes wait.** A new revision does not start, and the old one keeps serving. A function that is being deleted gets
+  no more requests.
+- **Network policies stay as they are in the cluster.** If a tenant removes a permission, for example internet access,
+  the running pods keep it until a check succeeds. vPole also does not see what others change in the policies.
+
+There is no time limit, because vPole learns nothing new while it waits. When the cluster answers again, the next check
+decides. With the default pauses between attempts this can take up to about 30 minutes. When a check ends for this
+reason and functions may keep serving, the log of vPole has a warning with `resource-deployment-no-answer`.
+
+Web services and databases serve without vPole, so a failed check does not stop them.
+
 ## NetworkPolicy enforcement readiness
 
 New and bootstrap targets default to `Unknown` enforcement and cannot admit workloads.

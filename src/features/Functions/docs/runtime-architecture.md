@@ -449,6 +449,29 @@ The repository's AppHost exposes the three local listeners but does not generate
 keys or define the production `Pole.Server` Service/Ingress contract. A deployment must supply those
 pieces explicitly.
 
+### When the cluster does not answer
+
+A failed `ResourceDeployment` normally stops its function, because its network policies may be wrong. A check that got
+no answer says nothing about them, so then the pods that run keep serving. What operators and tenants see is described
+in [deployment targets](../../../../docs/deployment-targets.md#when-the-cluster-does-not-answer).
+
+- **How the reason is stored.** The deployment and its runtime cell each store one boolean: since the last success,
+  every failed check only got no answer. Another failure clears it, and only a success sets it again. A record without
+  the value stops the function.
+- **What counts as no answer.** `KubernetesAnswer.IsMissing` decides where the error is caught, not by the failure
+  code, because one code can have both causes. An unknown error counts as an answer. If the check already saw a missing
+  or different network policy, it is a failure of the policies, whatever the last error was.
+- **What Functions does with it.** `ResolveForServingAsync` returns a placement with `RunningPodsOnly`, and
+  `ResolveForStartAsync` returns none, so no new revision starts.
+
+| Part             | With `RunningPodsOnly`                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------ |
+| Gateway          | Uses a ready pod. Otherwise 503 `function_placement_unavailable`, without an activation                |
+| Timer dispatcher | Uses a ready pod. Otherwise the run is postponed and counts as no attempt                              |
+| Scaler           | Changes nothing. The [drain limit](#drain-limit-of-a-replaced-revision) of a replaced revision applies |
+
+A new failure code of a check needs a decision here: `FunctionServingDuringOutageTests` fails until it has one.
+
 ### Failure boundaries
 
 - Activation and scale operations use leases, persistent intents, and generations so another server

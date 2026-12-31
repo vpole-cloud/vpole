@@ -420,7 +420,9 @@ keys; the runtime waits for those projections and retains previous references un
   [reason of the failure](docs/revision-lifecycle.md#why-no-instance-became-ready) is `WaitingForNetworkPolicy`.
 - Suspend/resume has no public API.
 - An active revision serves while its `ResourceDeployment` is applied, verified or updated, and stops
-  when that deployment has failed. During each automatic retry of a failed deployment it serves again.
+  when that deployment has failed. During each automatic retry of a failed deployment it serves again. If the only reason
+  of the failure is that the cluster does not answer, the pods that run
+  [keep serving](docs/runtime-architecture.md#when-the-cluster-does-not-answer), but no pod starts.
 - Scaling is owned by the Pole runtime; KEDA, Knative, and Kubernetes HPA are not integrated.
 - The console creates, changes, connects and deletes functions and shows their runs and releases. Starting a run by
   hand has no API yet.
