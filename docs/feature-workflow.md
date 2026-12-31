@@ -110,6 +110,9 @@ public issue or a fix in the current pull request.
 
 - **Small:** the cause is clear, and the fix is local, changes no contract and is easy to review with the current
   pull request. Fix it there, in its own commit with a regression test, and name it in the PR description.
+- **A test on `master` that fails at random:** once its cause is proven, fix it in a small pull request of its own,
+  right away. Waiting for the current pull request lets the same test stop the full CI runs of other sessions, and
+  two of them may write the same fix. Only when the current pull request merges first anyway does the fix go there.
 - **Anything else:** create an issue with the `type:bug` label without asking, and continue the current task.
   Give the symptom, the cause if known, the affected files, and a test that fails because of the bug, as code in
   the issue. When a test is not practical, give the exact steps and the evidence.
