@@ -122,6 +122,8 @@ const platform = [
   '/platform/compute-profiles/medium',
   '/platform/compute-profiles/medium/usage',
   '/platform/storage/profiles',
+  '/platform/storage/profiles/standard/usage',
+  '/platform/storage/storage-classes?deploymentTargetId=target-1',
   '/platform/storage/observation?deploymentTargetId=target-1',
   '/platform/audit-records?pageSize=20',
 ]
@@ -154,8 +156,12 @@ it.each(sandboxOptions.requirements)(
     const cluster = await get(state, '/cluster', 'tenant-a')
     expect(cluster.problems).toEqual([])
     expect(JSON.parse(cluster.answer.body)).toMatchObject({
-      acceptsWorkloads: !['no-target', 'no-isolation'].includes(requirements),
+      acceptsWorkloads: ['complete', 'no-profile'].includes(requirements),
     })
+    const administrator = { ...state, user: 'administrator' } as const
+    const clusters = await get(administrator, '/platform/deployment-targets')
+    expect(clusters.problems).toEqual([])
+    expect(JSON.parse(clusters.answer.body)).toHaveLength(requirements === 'no-cluster' ? 0 : 1)
     const profiles = await items('/storage-profiles?resourceType=pole/redis')
     expect(profiles).toHaveLength(requirements === 'no-profile' ? 0 : 1)
   },

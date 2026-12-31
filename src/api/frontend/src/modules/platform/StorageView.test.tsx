@@ -85,7 +85,7 @@ beforeEach(() => {
     if (
       !(
         method === 'GET' &&
-        ['/deployment-targets', '/profiles', '/observation'].some((path) =>
+        ['/deployment-targets', '/profiles', '/observation', '/usage'].some((path) =>
           url.pathname.endsWith(path),
         )
       ) &&
@@ -102,22 +102,16 @@ beforeEach(() => {
             isDefault: true,
             connection: { kind: 'Kubeconfig', version: 1 },
           },
-          {
-            id: 'b',
-            displayName: 'West',
-            enabled: true,
-            acceptsWorkloads: true,
-            isDefault: false,
-            connection: { kind: 'Kubeconfig', version: 1 },
-          },
         ]
       : url.pathname.endsWith('/profiles')
         ? [profile]
-        : url.pathname.endsWith('/observation')
-          ? storageSnapshot(url.searchParams.get('deploymentTargetId')!)
-          : init?.method === 'PUT'
-            ? { ...profile, revision: 8 }
-            : []
+        : url.pathname.endsWith('/usage')
+          ? { resources: 12, tenants: 3, deletedResources: 0 }
+          : url.pathname.endsWith('/observation')
+            ? storageSnapshot(url.searchParams.get('deploymentTargetId')!)
+            : init?.method === 'PUT'
+              ? { ...profile, revision: 8 }
+              : []
     return Promise.resolve(new Response(JSON.stringify(value)))
   })
   vi.stubGlobal('fetch', withTenantAccess(fetchMock))
@@ -189,12 +183,13 @@ async function fill(name: string, value: string) {
 
 it('uses named target inventory and preserves other mappings and the expected revision on edit', async () => {
   await render()
-  expect(container.textContent).toContain('East: fast, West: standard')
+  expect(container.textContent).toContain('fast, standard')
   const inventory = fetchMock.mock.calls.filter(([url]) => String(url).includes('/observation'))
   expect(inventory[0][0]).toBe('/api/api/v1/platform/storage/observation?deploymentTargetId=a')
   expect(inventory[0][1]?.headers).toMatchObject({ Authorization: 'Bearer bearer' })
   expect(inventory[0][1]?.headers).not.toHaveProperty('X-Pole-Tenant-ID')
   await act(async () => button('Edit').click())
+  expect(container.textContent).toContain('12 resources in 3 tenants use it.')
   await fill('Display name', 'Updated disk')
   await act(async () =>
     field('Display name')
@@ -218,7 +213,6 @@ it('waits for the first target discovery before initializing the new profile def
     String(input).includes('/observation') ? discovery.promise : respond(input, init),
   )
   await render()
-  expect(field('Deployment target').value).toBe('a')
   expect(container.querySelector('form')).toBeNull()
   await act(async () => discovery.resolve(new Response(JSON.stringify(storageSnapshot('a')))))
   expect(field('Storage class').value).toBe('fast')
@@ -281,23 +275,6 @@ it('uses the accepted profile revision for its next edit even when follow-up inv
   const updates = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
   expect(updates).toHaveLength(2)
   expect(JSON.parse(updates[1][1]!.body as string).revision).toBe(8)
-})
-
-it('protects an unsaved profile when changing target and loads only the confirmed target', async () => {
-  await render()
-  await fill('Display name', 'Unsaved disk')
-  await fill('Deployment target', 'b')
-  expect(container.querySelector('dialog')).not.toBeNull()
-  await act(async () => button('Cancel').click())
-  expect(field('Display name').value).toBe('Unsaved disk')
-  expect(field('Deployment target').value).toBe('a')
-  await fill('Deployment target', 'b')
-  await act(async () => button('Discard changes').click())
-  expect(field('Deployment target').value).toBe('b')
-  expect(field('Display name').value).toBe('')
-  expect(
-    fetchMock.mock.calls.some(([url]) => String(url).includes('observation?deploymentTargetId=b')),
-  ).toBe(true)
 })
 
 it('actually clears a new-profile draft only after confirming discard', async () => {

@@ -22,6 +22,7 @@ import {
   type RequirementName,
 } from '../../ui/Requirement'
 import { CreatePage } from '../../ui/ResourcePage'
+import { addressesView } from '../cluster/pages'
 import { gitProviderPermissions } from '../platform/permissions'
 import { CodeFields } from './CodeFields'
 import {
@@ -98,7 +99,7 @@ export function NewWebServicePage() {
 }
 
 function NewWebServiceForm() {
-  const { api, navigation, notifications, tenant } = useAppServices()
+  const { api, auth, navigation, notifications, tenant } = useAppServices()
   const [chosenMode, setMode] = useState<CreationMode>('image')
   // A build needs its own permission, and the repositories belong to the whole tenant.
   const offersGit =
@@ -524,7 +525,12 @@ function NewWebServiceForm() {
                 </select>
                 {noPublicAccess && (
                   <span className="field-error">
-                    The cluster has no public access. A platform administrator can configure it.
+                    The cluster has no public access.{' '}
+                    {auth.isPlatformAdmin ? (
+                      <a href={navigation.href(addressesView)}>Set up public addresses</a>
+                    ) : (
+                      'A platform administrator can configure it.'
+                    )}
                   </span>
                 )}
                 {errorOf(['exposure']) && (

@@ -7,10 +7,11 @@ import {
   deleteStorageProfile,
   fetchStorageObservation,
   fetchStorageProfiles,
-  fetchPlatformDeploymentTargets,
   updateStorageProfile,
 } from '../../api'
 import { ApiError } from '../../api/transport'
+import { clusterApi } from '../cluster/api'
+import type { Cluster } from '../cluster/types'
 import { usePageVisible } from '../../realtime/usePageVisible'
 import { useRealtime } from '../../realtime/context'
 import type { StorageContext } from '../../realtime/runtimeContext'
@@ -21,7 +22,6 @@ import { useScopedMutation } from '../../hooks/useScopedMutation'
 import type { ScopedQueryData } from '../../data/querySession'
 import type {
   LoadStatus,
-  PlatformDeploymentTarget,
   StorageProfile,
   CreateStorageProfileInput,
   UpdateStorageProfileInput,
@@ -46,7 +46,6 @@ export function useStorageSettingsManager({
   }, [enabled])
   const current = () => origin.isCurrent() && permission.current === enabled
   const identity = `${origin.identity}:${enabled}`
-  const [selection, setSelection] = useState({ identity, id: '' })
   const [accepted, setAccepted] = useState<string | null>(null)
   const inventory = useScopedQuery({
     scope: [apiBaseUrl, undefined],
@@ -57,20 +56,16 @@ export function useStorageSettingsManager({
     load: async (signal) => {
       const [profiles, targets] = await Promise.all([
         fetchStorageProfiles(apiBaseUrl, origin.credential(), signal),
-        fetchPlatformDeploymentTargets(apiBaseUrl, origin.credential(), signal),
+        clusterApi(apiBaseUrl, origin.credential).list(signal),
       ])
       return { profiles, targets }
     },
   })
   const targets = inventory.resource?.targets ?? []
-  const requested = selection.identity === identity ? selection.id : ''
-  const deploymentTargetId =
-    targets.find((item) => item.id === requested)?.id ??
-    targets.find((item) => item.isDefault)?.id ??
-    targets[0]?.id ??
-    ''
-  const connectionVersion =
-    targets.find((item) => item.id === deploymentTargetId)?.connection.version ?? 0
+  // The installation has one cluster. With more, the page says so and never takes the first.
+  const cluster = targets.length === 1 ? targets[0] : undefined
+  const deploymentTargetId = cluster?.id ?? ''
+  const connectionVersion = cluster?.connection.version ?? 0
   const context: StorageContext = { targetId: deploymentTargetId, connectionVersion }
   const managed = Boolean(controller?.ownsApi(apiBaseUrl))
   const discovery = useScopedQuery<{ snapshot: StorageObservation; epoch?: number }>({
@@ -101,7 +96,7 @@ export function useStorageSettingsManager({
         snapshot.deploymentTargetId !== deploymentTargetId ||
         snapshot.connectionVersion !== connectionVersion
       )
-        throw new ApiError('This deployment target changed. Refresh storage inventory.', 409)
+        throw new ApiError('The connection of the cluster changed. Refresh storage inventory.', 409)
       if (
         managed &&
         !controller!.acceptObservationRead(
@@ -233,9 +228,7 @@ export function useStorageSettingsManager({
     await client.cancelQueries({ queryKey: inventory.queryKey, exact: true })
     if (!current()) return
     // The accepted response is authoritative even if the following read fails.
-    client.setQueryData<
-      ScopedQueryData<{ profiles: StorageProfile[]; targets: PlatformDeploymentTarget[] }>
-    >(
+    client.setQueryData<ScopedQueryData<{ profiles: StorageProfile[]; targets: Cluster[] }>>(
       inventory.queryKey,
       (cached) =>
         cached && {
@@ -294,9 +287,9 @@ export function useStorageSettingsManager({
   }
   return {
     profiles: inventory.resource?.profiles ?? [],
-    targets,
+    /** Null while the clusters are not known. */
+    clusters: inventory.resource?.targets.length ?? null,
     deploymentTargetId,
-    selectTarget: (id: string) => setSelection({ identity, id }),
     hasDiscovery: Boolean(snapshot),
     discoveryCurrent,
     storageClasses: snapshot?.storageClasses ?? [],

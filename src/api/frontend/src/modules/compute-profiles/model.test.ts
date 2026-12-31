@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it, test } from 'vitest'
-import { computeProfile, readyCluster, specialComputeProfile } from '../../test/computeProfile'
+import { computeProfile, specialComputeProfile } from '../../test/computeProfile'
+import { readyCluster, unreachableCluster } from '../../test/platformCluster'
 import {
   canCreate,
   creationInput,
@@ -169,9 +170,8 @@ describe('a new profile', () => {
 })
 
 describe('what stops the creation', () => {
-  const operation = (...targets: Parameters<typeof creationObstacle>[0]) =>
-    creationObstacle(targets)?.operation
-  const root = '/api/v1/platform/deployment-targets'
+  const page = (...targets: Parameters<typeof creationObstacle>[0]) =>
+    creationObstacle(targets)?.action?.view
   const policy = (values: Partial<typeof readyCluster.networkPolicy>) => ({
     ...readyCluster,
     networkPolicy: { ...readyCluster.networkPolicy, ...values },
@@ -183,16 +183,25 @@ describe('what stops the creation', () => {
     expect(creationObstacle([policy({ readiness: 'IsolationNotEnforced' })])).toBeNull()
   })
 
-  it('is named with the operation that removes it', () => {
-    expect(operation()).toBe(`POST ${root}`)
-    expect(operation(ready, ready)).toBe('POST /api/v1/platform/compute-profiles')
-    expect(operation({ ...ready, acceptsWorkloads: false })).toBe(`PUT ${root}/target-1`)
-    expect(operation({ ...ready, enabled: false })).toBe(`PUT ${root}/target-1`)
-    expect(operation(policy({ readiness: 'EnforcementRequired' }))).toBe(
-      `PUT ${root}/target-1/network-policy`,
+  it('is named with the page that removes it', () => {
+    expect(page()).toBe('cluster-connect')
+    expect(page({ ...ready, acceptsWorkloads: false })).toBe('cluster')
+    expect(page({ ...ready, enabled: false })).toBe('cluster')
+    expect(page(policy({ readiness: 'EnforcementRequired', enforcement: 'Unknown' }))).toBe(
+      'cluster-network-isolation',
     )
     expect(
-      operation(policy({ readiness: 'EnforcementRequired', reason: 'WriterPermissionsMissing' })),
-    ).toBe(`PUT ${root}/target-1/credentials`)
+      page(policy({ readiness: 'EnforcementRequired', reason: 'WriterPermissionsMissing' })),
+    ).toBe('cluster-credentials')
+    expect(creationObstacle([ready, ready])).toMatchObject({
+      text: expect.stringContaining('more than one cluster') as string,
+    })
+    expect(page(ready, ready)).toBeUndefined()
+  })
+
+  it('does not blame the credentials when a failed check hides what they allow', () => {
+    const obstacle = creationObstacle([unreachableCluster])
+    expect(obstacle?.text).toContain('The last check of the cluster failed')
+    expect(obstacle?.action?.view).toBe('cluster')
   })
 })

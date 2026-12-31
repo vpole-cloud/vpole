@@ -628,7 +628,8 @@ What else to know:
   wait could never end.
 - **Image.** The wait uses BusyBox, pinned by digest. `Kubernetes:NetworkPolicyWait:Image` replaces it, for example with
   a copy in your own registry. The image needs BusyBox, and every node must be able to load it without credentials.
-- **Console.** There is no form for this setting yet; use the API. Changes are in the audit log.
+- **Console.** The administration area has a form for it under **Cluster**, **Network isolation**. Changes are in the
+  audit log.
 
 #### PostgreSQL pods do not wait
 

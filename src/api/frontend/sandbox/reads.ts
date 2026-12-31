@@ -3,6 +3,7 @@
 
 import type { PlatformAuditRecord } from '../src/modules/audit/types'
 import type { WebService } from '../src/modules/web-services/types'
+import { readyCluster } from '../src/test/platformCluster'
 import { openCluster, pausedCluster } from '../src/test/cluster'
 import type { FakePoleApi, RecordedRequest } from '../ui-tests/support/fakePoleApi'
 import {
@@ -35,6 +36,7 @@ import {
   workloadOf,
   type SandboxResources,
 } from './resources'
+import { sandboxCluster, sandboxStorageClasses } from './platformCluster'
 import type { SandboxState } from './state'
 import { changesOf } from './webServiceChanges'
 
@@ -946,7 +948,7 @@ export const tenantReads = (
   api.json(
     'GET',
     `${v1}/cluster`,
-    ['no-target', 'no-isolation'].includes(requirements) ? pausedCluster : openCluster,
+    ['complete', 'no-profile'].includes(requirements) ? openCluster : pausedCluster,
   )
   api.json(
     'GET',
@@ -1036,20 +1038,7 @@ export const platformReads = (
   resources: SandboxResources,
 ) => {
   const platform = `${v1}/platform`
-  const target = {
-    ...deploymentTarget,
-    displayName: 'Primary cluster',
-    acceptsWorkloads: requirements !== 'no-target',
-    networkPolicy: {
-      ...deploymentTarget.networkPolicy,
-      ...(requirements === 'no-isolation' && {
-        enforcement: 'Unknown',
-        readiness: 'EnforcementRequired',
-        reason: 'EnforcementNotEstablished',
-        evidenceSource: 'None',
-      }),
-    },
-  }
+  const clusters = requirements === 'no-cluster' ? [] : [sandboxCluster(requirements)]
   api.on('GET', `${platform}/compute-profiles`, ({ query }) => {
     const [pageNumber, pageSize] = [query.get('pageNumber') ?? 1, query.get('pageSize') ?? 50].map(
       Number,
@@ -1072,8 +1061,13 @@ export const platformReads = (
     ({ id }) => sandboxComputeProfileUsage[id] ?? { resources: 0, tenants: 0, deletedResources: 0 },
     '/usage',
   )
-  api.json('GET', `${platform}/deployment-targets`, [target])
-  api.json('GET', `${platform}/storage/profiles`, [
+  api.json('GET', `${platform}/deployment-targets`, clusters)
+  api.json(
+    'GET',
+    `${platform}/storage/storage-classes`,
+    sandboxStorageClasses.map((item) => ({ ...item, parameters: {}, metadata: {} })),
+  )
+  const storageProfiles = [
     { ...storageProfile, allowedResourceTypes: seaweedFSStorageProfile.allowedResourceTypes },
     {
       ...storageProfile,
@@ -1085,7 +1079,18 @@ export const platformReads = (
       mediaType: 'HDD',
       performanceTier: 'Bulk',
     },
-  ])
+  ]
+  api.json('GET', `${platform}/storage/profiles`, storageProfiles)
+  byId(
+    api,
+    `${platform}/storage/profiles`,
+    storageProfiles,
+    ({ isDefault }) =>
+      isDefault
+        ? { resources: 24, tenants: 4, deletedResources: 1 }
+        : { resources: 0, tenants: 0, deletedResources: 0 },
+    '/usage',
+  )
   const owner = (resource: { id: string; name: string; resourceGroupId: string }) => ({
     tenantId: alpha.id,
     resourceGroupId: resource.resourceGroupId,
@@ -1105,21 +1110,12 @@ export const platformReads = (
   }))
   api.on('GET', `${platform}/storage/observation`, () => ({
     body: {
-      deploymentTargetId: target.id,
-      connectionVersion: 1,
+      deploymentTargetId: deploymentTarget.id,
+      connectionVersion: readyCluster.connection.version,
       observationVersion: 1,
       checkedAtUtc: new Date().toISOString(),
       complete: true,
-      storageClasses: [
-        {
-          name: 'standard-rwo',
-          provisioner: 'csi.example.com',
-          isDefault: true,
-          reclaimPolicy: 'Delete',
-          volumeBindingMode: 'WaitForFirstConsumer',
-          allowVolumeExpansion: true,
-        },
-      ],
+      storageClasses: sandboxStorageClasses,
       persistentVolumes: volumes,
       persistentVolumeClaims: volumes.map((volume) => ({
         name: volume.boundClaimName,

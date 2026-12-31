@@ -94,8 +94,7 @@ function storageProfilePolicy(
   const targetMappings = current.some(isSelected)
     ? current.flatMap((mapping) => (isSelected(mapping) ? selected : [{ ...mapping }]))
     : [...current.map((mapping) => ({ ...mapping })), ...selected]
-  if (!targetMappings.length)
-    return { error: 'A profile needs a storage class on at least one deployment target.' }
+  if (!targetMappings.length) return { error: 'A profile needs a storage class.' }
   if (!draft.allowedResourceTypes.length)
     return { error: 'At least one resource type is required.' }
   if (draft.tenantAccessMode === 'SelectedTenants' && !tenantIds.length)

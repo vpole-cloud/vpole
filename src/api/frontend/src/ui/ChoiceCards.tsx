@@ -20,7 +20,8 @@ export function ChoiceCards<T extends string>({
 }: {
   label: string
   choices: readonly Choice<T>[]
-  value: T
+  /** Empty while the reader has not chosen. */
+  value: T | ''
   onChange: (value: T) => void
 }) {
   const id = useId()

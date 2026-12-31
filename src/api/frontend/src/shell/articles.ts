@@ -36,7 +36,7 @@ export interface ArticleText {
   blocks: readonly Block[]
 }
 
-export const articleGroups = ['Basics', 'Applications'] as const
+export const articleGroups = ['Basics', 'Applications', 'Administration'] as const
 
 /** An article of the Guide. Its text is `guide/<id>.md` in the module that contributes it. */
 export interface GuideArticle {

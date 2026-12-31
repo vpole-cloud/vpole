@@ -102,7 +102,7 @@ const examples: Record<string, string> = {
 
 /**
  * Opens each view from the navigation, so the tenant and the loaded console stay as they are.
- * `hidden` names the views the user has no permission for.
+ * `hidden` names the views that no page offers now, for example because the user has no permission.
  */
 const openViews = async (page: Page, access: 'tenant' | 'platform', hidden: string[] = []) => {
   const views = (await catalog(page)).views.filter((view) => !view.topBar && view.access === access)
@@ -149,12 +149,18 @@ test('every registered platform view opens for the administrator', async ({ page
   await select(page, 'User', 'administrator')
   // The administrator has no tenant, so the console starts in the administration area.
   await expect(page).toHaveURL(/^[^?#]*\/admin\//)
-  await openViews(page, 'platform')
+  await openViews(page, 'platform', ['cluster-connect'])
   for (const address of ['medium', 'new?from=large']) {
     await page.goto(`/admin/compute-profiles/${address}`)
     await expectLoaded(page, address)
     await expectReadableInBothThemes(page, address)
   }
+  // Only an installation without a cluster offers a connection.
+  await page.goto('/admin/cluster')
+  await select(page, 'Requirements', 'no-cluster')
+  await page.getByRole('main').getByRole('link', { name: 'Connect the cluster' }).click()
+  await expect(page).toHaveURL('/admin/cluster/connect')
+  await expectLoaded(page, 'the connection of a cluster')
 })
 
 test('a reader without the role gets one explanation at every address of the area', async ({
@@ -191,7 +197,7 @@ test('the owner of a tenant who is also an administrator has both menus', async 
   await select(page, 'User', 'owner-administrator')
   const menu = page.getByRole('navigation', { name: 'Primary' })
   await menu.getByRole('link', { name: 'Administration' }).click()
-  await openViews(page, 'platform')
+  await openViews(page, 'platform', ['cluster-connect'])
   await menu.getByRole('link', { name: 'Back to Alpha' }).click()
   await openViews(page, 'tenant')
 })

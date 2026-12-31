@@ -1,8 +1,6 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { PlatformDeploymentTarget } from '../modules/platform/storageTypes'
-
 /** A compute profile as a platform administrator reads it. */
 export const computeProfile = {
   id: 'standard',
@@ -71,17 +69,4 @@ export const specialComputeProfile = {
       runtimeClassName: 'sandboxed',
     },
   ],
-}
-
-/** The one cluster while it takes new workloads. */
-export const readyCluster: PlatformDeploymentTarget = {
-  id: 'target-1',
-  technicalName: 'primary',
-  displayName: 'Primary cluster',
-  enabled: true,
-  acceptsWorkloads: true,
-  isDefault: true,
-  connection: { kind: 'InCluster', version: 1 },
-  deletionRequestedAtUtc: null,
-  networkPolicy: { readiness: 'EnforcementAttested', reason: 'OperatorAttestedSupported' },
 }

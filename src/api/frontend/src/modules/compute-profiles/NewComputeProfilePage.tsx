@@ -6,6 +6,7 @@ import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { Button, EmptyState, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import { PageHeader } from '../../ui/ResourcePage'
+import { useClusters } from '../cluster/useClusters'
 import {
   allTenants,
   canCreate,
@@ -24,7 +25,6 @@ import { PolicyCheck, ResourceTypeFields, TenantAccessText } from './PolicyField
 import { isNameTaken, refusalText } from './refusals'
 import type { ComputeProfile } from './types'
 import {
-  useClusters,
   useComputeProfile,
   useComputeProfileWrites,
   useDefaultProfileHint,
@@ -116,9 +116,20 @@ function NewProfileForm({ source }: { source?: ComputeProfile }) {
     <>
       {obstacle && (
         <Notice tone="error">
-          <strong>You cannot create a compute profile yet</strong>
-          <p>{obstacle.text}</p>
-          <code>{obstacle.operation}</code>
+          <div className="cluster-pause">
+            <div>
+              <strong>You cannot create a compute profile yet</strong>
+              <p>{obstacle.text}</p>
+            </div>
+            {obstacle.action && (
+              <a
+                className="button button--primary"
+                href={`${navigation.href(obstacle.action.view)}${obstacle.action.anchor ? `#${obstacle.action.anchor}` : ''}`}
+              >
+                {obstacle.action.label}
+              </a>
+            )}
+          </div>
         </Notice>
       )}
       {clusters.failure && (

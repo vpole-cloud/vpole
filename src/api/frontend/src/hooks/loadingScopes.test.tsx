@@ -12,7 +12,11 @@ import { useApiScope } from '../data/useApiScope'
 import { useScopedQuery } from '../data/useScopedQuery'
 import { useScopedMutation } from './useScopedMutation'
 import { useStorageSettingsManager } from '../modules/platform/useStorageSettingsManager'
+import { readyCluster } from '../test/platformCluster'
 import type { CreateStorageProfileInput } from '../types'
+
+const listClusters = vi.hoisted(() => vi.fn())
+vi.mock('../modules/cluster/api', () => ({ clusterApi: () => ({ list: listClusters }) }))
 
 vi.mock('../api', () => ({
   fetchTenants: vi.fn(),
@@ -22,7 +26,6 @@ vi.mock('../api', () => ({
   createStorageProfile: vi.fn(),
   updateStorageProfile: vi.fn(),
   fetchStorageProfiles: vi.fn(),
-  fetchPlatformDeploymentTargets: vi.fn(),
   fetchStorageObservation: vi.fn(),
   fetchKubernetesStorageClasses: vi.fn(),
   fetchKubernetesPersistentVolumes: vi.fn(),
@@ -77,69 +80,7 @@ afterEach(async () => {
   })
 })
 
-const ready = {
-  deletionRequestedAtUtc: null,
-  networkPolicy: { readiness: 'EnforcementAttested' as const, reason: '' },
-}
 describe('loading scope changes', () => {
-  it('aborts old target inventory and rejects a late response after selecting another target', async () => {
-    const oldInventory = deferred<Awaited<ReturnType<typeof api.fetchStorageObservation>>>()
-    vi.mocked(api.fetchStorageProfiles).mockResolvedValue([])
-    vi.mocked(api.fetchPlatformDeploymentTargets).mockResolvedValue([
-      {
-        id: 'a',
-        technicalName: 'a',
-        displayName: 'East',
-        enabled: true,
-        acceptsWorkloads: true,
-        isDefault: true,
-        connection: { kind: 'Kubeconfig', version: 1 },
-        ...ready,
-      },
-      {
-        id: 'b',
-        technicalName: 'b',
-        displayName: 'West',
-        enabled: true,
-        acceptsWorkloads: true,
-        isDefault: false,
-        connection: { kind: 'Kubeconfig', version: 1 },
-        ...ready,
-      },
-    ])
-    const snapshot = (id: string, name: string) => ({
-      deploymentTargetId: id,
-      connectionVersion: 1,
-      observationVersion: null,
-      checkedAtUtc: new Date().toISOString(),
-      complete: true,
-      storageClasses: [{ name, provisioner: 'test', isDefault: true }],
-      persistentVolumes: [],
-      persistentVolumeClaims: [],
-    })
-    vi.mocked(api.fetchStorageObservation).mockImplementation((_base, target) =>
-      target === 'a' ? oldInventory.promise : Promise.resolve(snapshot('b', 'west')),
-    )
-    vi.mocked(api.fetchKubernetesPersistentVolumes).mockResolvedValue([])
-    vi.mocked(api.fetchKubernetesPersistentVolumeClaims).mockResolvedValue([])
-    let state!: ReturnType<typeof useStorageSettingsManager>
-    function Probe() {
-      const value = useStorageSettingsManager({ apiBaseUrl: '/api', token: 'token', enabled: true })
-      useLayoutEffect(() => {
-        state = value
-      })
-      return null
-    }
-    await act(async () => root.render(<Probe />))
-    const signal = vi.mocked(api.fetchStorageObservation).mock.calls[0][3]
-    await act(async () => state.selectTarget('b'))
-    expect(signal?.aborted).toBe(true)
-    expect(state.storageClasses.map((item) => item.name)).toEqual(['west'])
-    await act(async () => oldInventory.resolve(snapshot('a', 'late-east')))
-    expect(state.deploymentTargetId).toBe('b')
-    expect(state.storageClasses.map((item) => item.name)).toEqual(['west'])
-    expect(state.status).toBe('success')
-  })
   it('clears tenant discovery on logout and ignores an old authenticated response', async () => {
     const oldRequest = deferred<Awaited<ReturnType<typeof api.fetchTenants>>>()
     vi.mocked(api.fetchTenants).mockReturnValue(oldRequest.promise)
@@ -296,21 +237,10 @@ it.each(['create', 'update'] as const)(
     vi.mocked(api.createStorageProfile).mockReturnValue(mutation.promise)
     vi.mocked(api.updateStorageProfile).mockReturnValue(mutation.promise)
     vi.mocked(api.fetchStorageProfiles).mockResolvedValue([])
-    vi.mocked(api.fetchPlatformDeploymentTargets).mockResolvedValue([
-      {
-        id: 'target',
-        technicalName: 'target',
-        displayName: 'Target',
-        enabled: true,
-        acceptsWorkloads: true,
-        isDefault: true,
-        connection: { kind: 'Kubeconfig', version: 1 },
-        ...ready,
-      },
-    ])
+    listClusters.mockResolvedValue([{ ...readyCluster, id: 'target' }])
     vi.mocked(api.fetchStorageObservation).mockResolvedValue({
       deploymentTargetId: 'target',
-      connectionVersion: 1,
+      connectionVersion: readyCluster.connection.version,
       observationVersion: null,
       checkedAtUtc: new Date().toISOString(),
       complete: true,

@@ -18,6 +18,7 @@ export function SecretValueField({
   name,
   hint,
   oneLine,
+  neverShown = false,
   onChange,
 }: {
   row: ValueRow
@@ -27,6 +28,8 @@ export function SecretValueField({
   hint?: string
   /** The value cannot have several lines. */
   oneLine: boolean
+  /** The value can be replaced and cleared, but not read. Credentials of the installation are entered this way. */
+  neverShown?: boolean
   onChange: (changes: Partial<ValueRow>) => void
 }) {
   const enter = (value: string) => onChange({ value, confirmed: true })
@@ -53,7 +56,8 @@ export function SecretValueField({
         label={label}
         hint={hint}
         note={
-          covered && `${lines} lines. Paste another value to replace this one, or show it to edit.`
+          covered &&
+          `${lines} lines. Paste another value to replace this one${neverShown ? '' : ', or show it to edit'}.`
         }
         required
       >
@@ -81,14 +85,25 @@ export function SecretValueField({
             onDrop={(event) => insert(event, event.dataTransfer)}
           />
         )}
-        <Button
-          className="secret-value__show"
-          aria-label={`${row.shown ? 'Hide' : 'Show'} ${name}`}
-          onClick={() => onChange({ shown: !row.shown })}
-        >
-          {row.shown ? 'Hide' : 'Show'}
-        </Button>
-        {!oneLine && (
+        {neverShown ? (
+          <Button
+            className="secret-value__show"
+            aria-label={`Clear ${name}`}
+            disabled={!row.value}
+            onClick={() => onChange({ value: '', confirmed: false })}
+          >
+            Clear
+          </Button>
+        ) : (
+          <Button
+            className="secret-value__show"
+            aria-label={`${row.shown ? 'Hide' : 'Show'} ${name}`}
+            onClick={() => onChange({ shown: !row.shown })}
+          >
+            {row.shown ? 'Hide' : 'Show'}
+          </Button>
+        )}
+        {!oneLine && !neverShown && (
           <Button variant="link" onClick={() => enter('')}>
             {row.confirmed && !row.value ? 'Empty value selected' : 'Use empty value'}
           </Button>

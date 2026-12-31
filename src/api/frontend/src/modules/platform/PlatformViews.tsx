@@ -90,7 +90,6 @@ export function StorageView() {
       onUpdate={storage.update}
       onDelete={storage.remove}
       onDeleteDismissed={storage.clearRemoveError}
-      onSelectTarget={storage.selectTarget}
     />
   )
 }

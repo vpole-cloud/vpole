@@ -7,12 +7,14 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AppShell } from '../../shell/AppShell'
 import { createAppRegistry } from '../../shell/moduleRegistry'
-import { computeProfile, readyCluster, specialComputeProfile } from '../../test/computeProfile'
+import { computeProfile, specialComputeProfile } from '../../test/computeProfile'
 import { jsonResponse, strictFetch } from '../../test/http'
+import { readyCluster } from '../../test/platformCluster'
+import { clusterModule } from '../cluster/ClusterModule'
 import { computeProfilesModule } from './ComputeProfilesModule'
 import type { ComputeProfile, ComputeProfileUsage } from './types'
 
-const registry = createAppRegistry([computeProfilesModule])
+const registry = createAppRegistry([clusterModule, computeProfilesModule])
 const root = '/api/v1/platform/compute-profiles'
 const medium: ComputeProfile = {
   ...computeProfile,
@@ -384,11 +386,19 @@ it('turns the form off while the cluster takes no new profile', async () => {
   clusters = [
     {
       ...readyCluster,
-      networkPolicy: { ...readyCluster.networkPolicy, readiness: 'EnforcementRequired' },
+      networkPolicy: {
+        ...readyCluster.networkPolicy,
+        enforcement: 'Unsupported',
+        readiness: 'EnforcementRequired',
+      },
     },
   ]
   await open('/new', 'You cannot create a compute profile yet')
-  expect(text()).toContain('PUT /api/v1/platform/deployment-targets/target-1/network-policy')
+  expect(
+    [...main().querySelectorAll('a')]
+      .find((node) => node.textContent === 'Open network isolation')
+      ?.getAttribute('href'),
+  ).toBe('/admin/cluster/network-isolation')
   expect(field('Name').matches(':disabled')).toBe(true)
   expect(button('Create profile').disabled).toBe(true)
 })

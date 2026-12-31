@@ -1,7 +1,14 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { PlatformDeploymentTarget } from '../platform/storageTypes'
+import {
+  applicationsAnchor,
+  clusterView,
+  connectView,
+  credentialsView,
+  isolationView,
+} from '../cluster/pages'
+import type { Cluster } from '../cluster/types'
 import type {
   ComputeProfile,
   ComputeProfilePolicy,
@@ -259,39 +266,45 @@ export const creationInput = (
 
 export interface CreationObstacle {
   text: string
-  /** The operation that removes it. The console has no page of the cluster yet. */
-  operation: string
+  /** The page that removes it. */
+  action?: { view: string; label: string; anchor?: string }
 }
 /** Why the installation cannot take a profile yet: the rule of the server's workload admission. */
-export function creationObstacle(
-  targets: readonly PlatformDeploymentTarget[],
-): CreationObstacle | null {
-  const path = '/api/v1/platform/deployment-targets'
+export function creationObstacle(targets: readonly Cluster[]): CreationObstacle | null {
   const [cluster, ...others] = targets
   if (!cluster)
     return {
-      text: 'No cluster is connected. vPole takes new profiles after that. Connect one through the API:',
-      operation: `POST ${path}`,
+      text: 'No cluster is connected. vPole takes new profiles after that.',
+      action: { view: connectView, label: 'Connect the cluster' },
     }
   if (others.length)
     return {
-      text: 'This installation has more than one cluster, and the console works only with one. Create the profile through the API:',
-      operation: 'POST /api/v1/platform/compute-profiles',
+      text: 'This installation has more than one cluster, and the console works only with one.',
     }
   if (!cluster.enabled || !cluster.acceptsWorkloads || cluster.deletionRequestedAtUtc)
     return {
-      text: 'New applications are paused in the cluster. vPole takes new profiles after they are allowed again. Change it through the API:',
-      operation: `PUT ${path}/${cluster.id}`,
+      text: 'New applications are paused in the cluster. vPole takes new profiles after they are allowed again.',
+      action: { view: clusterView, label: 'Open the cluster', anchor: applicationsAnchor },
+    }
+  if (cluster.networkPolicy.readiness !== 'EnforcementRequired') return null
+  // A failed check hides the permissions, so nothing can be said about them or the isolation.
+  if (!cluster.capabilities.isKnown)
+    return {
+      text: 'The last check of the cluster failed. vPole takes new profiles after a check passes.',
+      action: { view: clusterView, label: 'Open the cluster' },
     }
   if (cluster.networkPolicy.reason === 'WriterPermissionsMissing')
     return {
-      text: 'The credentials of the cluster do not allow vPole to separate tenants from each other. vPole takes new profiles after they do. Replace them through the API:',
-      operation: `PUT ${path}/${cluster.id}/credentials`,
+      text: 'The credentials of the cluster do not allow vPole to separate tenants from each other. vPole takes new profiles after they do.',
+      action: { view: credentialsView, label: 'Replace credentials' },
     }
-  if (cluster.networkPolicy.readiness === 'EnforcementRequired')
+  if (cluster.networkPolicy.enforcement === 'Unsupported')
     return {
-      text: 'Nobody has confirmed that the cluster separates tenants from each other. vPole takes new profiles after that. Confirm it through the API:',
-      operation: `PUT ${path}/${cluster.id}/network-policy`,
+      text: 'The cluster does not separate tenants from each other, and applications are not allowed on it. vPole takes new profiles after that changes.',
+      action: { view: isolationView, label: 'Open network isolation' },
     }
-  return null
+  return {
+    text: 'Nobody has confirmed that the cluster separates tenants from each other. vPole takes new profiles after that.',
+    action: { view: isolationView, label: 'Confirm network isolation' },
+  }
 }

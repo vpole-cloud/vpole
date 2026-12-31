@@ -69,13 +69,11 @@ public sealed class RealtimeProviderBrowserE2ETests(
             // An administrator without a tenant starts on a page without the menu, so the test names its page.
             await fixture.SignInAsync(page, fixture.PlatformAdminUser, "admin/storage");
             var displayName = page.GetByLabel("Display name", new PageGetByLabelOptions { Exact = true });
-            var selectedTarget = page.GetByLabel("Deployment target", new PageGetByLabelOptions { Exact = true });
             var create = page.GetByRole(
                 AriaRole.Button,
                 new PageGetByRoleOptions { Name = "Create profile", Exact = true });
             await Assertions.Expect(displayName)
                 .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-            await Assertions.Expect(selectedTarget).ToHaveValueAsync(targetId);
             await WaitUntilAsync(
                 () => journal.Covered && journal.Latest is { Version: > 0 } &&
                     journal.ReadsQuiet(TimeSpan.FromSeconds(1)),
@@ -244,7 +242,6 @@ public sealed class RealtimeProviderBrowserE2ETests(
             async Task AssertDraftAsync()
             {
                 await Assertions.Expect(displayName).ToHaveValueAsync(draft);
-                await Assertions.Expect(selectedTarget).ToHaveValueAsync(targetId);
                 await Assertions.Expect(create).ToBeEnabledAsync();
                 Assert.True(
                     await originalInput.EvaluateAsync<bool>("input => input.isConnected"),
