@@ -182,6 +182,7 @@ public sealed class WebServiceSpecValidationApiTests(
         await new WebServiceSchemaValidationMigration().Up(Fixture.Database);
         await new WebServiceDependencyReferencesSchemaMigration().Up(Fixture.Database);
         await new WebServiceProbeKindsSchemaMigration().Up(Fixture.Database);
+        await new WebServiceProcessSchemaMigration().Up(Fixture.Database);
     }
 
     private static async Task AssertValidationError(HttpResponseMessage response, string field)

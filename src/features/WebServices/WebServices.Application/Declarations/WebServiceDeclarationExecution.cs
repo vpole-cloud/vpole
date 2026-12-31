@@ -136,7 +136,10 @@ internal sealed class WebServiceDeclarationExecution(
         declaration.Autoscaling,
         declaration.Probes,
         declaration.InternetAccess,
-        declaration.Metrics);
+        declaration.Metrics,
+        declaration.Command,
+        declaration.Args,
+        declaration.UserId);
 
     /// <summary>The accepted ID of every name. Several variables may use one Secret or connection.</summary>
     private static ImmutableDictionary<string, string> Ids<TReference>(

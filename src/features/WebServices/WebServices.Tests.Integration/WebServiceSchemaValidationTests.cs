@@ -30,6 +30,7 @@ public sealed class WebServiceSchemaValidationTests(
         await new WebServiceSchemaValidationMigration().Up(fixture.Database);
         await new WebServiceDependencyReferencesSchemaMigration().Up(fixture.Database);
         await new WebServiceProbeKindsSchemaMigration().Up(fixture.Database);
+        await new WebServiceProcessSchemaMigration().Up(fixture.Database);
         var service = CreateWebService(new ActiveWebServiceLifecycle());
         service = service with
         {
@@ -64,6 +65,7 @@ public sealed class WebServiceSchemaValidationTests(
         await new WebServiceSchemaValidationMigration().Up(fixture.Database);
         await new WebServiceDependencyReferencesSchemaMigration().Up(fixture.Database);
         await new WebServiceProbeKindsSchemaMigration().Up(fixture.Database);
+        await new WebServiceProcessSchemaMigration().Up(fixture.Database);
         var contract = CreateContract();
 
         await contract.AssertStrictErrorValidationAsync();
@@ -86,6 +88,7 @@ public sealed class WebServiceSchemaValidationTests(
         await new WebServiceSchemaValidationMigration().Up(fixture.Database);
         await new WebServiceDependencyReferencesSchemaMigration().Up(fixture.Database);
         await new WebServiceProbeKindsSchemaMigration().Up(fixture.Database);
+        await new WebServiceProcessSchemaMigration().Up(fixture.Database);
         var contract = CreateContract();
 
         await contract.AssertStrictErrorValidationAsync();
@@ -100,6 +103,7 @@ public sealed class WebServiceSchemaValidationTests(
         await new WebServiceSchemaValidationMigration().Up(fixture.Database);
         await new WebServiceDependencyReferencesSchemaMigration().Up(fixture.Database);
         await new WebServiceProbeKindsSchemaMigration().Up(fixture.Database);
+        await new WebServiceProcessSchemaMigration().Up(fixture.Database);
 
         await CreateContract()
             .AssertRejectsAsync(
@@ -115,6 +119,7 @@ public sealed class WebServiceSchemaValidationTests(
         await new WebServiceSchemaValidationMigration().Up(fixture.Database);
         await new WebServiceDependencyReferencesSchemaMigration().Up(fixture.Database);
         await new WebServiceProbeKindsSchemaMigration().Up(fixture.Database);
+        await new WebServiceProcessSchemaMigration().Up(fixture.Database);
 
         await CreateContract()
             .AssertRejectsAsync(
@@ -129,6 +134,7 @@ public sealed class WebServiceSchemaValidationTests(
         await new WebServiceSchemaValidationMigration().Up(fixture.Database);
         await new WebServiceDependencyReferencesSchemaMigration().Up(fixture.Database);
         await new WebServiceProbeKindsSchemaMigration().Up(fixture.Database);
+        await new WebServiceProcessSchemaMigration().Up(fixture.Database);
         var contract = CreateContract();
 
         await contract.AssertRejectsAsync(
@@ -214,6 +220,7 @@ public sealed class WebServiceSchemaValidationTests(
         await new WebServiceSchemaValidationMigration().Up(fixture.Database);
         await new WebServiceDependencyReferencesSchemaMigration().Up(fixture.Database);
         await new WebServiceProbeKindsSchemaMigration().Up(fixture.Database);
+        await new WebServiceProcessSchemaMigration().Up(fixture.Database);
         var contract = CreateContract();
         var service = With(
             new ProbeSpec(
@@ -306,7 +313,10 @@ public sealed class WebServiceSchemaValidationTests(
             autoscaling,
             CreateProbes(),
             InternetAccess: false,
-            Metrics: null),
+            Metrics: null,
+            Command: null,
+            Args: null,
+            UserId: null),
         WebServiceExposure.Create(generatedHostnameLabelPrefix: "api"),
         WebServiceFactory.DefaultOptions with
         {

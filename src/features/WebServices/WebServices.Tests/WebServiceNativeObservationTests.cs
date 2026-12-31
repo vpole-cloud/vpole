@@ -79,7 +79,10 @@ public sealed class WebServiceNativeObservationTests
                 WebServiceTestData.HttpCheck("/", "8080"),
                 WebServiceTestData.HttpCheck("/", "8080")),
             InternetAccess: false,
-            Metrics: null),
+            Metrics: null,
+            Command: null,
+            Args: null,
+            UserId: null),
         WebServiceExposure.Create(),
         WebServiceFactory.DefaultOptions with
         {

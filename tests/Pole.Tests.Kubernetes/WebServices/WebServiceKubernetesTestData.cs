@@ -24,6 +24,9 @@ internal static class WebServiceKubernetesTestData
             Autoscaling: null,
             new ProbeSpec(probe, probe, probe),
             InternetAccess: false,
-            Metrics: null);
+            Metrics: null,
+            Command: null,
+            Args: null,
+            UserId: null);
     }
 }

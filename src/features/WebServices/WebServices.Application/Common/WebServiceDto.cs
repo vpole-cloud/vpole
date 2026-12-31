@@ -110,7 +110,10 @@ public sealed record WebServiceSpecDto(
     ProbeSpecDto Probes,
     WebServiceImageAuthorityDto? ImageAuthority = null,
     bool InternetAccess = false,
-    WebServiceMetricsDto? Metrics = null
+    WebServiceMetricsDto? Metrics = null,
+    ImmutableList<string>? Command = null,
+    ImmutableList<string>? Args = null,
+    int? UserId = null
 );
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -351,7 +354,10 @@ public static class WebServiceDtoExtensions
                 delivered.Digest),
         },
         spec.InternetAccess,
-        spec.Metrics?.ToDto());
+        spec.Metrics?.ToDto(),
+        spec.Command?.Values,
+        spec.Args?.Values,
+        spec.UserId);
 
     public static WebServiceMetricsDto ToDto(this WebServiceMetrics metrics) => new(metrics.Port, metrics.Path);
 

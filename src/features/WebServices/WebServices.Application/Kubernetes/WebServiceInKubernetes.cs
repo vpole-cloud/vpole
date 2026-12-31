@@ -230,7 +230,7 @@ public readonly record struct WebServiceInKubernetes(
             .. TelemetryIdentity.ToEnvironment(WebService.Spec.Config.EnvironmentVariables, expectedNames),
         ];
         // Non-root images can still listen on ports below 1024, regardless of the container runtime's default.
-        var podSecurity = RestrictedPodSecurity.Pod();
+        var podSecurity = RestrictedPodSecurity.Pod(WebService.Spec.UserId);
         podSecurity.Sysctls = [new V1Sysctl { Name = "net.ipv4.ip_unprivileged_port_start", Value = "0" }];
         var podSpec = new V1PodSpec
         {
@@ -248,6 +248,8 @@ public readonly record struct WebServiceInKubernetes(
                 {
                     Name = WebService.Name,
                     Image = WebService.Spec.Image.ResolvedImageReference,
+                    Command = WebService.Spec.Command?.ToKubernetes(),
+                    Args = WebService.Spec.Args?.ToKubernetes(),
                     Ports = BuildContainerPorts(),
                     EnvFrom =
                     [

@@ -27,7 +27,10 @@ internal static class WebServiceTestData
             Autoscaling: null,
             new ProbeSpec(probe, probe, probe),
             InternetAccess: false,
-            Metrics: null);
+            Metrics: null,
+            Command: null,
+            Args: null,
+            UserId: null);
     }
 
     internal static CurrentUser User { get; } = new(TestPlatformDefaults.UserId, TestPlatformDefaults.UserEmail);
@@ -47,7 +50,10 @@ internal static class WebServiceTestData
             Autoscaling: null,
             new ProbeSpec(probe, probe, probe),
             InternetAccess: false,
-            Metrics: null);
+            Metrics: null,
+            Command: null,
+            Args: null,
+            UserId: null);
         return WebServiceReleaseFactory.CreatePending(
             "507f1f77bcf86cd799439011",
             "507f1f77bcf86cd799439041",

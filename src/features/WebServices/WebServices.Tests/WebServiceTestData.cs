@@ -32,7 +32,10 @@ internal static class WebServiceTestData
             Autoscaling: null,
             new ProbeSpec(probe, probe, probe),
             InternetAccess: false,
-            Metrics: null);
+            Metrics: null,
+            Command: null,
+            Args: null,
+            UserId: null);
     }
 
     /// <summary>A specification with a value for every setting, so that a test can change each of them.</summary>
@@ -55,7 +58,10 @@ internal static class WebServiceTestData
             new ProbeConfig(new TcpProbe("8081"), 5, 6, 7, 8, 1),
             new ProbeConfig(new CommandProbe(new ProcessArguments(["cat", "/tmp/ready"])), 9, 10, 11, 12, 2)),
         InternetAccess: true,
-        new WebServiceMetrics(9090, "/stats"));
+        new WebServiceMetrics(9090, "/stats"),
+        new ProcessArguments(["node", "--enable-source-maps"]),
+        new ProcessArguments(["worker.js", "--queue=mail"]),
+        UserId: 1000);
 
     /// <summary>The same specification as a command takes it.</summary>
     internal static WebServiceCommandSpec CommandSpec()
@@ -71,7 +77,10 @@ internal static class WebServiceTestData
             Autoscaling: null,
             new ProbeSpecDto(probe, probe, probe),
             InternetAccess: false,
-            Metrics: null);
+            Metrics: null,
+            Command: null,
+            Args: null,
+            UserId: null);
     }
 
     internal static ResourceDeploymentComputeConfiguration ComputeForTarget(string targetId) => new(
