@@ -105,10 +105,42 @@ public sealed class PostgresStopFenceJobTests(
         Assert.False(IsFenced(answers, Namespace, clusters[3].Id));
         Assert.True(IsFenced(answers, Namespace, clusters[4].Id));
         // The second cluster of the silent target waits for the next run.
-        Assert.Single(silent.Requests.Select(request => request.Name).Distinct());
+        Assert.Single(silent.Requests);
 
         await RunJobAsync();
         Assert.True(IsFenced(answers, Namespace, clusters[3].Id));
+    }
+
+    /// <summary>The unreadable one comes first in every run, so it must not hide the fence of the next one.</summary>
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"metadata":"damaged"}""")]
+    [InlineData("not JSON")]
+    public async Task Cluster_that_cannot_be_read_does_not_keep_the_fence_of_the_next_one(string body)
+    {
+        PostgresCluster[] clusters = [Deleted("orders-1"), Deleted("orders-2")];
+        await DbContext.Postgres.InsertManyAsync(clusters);
+        loadPlacements = (request, _) => Task.FromResult<IReadOnlyList<ResourceDeploymentRuntimePlacementDto>>(
+        [
+            .. clusters.Where(item => request.ResourceIds.Contains(item.Id)).Select(item => Placement(item.Id, "one"))
+        ]);
+        var api = targets.Add("one");
+        api.AddNamespace(Namespace);
+        foreach (var cluster in clusters)
+            Seed(api, Namespace, cluster.Id, cluster.Id, 2);
+        await RunJobAsync();
+        Assert.True(IsFenced(api, Namespace, clusters[1].Id));
+        api.Respond(
+            request => request.Is("get", "clusters", ResourceName(clusters[0].Id)),
+            HttpStatusCode.OK,
+            body,
+            int.MaxValue);
+
+        time.Advance(PostgresStopFence.Duration);
+        await RunJobAsync();
+
+        Assert.True(IsFenced(api, Namespace, clusters[0].Id));
+        Assert.False(IsFenced(api, Namespace, clusters[1].Id));
     }
 
     private async Task RunJobAsync()

@@ -10,6 +10,7 @@ open Microsoft.Extensions.Logging
 open MongoDB.Driver
 open k8s
 open k8s.Autorest
+open Pole.Features.Core.Kubernetes
 open Pole.Features.DeploymentTargets.Contracts
 open Pole.Features.Postgres.Application.Common
 open Pole.Features.Postgres.Application.Kubernetes
@@ -74,13 +75,10 @@ type PostgresStopFenceJob
                     )
 
                 return true
-            with
-            | :? HttpOperationException as error ->
-                logger.LogWarning(error, "The fence of deleted PostgreSQL {ClusterId} was not changed", stop.ClusterId)
-                return true
-            | error when not ct.IsCancellationRequested ->
-                logger.LogWarning(error, "The cluster of deleted PostgreSQL {ClusterId} did not answer", stop.ClusterId)
-                return false
+            with error when not ct.IsCancellationRequested ->
+                logger.LogWarning(error, "The fence of deleted PostgreSQL {ClusterId} was not checked", stop.ClusterId)
+                // Any answer, and any other error, can be about this one cluster, and it would come back in each pass.
+                return error :? HttpOperationException || not (KubernetesAnswer.IsMissing error)
         }
 
     let advanceTarget (targetId: string) (stops: PostgresClusterStop seq) (ct: CancellationToken) : Task =

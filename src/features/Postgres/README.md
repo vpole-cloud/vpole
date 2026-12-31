@@ -148,8 +148,8 @@ Pole only delays the next step:
 
 - The fence is set only when the operator reports `WaitingForHealthy` and the network policies in Kubernetes let nobody
   but the instances and the operator reach port 5432. A rule or selector that Pole cannot evaluate counts as open.
-- It is lifted after 60 seconds, so in practice within about two minutes. A cluster that became healthy meanwhile then
-  stops.
+- It is lifted after 60 seconds, so in practice within about two minutes, or later when the target is disabled or does not
+  answer meanwhile. A cluster that became healthy during the fence then stops.
 - A restore removes the fence of Pole in the write that starts the cluster. A fence of somebody else is never changed, and
   Pole then sets none.
 - An instance whose instance manager does not answer does not see the fence, so its open sessions can go on until the
