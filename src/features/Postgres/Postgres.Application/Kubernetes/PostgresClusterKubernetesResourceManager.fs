@@ -61,7 +61,7 @@ type IPostgresClusterDeploymentManager =
             Task
 
 [<RequireQualifiedAccess>]
-module private PostgresKubernetesApply =
+module internal PostgresKubernetesApply =
     let private isOwnedMetadataKey (key: string) =
         key = "app"
         || key = "component"
@@ -120,10 +120,19 @@ module private PostgresKubernetesApply =
             annotations[PostgresHibernation.Annotation] <- JsonValue.Create PostgresHibernation.Off
             annotations.Remove PostgresHibernation.StoppedGenerationKey |> ignore
 
+        if not (isNull desiredMetadata["annotations"]) then
+            let annotations = desiredMetadata["annotations"].AsObject()
+
+            if PostgresHibernation.hasFenceOfPole current then
+                annotations.Remove PostgresHibernation.Fence |> ignore
+
+            annotations.Remove PostgresHibernation.FencedAtKey |> ignore
+            annotations.Remove PostgresHibernation.FencedGenerationKey |> ignore
+
         desiredMetadata["resourceVersion"] <- currentMetadata["resourceVersion"].DeepClone()
         replacement
 
-    let private read (kubernetes: IKubernetes) clusterId namespaceName cancellationToken =
+    let read (kubernetes: IKubernetes) clusterId namespaceName cancellationToken =
         task {
             let! existing =
                 kubernetes.CustomObjects.GetNamespacedCustomObjectAsync(
@@ -138,7 +147,7 @@ module private PostgresKubernetesApply =
             return JsonSerializer.SerializeToNode(existing).AsObject()
         }
 
-    let private isStatus status (error: HttpOperationException) =
+    let isStatus status (error: HttpOperationException) =
         not (isNull error.Response) && error.Response.StatusCode = status
 
     let customObject
@@ -213,13 +222,10 @@ module private PostgresKubernetesApply =
                 return! replace 1 None None
         }
 
-    let private writeStop (kubernetes: IKubernetes) (stop: PostgresClusterStop) name (current: JsonObject) ct =
-        // With the resource version, the cluster refuses the stop when the object changed after the read.
-        let annotations =
-            dict
-                [ PostgresHibernation.Annotation, PostgresHibernation.On
-                  PostgresHibernation.StoppedGenerationKey, string stop.Generation ]
-
+    /// A null value removes the annotation. With the resource version, the cluster refuses the write when the object
+    /// changed after the read.
+    let annotate (kubernetes: IKubernetes) namespaceName name (current: JsonObject) (values: (string * string) list) ct =
+        let annotations = dict values
         let metadata = current["metadata"].AsObject()
         let resourceVersion = metadata["resourceVersion"].GetValue<string>()
 
@@ -234,7 +240,7 @@ module private PostgresKubernetesApply =
             V1Patch(body, V1Patch.PatchType.MergePatch),
             group = "postgresql.cnpg.io",
             version = "v1",
-            namespaceParameter = stop.NamespaceName,
+            namespaceParameter = namespaceName,
             plural = "clusters",
             name = name,
             cancellationToken = ct
@@ -257,7 +263,16 @@ module private PostgresKubernetesApply =
                 then
                     return PostgresClusterStopOutcome.StartedLater
                 else
-                    let! _ = writeStop kubernetes request name current ct
+                    let! _ =
+                        annotate
+                            kubernetes
+                            request.NamespaceName
+                            name
+                            current
+                            [ PostgresHibernation.Annotation, PostgresHibernation.On
+                              PostgresHibernation.StoppedGenerationKey, string request.Generation ]
+                            ct
+
                     return PostgresClusterStopOutcome.Stopped
             with
             | :? HttpOperationException as error when isStatus HttpStatusCode.NotFound error ->

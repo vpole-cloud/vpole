@@ -21,9 +21,10 @@ using Xunit;
 namespace Pole.Features.Postgres.Tests;
 
 /// <summary>A deleted cluster is hibernated and keeps its volumes. Only a restore of vPole starts it again.</summary>
-public sealed class PostgresStopTests : IDisposable
+public sealed partial class PostgresStopTests : IDisposable
 {
     private const string Namespace = "pole-data";
+    private const string DeploymentId = "507f1f77bcf86cd799439017";
     private const string TargetId = "507f1f77bcf86cd799439016";
     private const string Hibernation = "cnpg.io/hibernation";
     private const string StoppedGeneration = "lifecycle.vpole.cloud/stopped-generation";
@@ -336,7 +337,7 @@ public sealed class PostgresStopTests : IDisposable
 
     private static ResourceDeploymentReconciliationContext Context(long generation) => new(
         new ResourceDeploymentReconciliationSnapshot(
-            "507f1f77bcf86cd799439017",
+            DeploymentId,
             Active.TenantId,
             PostgresResourceDeployment.ResourceType,
             Active.Id,

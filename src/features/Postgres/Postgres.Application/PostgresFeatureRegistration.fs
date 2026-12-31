@@ -120,6 +120,7 @@ type PostgresFeatureRegistration =
         services.TryAddScoped<RestoredPostgresCreator>() |> ignore
         services.AddScoped<PostgresManagedDatabaseRecoveryJob>() |> ignore
         services.AddScoped<PostgresRetentionJob>() |> ignore
+        services.AddScoped<PostgresStopFenceJob>() |> ignore
         services.AddDeletedResourceRetention() |> ignore
         services.TryAddSingleton<TimeProvider>(TimeProvider.System) |> ignore
         services.TryAddScoped<PostgresResourceDeploymentAdapter>() |> ignore
@@ -163,4 +164,9 @@ type PostgresFeatureRegistration =
         let erase = Expression.Call(retention, "ProcessAsync", null, Expression.Constant(CancellationToken.None))
         RecurringJob.AddOrUpdate<PostgresRetentionJob>(
             "postgres-retention", Expression.Lambda<Func<PostgresRetentionJob, Task>>(erase, retention), Cron.Minutely)
+
+        let fence = Expression.Parameter(typeof<PostgresStopFenceJob>, "job")
+        let step = Expression.Call(fence, "ProcessAsync", null, Expression.Constant(CancellationToken.None))
+        RecurringJob.AddOrUpdate<PostgresStopFenceJob>(
+            "postgres-stop-fence", Expression.Lambda<Func<PostgresStopFenceJob, Task>>(step, fence), Cron.Minutely)
         services

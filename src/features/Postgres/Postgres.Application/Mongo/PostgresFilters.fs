@@ -78,6 +78,16 @@ module PostgresFilters =
         | None -> due
         | Some id -> clusters.And(due, clusters.Gt((fun (candidate: PostgresCluster) -> candidate.Id), id))
 
+    /// Deleted clusters of all tenants that are kept and whose erasure has not started.
+    let deleting (afterId: string option) : FilterDefinition<PostgresCluster> =
+        let deleting =
+            clusters.OfType<PostgresClusterLifecycle, DeletingPostgresClusterLifecycle>(fun candidate ->
+                candidate.Lifecycle)
+
+        match afterId with
+        | None -> deleting
+        | Some id -> clusters.And(deleting, clusters.Gt((fun (candidate: PostgresCluster) -> candidate.Id), id))
+
     /// Synchronous high-availability clusters the caller can see, as managed-database candidates.
     let synchronousHa (scope: TenantReadScope) =
         clusters.And(

@@ -47,7 +47,6 @@ public sealed class PostgresHibernationKubernetesTests(
     private const string StorageSecret = "archive-access";
     private const string StorageBucket = "backups";
     private const int StoragePort = 9000;
-    private const string Fence = "cnpg.io/fencedInstances";
     private const string PodLimit = "pod-limit";
     private const string Client = "client";
 
@@ -196,37 +195,54 @@ public sealed class PostgresHibernationKubernetesTests(
             item.Metadata.Uid == pod && item.Metadata.DeletionTimestamp is null);
     }
 
-    /// <summary>Measures when each sign of a fence appears. The fence is lifted after the last one.</summary>
+    /// <summary>A cluster that cannot stop keeps an open session, until vPole fences it for a short time.</summary>
     [KubernetesFact("cnpg")]
-    public Task Short_fence_ends_an_open_session_of_a_cluster_that_cannot_stop() => EndsAnOpenSessionAsync(
-        nameof(Short_fence_ends_an_open_session_of_a_cluster_that_cannot_stop),
-        (
-            subject, journal,
-            ct) => FenceShortlyAsync(subject, journal, untilSessionsEnd: true, ct));
-
-    /// <summary>Measures the same with one deletion of the pod, which the operator creates again on its volume.</summary>
-    [KubernetesFact("cnpg")]
-    public Task Deleted_pod_ends_an_open_session_of_a_cluster_that_cannot_stop() => EndsAnOpenSessionAsync(
-        nameof(Deleted_pod_ends_an_open_session_of_a_cluster_that_cannot_stop),
-        async (
-            subject, journal,
-            ct) =>
-        {
-            var pod = Assert.Single(await PodsAsync(subject, ct));
-            await Kubernetes.CoreV1.DeleteNamespacedPodAsync(
-                pod.Metadata.Name,
-                NamespaceName,
-                body: new V1DeleteOptions { Preconditions = new V1Preconditions { Uid = pod.Metadata.Uid } },
-                cancellationToken: ct);
-            Step(journal, "pod deleted");
-        });
-
-    /// <summary>A replica is missing, so the operator waits. The fence must not make a replica the primary.</summary>
-    [KubernetesFact("cnpg", "topology")]
-    public async Task Short_fence_ends_an_open_session_of_three_instances_without_one_replica()
+    public async Task Fence_ends_an_open_session_of_a_deleted_cluster_that_cannot_stop()
     {
-        var journal = new TestPhaseJournal(
-            nameof(Short_fence_ends_an_open_session_of_three_instances_without_one_replica));
+        var journal = new TestPhaseJournal(nameof(Fence_ends_an_open_session_of_a_deleted_cluster_that_cannot_stop));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(40));
+        var ct = timeout.Token;
+        using var subject = await CreateAsync(1, PostgresReplicationMode.Asynchronous, ct);
+        await NameStateOnFailureAsync(
+            journal,
+            subject,
+            async () =>
+            {
+                await WriteAsync(subject, "before", ct);
+                await AllowClientAsync(subject, ct);
+                await StartWritingAsync(subject, journal, ct);
+                var enlarged = await MakeUnhealthyAsync(subject, ct);
+                await CloseAsync(subject, journal, ct);
+                var fencedAt = await FenceAsync(subject, journal, ct);
+
+                // The clock of this test goes faster. The other test waits for the real time.
+                Assert.Equal(
+                    PostgresFenceOutcome.Lifted,
+                    await AdvanceFenceAsync(subject, fencedAt + PostgresStopFence.Duration, ct));
+                Step(journal, "fence lifted");
+                await AssertNoSessionComesBackAsync(subject, journal, ct);
+                Assert.Equal(
+                    PostgresFenceOutcome.Unchanged,
+                    await AdvanceFenceAsync(subject, fencedAt + TimeSpan.FromDays(1), ct));
+
+                await RepairAsync(journal, ct);
+                await WaitUntilStoppedByItselfAsync(subject, journal, ct);
+                await ApplyAppliedAsync(subject, enlarged, generation: 4, ct);
+                await WaitUntilRunningAsync(subject, 2, ct);
+                Step(journal, "restored");
+                Assert.Equal(["before"], await ReadAsync(subject, ct));
+                await WriteAsync(subject, "after", ct);
+            });
+    }
+
+    /// <summary>
+    ///     A replica is missing, so the operator waits. The fence must not make a replica the primary, and a repair while it
+    ///     stands must not keep the cluster running after it.
+    /// </summary>
+    [KubernetesFact("cnpg", "topology")]
+    public async Task Three_instances_that_are_repaired_during_the_fence_stop_after_it()
+    {
+        var journal = new TestPhaseJournal(nameof(Three_instances_that_are_repaired_during_the_fence_stop_after_it));
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(40));
         var ct = timeout.Token;
         using var subject = await CreateAsync(3, PostgresReplicationMode.SynchronousHa, ct);
@@ -251,45 +267,20 @@ public sealed class PostgresHibernationKubernetesTests(
                     ct);
 
                 await CloseAsync(subject, journal, ct);
-                await FenceShortlyAsync(subject, journal, untilSessionsEnd: true, ct);
-                await AssertSessionEndedAsync(subject, journal, 2, ct);
+                await FenceAsync(subject, journal, ct);
+                await RepairAsync(journal, ct);
+                await TestWait.UntilAsync(
+                    async _ => await AdvanceFenceAsync(subject, DateTimeOffset.UtcNow, ct) ==
+                        PostgresFenceOutcome.Lifted,
+                    PostgresStopFence.Duration * 2,
+                    "The fence was not lifted.",
+                    ct,
+                    TimeSpan.FromSeconds(1));
+                Step(journal, "fence lifted");
                 Assert.Equal(primary, await PrimaryAsync(subject, ct));
 
-                await StopAfterRepairAsync(subject, journal, ct);
+                await WaitUntilStoppedByItselfAsync(subject, journal, ct);
                 await StartAsync(subject, generation: 4, ct);
-                await WaitUntilRunningAsync(subject, 3, ct);
-                Step(journal, "restored");
-                Assert.Equal(["before"], await ReadAsync(subject, ct));
-                await WriteAsync(subject, "after", ct);
-            });
-    }
-
-    /// <summary>The operator can begin to stop just before the fence. The stop then has to go on after it.</summary>
-    [KubernetesFact("cnpg", "topology")]
-    public async Task Short_fence_during_a_stop_only_delays_it()
-    {
-        var journal = new TestPhaseJournal(nameof(Short_fence_during_a_stop_only_delays_it));
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(40));
-        var ct = timeout.Token;
-        using var subject = await CreateAsync(3, PostgresReplicationMode.SynchronousHa, ct);
-        await NameStateOnFailureAsync(
-            journal,
-            subject,
-            async () =>
-            {
-                await WriteAsync(subject, "before", ct);
-                Assert.Equal(PostgresClusterStopOutcome.Stopped, await RequestStopAsync(subject, generation: 2, ct));
-                Step(journal, "stop requested");
-                await TestWait.UntilAsync(
-                    async _ => (await PodsAsync(subject, ct)).Any(pod => pod.Metadata.DeletionTimestamp is not null),
-                    StopLimit,
-                    "The operator did not begin to stop the cluster.",
-                    ct);
-                await FenceShortlyAsync(subject, journal, untilSessionsEnd: false, ct);
-                await WaitUntilStoppedAsync(subject, ct);
-                Step(journal, "stopped");
-
-                await StartAsync(subject, generation: 3, ct);
                 await WaitUntilRunningAsync(subject, 3, ct);
                 Step(journal, "restored");
                 Assert.Equal(["before"], await ReadAsync(subject, ct));
@@ -611,35 +602,6 @@ public sealed class PostgresHibernationKubernetesTests(
     private static bool IsReady(V1Pod pod) =>
         pod.Status?.Conditions?.Any(condition => condition is { Type: "Ready", Status: "True" }) == true;
 
-    /// <summary>The whole life of a deleted cluster that cannot stop, while a session that was open before still writes.</summary>
-    private async Task EndsAnOpenSessionAsync(string name, Func<Subject, TestPhaseJournal, CancellationToken, Task> end)
-    {
-        var journal = new TestPhaseJournal(name);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(40));
-        var ct = timeout.Token;
-        using var subject = await CreateAsync(1, PostgresReplicationMode.Asynchronous, ct);
-        await NameStateOnFailureAsync(
-            journal,
-            subject,
-            async () =>
-            {
-                await WriteAsync(subject, "before", ct);
-                await AllowClientAsync(subject, ct);
-                await StartWritingAsync(subject, journal, ct);
-                var enlarged = await MakeUnhealthyAsync(subject, ct);
-                await CloseAsync(subject, journal, ct);
-                await end(subject, journal, ct);
-                await AssertSessionEndedAsync(subject, journal, 1, ct);
-
-                await StopAfterRepairAsync(subject, journal, ct);
-                await ApplyAppliedAsync(subject, enlarged, generation: 4, ct);
-                await WaitUntilRunningAsync(subject, 2, ct);
-                Step(journal, "restored");
-                Assert.Equal(["before"], await ReadAsync(subject, ct));
-                await WriteAsync(subject, "after", ct);
-            });
-    }
-
     /// <summary>
     ///     What vPole does to a deleted cluster: it asks for the stop and closes the network. Whether the network also ends
     ///     an open session depends on the cluster, so that is recorded and not asserted.
@@ -651,6 +613,8 @@ public sealed class PostgresHibernationKubernetesTests(
     {
         Assert.Equal(PostgresClusterStopOutcome.Stopped, await RequestStopAsync(subject, generation: 3, ct));
         await WaitForStopReasonAsync(subject, WaitingForHealthy, ct);
+        // The client could come back while the network is open.
+        Assert.Equal(PostgresFenceOutcome.Unchanged, await AdvanceFenceAsync(subject, DateTimeOffset.UtcNow, ct));
         await Kubernetes.NetworkingV1.DeleteNamespacedNetworkPolicyAsync(Client, NamespaceName, cancellationToken: ct);
         await WaitForNewSessionsAsync(allowed: false, ct);
         Step(journal, "new sessions refused");
@@ -660,112 +624,53 @@ public sealed class PostgresHibernationKubernetesTests(
         Assert.Equal(WaitingForHealthy, await StopReasonAsync(subject, ct));
     }
 
-    /// <summary>
-    ///     A pod that was not ready before says nothing about the fence, so each instance has to report it. It does that when
-    ///     it begins to end PostgreSQL. With an open session the fence stays until every sign was seen, to measure them.
-    /// </summary>
-    private async Task FenceShortlyAsync(
+    /// <summary>Waits until the open session has ended and Kubernetes knows that no instance is ready.</summary>
+    /// <returns>The time that vPole stored for its fence.</returns>
+    private async Task<DateTimeOffset> FenceAsync(
         Subject subject,
         TestPhaseJournal journal,
-        bool untilSessionsEnd,
         CancellationToken ct)
     {
-        var primary = await PrimaryAsync(subject, ct);
-        await AnnotateAsync(subject, new JsonObject { [Fence] = """["*"]""" }, ct);
-        Step(journal, "fence requested");
-        var seen = new HashSet<string>();
-        await TestWait.UntilAsync(
-            async _ =>
-            {
-                var complete = true;
-                foreach (var pod in await PodsAsync(subject, ct))
-                {
-                    if (pod.Metadata.DeletionTimestamp is not null)
-                        continue;
-                    // The names end with the number of the instance.
-                    var role = (pod.Metadata.Name == primary ? "primary " : "replica ") + pod.Metadata.Name[^1];
-                    complete &= await SeesAsync(
-                        $"{role} reports the fence",
-                        () => ReportsFenceAsync(pod.Metadata.Name));
-                    if (untilSessionsEnd)
-                        complete &= await SeesAsync($"{role} is not ready", () => Task.FromResult(!IsReady(pod)));
-                }
-
-                if (!untilSessionsEnd)
-                    return complete;
-                var status = (await ReadClusterAsync(subject, ct))["status"];
-                // Is there a sign in the cluster itself, which vPole reads anyway?
-                foreach (var text in new[]
-                         {
-                             $"cluster phase: {status?["phase"]}",
-                             $"cluster ready instances: {status?["readyInstances"]}",
-                             $"cluster ready condition: {Condition(status!.Root, "Ready")?["status"]}",
-                             $"cluster names the fence: {status.ToJsonString().Contains("fenc", StringComparison.OrdinalIgnoreCase)}",
-                         })
-                    await SeesAsync(text, () => Task.FromResult(true));
-                return complete & await SeesAsync("open session ended", () => ClientEndedAsync(ct));
-            },
-            StopLimit,
-            "The fence did not take effect.",
-            ct,
-            TimeSpan.FromMilliseconds(300));
-        await AnnotateAsync(subject, new JsonObject { [Fence] = null }, ct);
-        Step(journal, "fence lifted");
-        return;
-
-        async Task<bool> SeesAsync(string sign, Func<Task<bool>> holds)
-        {
-            if (seen.Contains(sign))
-                return true;
-            if (!await holds())
-                return false;
-            seen.Add(sign);
-            Step(journal, sign);
-            return true;
-        }
-
-        async Task<bool> ReportsFenceAsync(string pod)
-        {
-            try
-            {
-                await using var portForward = await KubernetesPortForwardSession.StartAsync(
-                    Target,
-                    NamespaceName,
-                    $"pod/{pod}",
-                    remotePort: 9187,
-                    ct);
-                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-                var metrics = await http.GetStringAsync($"http://127.0.0.1:{portForward.LocalPort}/metrics", ct);
-                return metrics.Split('\n').Contains("cnpg_collector_fencing_on 1");
-            }
-            // A pod that ends meanwhile is not asked again.
-            catch (Exception exception) when (exception is HttpRequestException or IOException or TaskCanceledException
-                                                  or InvalidOperationException or AggregateException &&
-                                              !ct.IsCancellationRequested)
-            {
-                return false;
-            }
-        }
-    }
-
-    private async Task AssertSessionEndedAsync(
-        Subject subject,
-        TestPhaseJournal journal,
-        int instances,
-        CancellationToken ct)
-    {
+        var now = DateTimeOffset.UtcNow;
+        Assert.Equal(PostgresFenceOutcome.Fenced, await AdvanceFenceAsync(subject, now, ct));
+        Step(journal, "fenced");
         await TestWait.UntilAsync(
             async _ => await ClientEndedAsync(ct),
             StopLimit,
             "The open session of the client did not end.",
             ct,
             TimeSpan.FromMilliseconds(500));
-        Step(journal, "no open session");
+        Step(journal, "open session ended");
         await TestWait.UntilAsync(
-            async _ => (await PodsAsync(subject, ct)).Count(pod =>
-                pod.Metadata.DeletionTimestamp is null && IsReady(pod)) == instances,
+            async _ => !(await PodsAsync(subject, ct)).Any(IsReady),
+            StopLimit,
+            "The fence did not take effect.",
+            ct,
+            TimeSpan.FromMilliseconds(500));
+        Step(journal, "not ready");
+        return now;
+    }
+
+    /// <summary>One pass of the job that vPole runs each minute.</summary>
+    private Task<PostgresFenceOutcome> AdvanceFenceAsync(
+        Subject subject,
+        DateTimeOffset now,
+        CancellationToken ct) => PostgresStopFence.advance(
+        Kubernetes,
+        new PostgresClusterStop(subject.Cluster.Id, NamespaceName, subject.Metadata.DeploymentId, 3),
+        now,
+        1,
+        ct);
+
+    private async Task AssertNoSessionComesBackAsync(
+        Subject subject,
+        TestPhaseJournal journal,
+        CancellationToken ct)
+    {
+        await TestWait.UntilAsync(
+            async _ => (await PodsAsync(subject, ct)).Count(IsReady) == 1,
             StartLimit,
-            "The instances did not come back.",
+            "The instance did not come back.",
             ct,
             TimeSpan.FromMilliseconds(500));
         Step(journal, "ready again");
@@ -785,13 +690,17 @@ public sealed class PostgresHibernationKubernetesTests(
         Step(journal, "no session came back");
     }
 
-    private async Task StopAfterRepairAsync(
+    private async Task RepairAsync(TestPhaseJournal journal, CancellationToken ct)
+    {
+        await Kubernetes.CoreV1.DeleteNamespacedResourceQuotaAsync(PodLimit, NamespaceName, cancellationToken: ct);
+        Step(journal, "repaired");
+    }
+
+    private async Task WaitUntilStoppedByItselfAsync(
         Subject subject,
         TestPhaseJournal journal,
         CancellationToken ct)
     {
-        await Kubernetes.CoreV1.DeleteNamespacedResourceQuotaAsync(PodLimit, NamespaceName, cancellationToken: ct);
-        Step(journal, "repaired");
         // Kubernetes tries a job that it could not start again only after a growing delay.
         await TestWait.UntilAsync(
             async _ => await StopReasonAsync(subject, ct) == Hibernated && (await PodsAsync(subject, ct)).Count == 0,
@@ -813,12 +722,19 @@ public sealed class PostgresHibernationKubernetesTests(
     {
         var cluster = new V1LabelSelector
             { MatchLabels = new Dictionary<string, string> { [ClusterLabel] = subject.Name } };
+        // The labels of the rules that vPole writes for the instances and the operator.
         await AllowAsync(
             "cluster",
+            new Dictionary<string, string>
+            {
+                [PoleMetadataKeys.ResourceDeploymentId] = subject.Metadata.DeploymentId,
+                [PoleMetadataKeys.PolicyPurpose] = PostgresIngressPolicyDefinitions.ReplicationPurpose,
+            },
             new V1NetworkPolicyIngressRule { FromProperty = [new V1NetworkPolicyPeer { PodSelector = cluster }] },
             new V1NetworkPolicyIngressRule { Ports = [Tcp(8000), Tcp(9187)] });
         await AllowAsync(
             Client,
+            [],
             new V1NetworkPolicyIngressRule
             {
                 FromProperty =
@@ -837,16 +753,17 @@ public sealed class PostgresHibernationKubernetesTests(
 
         static V1NetworkPolicyPort Tcp(int port) => new() { Protocol = "TCP", Port = port };
 
-        Task AllowAsync(string name, params V1NetworkPolicyIngressRule[] rules) =>
-            Kubernetes.NetworkingV1.CreateNamespacedNetworkPolicyAsync(
-                new V1NetworkPolicy
-                {
-                    Metadata = new V1ObjectMeta { Name = name },
-                    Spec = new V1NetworkPolicySpec
-                        { PodSelector = cluster, PolicyTypes = ["Ingress"], Ingress = rules },
-                },
-                NamespaceName,
-                cancellationToken: ct);
+        Task AllowAsync(
+            string name,
+            Dictionary<string, string> labels,
+            params V1NetworkPolicyIngressRule[] rules) => Kubernetes.NetworkingV1.CreateNamespacedNetworkPolicyAsync(
+            new V1NetworkPolicy
+            {
+                Metadata = new V1ObjectMeta { Name = name, Labels = labels },
+                Spec = new V1NetworkPolicySpec { PodSelector = cluster, PolicyTypes = ["Ingress"], Ingress = rules },
+            },
+            NamespaceName,
+            cancellationToken: ct);
     }
 
     /// <summary>One session of a client pod commits a row every half second. It leaves a file when it ends.</summary>

@@ -24,6 +24,20 @@ module PostgresHibernation =
     let StoppedGenerationKey =
         "lifecycle." + PoleMetadataKeys.Prefix + "stopped-generation"
 
+    /// A fence ends PostgreSQL in every instance and keeps the pods.
+    [<Literal>]
+    let Fence = "cnpg.io/fencedInstances"
+
+    [<Literal>]
+    let AllInstances = """["*"]"""
+
+    /// The fence of vPole stands since this time. Without it, a fence belongs to somebody else.
+    let FencedAtKey = "lifecycle." + PoleMetadataKeys.Prefix + "fenced-at"
+
+    /// The generation of the stop that had its fence. It stays, so each stop gets only one.
+    let FencedGenerationKey =
+        "lifecycle." + PoleMetadataKeys.Prefix + "fenced-generation"
+
     let private metadata (cluster: JsonNode) (kind: string) (key: string) =
         [ "metadata"; kind; key ]
         |> List.fold
@@ -48,6 +62,12 @@ module PostgresHibernation =
 
     /// Its pods are gone or are going away because the database is deleted, so nothing of it is broken.
     let isStoppedByPole cluster = (stoppedGeneration cluster).IsSome
+
+    let internal annotation (cluster: JsonNode) key = metadata cluster "annotations" key
+
+    let internal hasFenceOfPole cluster =
+        not (isNull (annotation cluster FencedAtKey))
+        && annotation cluster Fence = AllInstances
 
     let internal appliedGeneration (cluster: JsonNode) =
         parsed (metadata cluster "labels" PoleMetadataKeys.DeploymentGeneration)

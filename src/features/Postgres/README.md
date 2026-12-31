@@ -131,8 +131,29 @@ The stop is the hibernation of CloudNativePG: `StopAsync` of `PostgresClusterKub
 volumes. It stops only a healthy cluster: an unhealthy one keeps its pods until it is healthy, or until its erasure. So an
 applied stop does not mean that the pods are gone. The read by ID reports how many instances are still ready.
 
-A deletion refuses new sessions at once. A session that was open before can go on for about three minutes: PostgreSQL waits
-that long for it (`smartShutdownTimeout` of the operator) and then ends it. What it writes until then is kept.
+A deletion refuses new sessions as soon as the rules of its connections are removed. A session that was open before can
+go on for about three minutes after an ordinary stop: PostgreSQL waits that long for it (`smartShutdownTimeout` of the
+operator) and then ends it. What it writes until then is kept.
+
+A cluster that waits to be healthy would keep such a session for as long as it waits. `PostgresStopFenceJob` therefore
+gives it one short [fence](https://cloudnative-pg.io/documentation/current/fencing/), which ends PostgreSQL in every
+instance and keeps the pods. It runs each minute and finds everything on the `Cluster`, so a failed pass or a restart of
+Pole only delays the next step:
+
+| Annotation                                | Meaning                                                                       |
+| ----------------------------------------- | ----------------------------------------------------------------------------- |
+| `cnpg.io/fencedInstances`                 | The fence, always for all instances                                           |
+| `lifecycle.vpole.cloud/fenced-at`         | The fence is the one of Pole and stands since then; removed when it is lifted |
+| `lifecycle.vpole.cloud/fenced-generation` | This generation of the stop had its fence, so it gets no other                |
+
+- The fence is set only when the operator reports `WaitingForHealthy` and the network policies in Kubernetes let nobody
+  but the instances and the operator reach port 5432. A rule or selector that Pole cannot evaluate counts as open.
+- It is lifted after 60 seconds, so in practice within about two minutes. A cluster that became healthy meanwhile then
+  stops.
+- A restore removes the fence of Pole in the write that starts the cluster. A fence of somebody else is never changed, and
+  Pole then sets none.
+- An instance whose instance manager does not answer does not see the fence, so its open sessions can go on until the
+  cluster stops or is erased.
 
 An administrator can hibernate a cluster too. Pole therefore stores the generation of its stop in
 `lifecycle.vpole.cloud/stopped-generation`, and only an apply of a cluster with this annotation writes `off`. The same

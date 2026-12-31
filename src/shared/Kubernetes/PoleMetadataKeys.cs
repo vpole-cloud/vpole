@@ -34,6 +34,9 @@ public static class PoleMetadataKeys
     /// </summary>
     public const string ReleaseId = Prefix + "release-id";
 
+    /// <summary>What a network policy of a resource deployment is for. Policies of connections and Private Access have none.</summary>
+    public const string PolicyPurpose = Prefix + "policy-purpose";
+
     /// <summary>An annotation of a Service: the path of the Prometheus metrics on the pods behind it.</summary>
     public const string MetricsPath = Prefix + "metrics-path";
 

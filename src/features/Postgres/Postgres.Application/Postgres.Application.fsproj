@@ -89,6 +89,8 @@
         <Compile Include="Kubernetes\PostgresClusterKubernetesBuilder.fs"/>
         <Compile Include="Kubernetes\PostgresClusterKubernetesResourceManager.fs"/>
         <Compile Include="Kubernetes\PostgresResourceDeploymentAdapter.fs"/>
+        <Compile Include="Kubernetes/PostgresStopFence.fs"/>
+        <Compile Include="Lifecycle/PostgresStopFenceJob.fs"/>
         <Compile Include="Endpoints\PostgresEndpointErrors.fs"/>
         <Compile Include="Common\PostgresHttpMappings.fs"/>
         <Compile Include="Endpoints\PostgresRequestBody.fs"/>
