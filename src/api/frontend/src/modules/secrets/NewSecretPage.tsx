@@ -27,6 +27,7 @@ import { secretPermissions } from './permissions'
 import { useSecretQuery, useSecretScope } from './queries'
 import { SecretValueFields } from './SecretValueFields'
 import {
+  savedValues,
   useClearOnLeave,
   useWriteOnlyValues,
   validateValues,
@@ -148,7 +149,7 @@ function NewSecretForm() {
                   purpose: purpose.trim(),
                   resourceGroup: groupName,
                   isolationScope: scopeName,
-                  values: Object.fromEntries(values.rows.map((row) => [row.key, row.value])),
+                  values: savedValues(values.rows),
                 },
                 origin.credential(),
                 api.tenantId,

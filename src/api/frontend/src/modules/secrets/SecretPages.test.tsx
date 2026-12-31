@@ -345,15 +345,17 @@ async function click(name: string) {
 function field(name: string) {
   return [...container.querySelectorAll('label')]
     .find((label) => visible(label) && label.querySelector('.field__label')?.textContent === name)!
-    .querySelector<HTMLInputElement | HTMLSelectElement>('input,select')!
+    .querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+      'input,select,textarea',
+    )!
 }
 async function fill(name: string, value: string) {
   await act(async () => {
     const input = field(name)
-    Object.getOwnPropertyDescriptor(
-      input instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype,
-      'value',
-    )!.set!.call(input, value)
+    const { prototype } = [HTMLSelectElement, HTMLTextAreaElement, HTMLInputElement].find(
+      (type) => input instanceof type,
+    )!
+    Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(input, value)
     input.dispatchEvent(
       new Event(input instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }),
     )
@@ -1238,4 +1240,146 @@ it('opens the secret whose creation finished while the person was away', async (
   expect(field('Value 1').value).toBe('')
   await act(async () => answer(new Response(JSON.stringify({ id: 'secret', revision: 1 }))))
   expect(window.location.pathname).toBe('/secrets/secret')
+})
+
+/** Two certificates in one value, as in the file of an own authority. */
+const bundle = ['first', 'second']
+  .map((body) => `-----BEGIN CERTIFICATE-----\n${body}-canary\n-----END CERTIFICATE-----\n`)
+  .join('')
+/** What a browser does with a pasted text that the page does not handle: a password field drops the breaks. */
+const paste = (name: string, value: string) =>
+  act(async () => {
+    const input = field(name) as HTMLInputElement
+    const event = Object.assign(new Event('paste', { bubbles: true, cancelable: true }), {
+      clipboardData: { getData: () => value },
+    })
+    if (!input.dispatchEvent(event) || input.readOnly) return
+    input.setRangeText(value.replaceAll('\n', ''))
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+const describedBy = (name: string) =>
+  field(name)
+    .getAttribute('aria-describedby')
+    ?.split(' ')
+    .map((id) => document.getElementById(id)?.textContent)
+    .join(' ')
+const created = () =>
+  JSON.parse(fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')![1]!.body as string)
+    .values
+/** The page as text, with what its fields hold. */
+const everything = () =>
+  container.innerHTML +
+  [...container.querySelectorAll<HTMLInputElement>('input,textarea')].map(({ value }) => value)
+
+it('keeps the lines of a pasted value without showing it', async () => {
+  await render()
+  await click('New secret')
+  await fill('Name', 'authority')
+  await fill('Key 1', 'ca')
+  await paste('Value 1', bundle.replaceAll('\n', '\r\n'))
+  expect(field('Value 1')).toMatchObject({ type: 'password', readOnly: true })
+  expect(describedBy('Value 1')).toContain('6 lines.')
+  expect(everything()).not.toContain('canary')
+
+  await click('Show value 1')
+  expect(field('Value 1').tagName).toBe('TEXTAREA')
+  expect(field('Value 1').value).toBe(bundle)
+  await click('Hide value 1')
+  expect(everything()).not.toContain('canary')
+  await submit()
+  expect(created()).toEqual({ ca: bundle })
+})
+
+it('replaces a hidden value with several lines as a whole', async () => {
+  await render()
+  await click('New secret')
+  await fill('Name', 'authority')
+  await fill('Key 1', 'ca')
+  await paste('Value 1', bundle)
+  await paste('Value 1', 'a\nb')
+  expect(describedBy('Value 1')).toContain('2 lines.')
+  // What a terminal copies: the break at the end is no part of the value.
+  await paste('Value 1', 'token\n')
+  expect(field('Value 1')).toMatchObject({ value: 'token', readOnly: false })
+  await submit()
+  expect(created()).toEqual({ ca: 'token' })
+})
+
+it('edits a shown value with its lines and saves a line without the break at its end', async () => {
+  await render()
+  await click('New secret')
+  await fill('Name', 'authority')
+  await fill('Key 1', 'ca')
+  await fill('Value 1', 'one')
+  await click('Show value 1')
+  await fill('Value 1', 'one\ntwo\n')
+  await click('Add key')
+  await fill('Key 2', 'token')
+  await click('Show value 2')
+  await fill('Value 2', 'three\n')
+  await submit()
+  expect(created()).toEqual({ ca: 'one\ntwo\n', token: 'three' })
+})
+
+it('shows only the value of its own button, also when another row is removed', async () => {
+  await render()
+  await click('New secret')
+  await fill('Value 1', 'first-canary')
+  await click('Add key')
+  await fill('Value 2', 'second-canary')
+  await click('Show value 2')
+  expect(field('Value 1').type).toBe('password')
+  expect(field('Value 2').value).toBe('second-canary')
+  expect(container.querySelectorAll('[aria-label="Hide value 2"]')).toHaveLength(1)
+  expect(text()).toContain('The value 2 is shown.')
+  await click('Remove key 1')
+  expect(field('Value 1')).toMatchObject({ type: 'textarea', value: 'second-canary' })
+  await click('Add key')
+  expect(field('Value 2').type).toBe('password')
+})
+
+it.each(['away', 'left'])('clears and hides a shown value: %s', async (reason) => {
+  await open('Values')
+  await paste('Value 1', bundle)
+  await click('Show value 1')
+  if (reason === 'away') {
+    await leaveWindow()
+    await wait(5 * minutes)
+  } else {
+    await click('Overview')
+    expect(everything()).not.toContain('canary')
+    await click('Values')
+  }
+  expect(field('Value 1')).toMatchObject({ type: 'password', value: '', readOnly: false })
+  expect(everything()).not.toContain('canary')
+})
+
+it('hides an empty value again after the form was left', async () => {
+  await open('Values')
+  await click('Show value 1')
+  await click('Overview')
+  await click('Values')
+  expect(field('Value 1').type).toBe('password')
+  expect(text()).not.toContain('cleared because')
+})
+
+it('names the button after a declared key and can empty a value with several lines', async () => {
+  secret = {
+    ...secret,
+    keyNames: ['ca'],
+    gitOps: {
+      sourceId: 'source',
+      sourceUrl: 'https://example.com/repository',
+      blocker: null,
+      pendingRemoval: false,
+      configurationApplied: true,
+    },
+  }
+  await open('Values')
+  await paste('ca', bundle)
+  await click('Use empty value')
+  expect(text()).toContain('Empty value selected')
+  expect(field('ca')).toMatchObject({ type: 'password', value: '', readOnly: false })
+  await click('Show value of ca')
+  expect(field('ca').type).toBe('textarea')
 })

@@ -853,6 +853,15 @@ const openSecretDialog = async () => {
   await fill('Value', 'Bearer something')
 }
 
+it('shows the value of a new header on demand, in one line', async () => {
+  await openSecretDialog()
+  expect(field('Value').type).toBe('password')
+  await click('Show value')
+  expect(field('Value')).toMatchObject({ type: 'text', value: 'Bearer something' })
+  await click('Hide value')
+  expect(field('Value').type).toBe('password')
+})
+
 it('creates a secret without leaving the form, and selects it', async () => {
   await openSecretDialog()
   await submit('dialog form')

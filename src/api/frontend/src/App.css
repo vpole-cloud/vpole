@@ -731,6 +731,26 @@
 .secret-values__add {
   justify-self: start;
 }
+.secret-value-row .field:has(> .secret-value__show) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-2);
+}
+.secret-value-row
+  .field:has(> .secret-value__show)
+  > :not(.field__without-suffix, .secret-value__show) {
+  grid-column: 1 / -1;
+}
+/* A shown value can have long lines, so it goes below its key and takes the width of both. */
+.secret-value-row > .field:has(textarea) {
+  grid-column: 1 / 3;
+}
+.secret-value-row .secret-value__show {
+  align-self: start;
+}
+.secret-value__text {
+  font-family: var(--font-code);
+  resize: vertical;
+}
 .secret-users,
 .secret-keys,
 .delivery-problems {
@@ -798,6 +818,9 @@
   .secret-users > li,
   .secret-value-row {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .secret-value-row > .field:has(textarea) {
+    grid-column: 1;
   }
   /* "Remove" stands below its fields here, so it needs no space for a label. */
   .secret-value-row > .field > .field__heading[aria-hidden] {

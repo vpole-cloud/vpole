@@ -18,6 +18,7 @@ import { useModalDialog } from '../../ui/useModalDialog'
 import { useSecretQuery, useSecretScope } from '../secrets/queries'
 import { SecretValueFields } from '../secrets/SecretValueFields'
 import {
+  savedValues,
   useClearOnLeave,
   useWriteOnlyValues,
   validateValues,
@@ -109,7 +110,7 @@ export function NewSecretDialog({
                     purpose: 'Header of a telemetry destination',
                     resourceGroup: group.name,
                     isolationScope: scope,
-                    values: { [key]: value },
+                    values: savedValues(values.rows),
                   },
                   origin.credential(),
                   api.tenantId,
