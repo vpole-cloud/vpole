@@ -1438,22 +1438,21 @@ public sealed class FunctionInvocationDispatcherTests(
     private static FunctionResourcePlacementResolver PlacementResolver(
         FunctionSubject subject,
         ResourceDeploymentStatus status,
-        bool keepsServingWithoutAnswer) => new((request, _) =>
-        Task.FromResult<ResourceDeploymentRuntimePlacementDto?>(
-            new ResourceDeploymentRuntimePlacementDto(
-                request.DeploymentId,
-                request.ResourceId,
-                subject.App.Placement.RuntimeCellId,
-                subject.App.Placement.DeploymentTargetId,
-                "pole-tenant-rg",
-                DeploymentRevision: 1,
-                DesiredGeneration: 1,
-                Compute: null!,
-                status,
-                ResourceDeploymentDesiredOperation.Apply,
-                "507f1f77bcf86cd799439044",
-                ServesAppliedGeneration: false,
-                keepsServingWithoutAnswer)));
+        bool keepsServingWithoutAnswer) => new((request, _) => Task.FromResult<ResourceDeploymentRuntimePlacementDto?>(
+        new ResourceDeploymentRuntimePlacementDto(
+            request.DeploymentId,
+            request.ResourceId,
+            subject.App.Placement.RuntimeCellId,
+            subject.App.Placement.DeploymentTargetId,
+            "pole-tenant-rg",
+            DeploymentRevision: 1,
+            DesiredGeneration: 1,
+            Compute: null!,
+            status,
+            ResourceDeploymentDesiredOperation.Apply,
+            "507f1f77bcf86cd799439044",
+            ServesAppliedGeneration: false,
+            keepsServingWithoutAnswer)));
 
     private Task<FunctionInvocation> LoadAsync(FunctionInvocation invocation) => DbContext.FunctionInvocations
         .Find(candidate => candidate.Id == invocation.Id)

@@ -191,8 +191,8 @@ public sealed class RuntimeCellLifecyclePersistence(
                 ClusterDidNotAnswer(outcome));
     }
 
-    internal static bool ClusterDidNotAnswer(RuntimeCellEnsureOutcome outcome) => outcome is
-        RuntimeCellNamespaceUnavailable { ClusterDidNotAnswer: true } or RuntimeCellNetworkPolicyUnavailable
+    internal static bool ClusterDidNotAnswer(RuntimeCellEnsureOutcome outcome) =>
+        outcome is RuntimeCellNamespaceUnavailable { ClusterDidNotAnswer: true } or RuntimeCellNetworkPolicyUnavailable
         {
             ClusterDidNotAnswer: true,
         };

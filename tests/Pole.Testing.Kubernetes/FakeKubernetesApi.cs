@@ -147,11 +147,16 @@ public sealed partial class FakeKubernetesApi
     /// </summary>
     public void Disconnect(Func<FakeKubernetesRequest, bool>? match = null, int times = int.MaxValue) => Break(
         match ?? (_ => true),
-        () => new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused (fake-kubernetes.test:80)"),
+        () => new HttpRequestException(
+            HttpRequestError.ConnectionError,
+            "Connection refused (fake-kubernetes.test:80)"),
         times);
 
     /// <summary>Fails matching requests in transport with a new <paramref name="failure"/>; state does not change.</summary>
-    public void Break(Func<FakeKubernetesRequest, bool> match, Func<Exception> failure, int times = int.MaxValue)
+    public void Break(
+        Func<FakeKubernetesRequest, bool> match,
+        Func<Exception> failure,
+        int times = int.MaxValue)
     {
         lock (_lock)
             _interceptions.Add(

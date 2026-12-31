@@ -73,6 +73,5 @@ public static class KubernetesAnswer
 
     /// <summary>A failed TLS handshake is only a lost connection when an inner exception says so.</summary>
     private static bool IsLostConnection(HttpRequestError error) => error is HttpRequestError.NameResolutionError
-        or HttpRequestError.ConnectionError or HttpRequestError.ResponseEnded
-        or HttpRequestError.SecureConnectionError;
+        or HttpRequestError.ConnectionError or HttpRequestError.ResponseEnded or HttpRequestError.SecureConnectionError;
 }

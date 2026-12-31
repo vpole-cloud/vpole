@@ -32,8 +32,7 @@ public sealed record RuntimeCell(
     RuntimeCellState State,
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc,
-    [property: BsonDefaultValue(false)]
-    bool OnlyMissingAnswersSinceReady
+    [property: BsonDefaultValue(false)] bool OnlyMissingAnswersSinceReady
 ) : IResourceGroupOwned
 {
     /// <summary>How many verifications in a row must fail without a clear answer before the cell stops serving.</summary>
@@ -51,8 +50,11 @@ public sealed record RuntimeCell(
     ///     Whether the cell stopped serving, or is established again, only because the cluster did not answer. Its
     ///     network rules were in place at the last answer.
     /// </summary>
-    public bool FailedOnlyWithoutAnswer => OnlyMissingAnswersSinceReady && State is
-        ProvisioningRuntimeCellState or FailedRuntimeCellState { Operation: RuntimeCellOperation.Reconciliation };
+    public bool FailedOnlyWithoutAnswer =>
+        OnlyMissingAnswersSinceReady && State is ProvisioningRuntimeCellState or FailedRuntimeCellState
+        {
+            Operation: RuntimeCellOperation.Reconciliation
+        };
 
     public RuntimeCell MarkReady(long expectedGeneration, DateTime readyAtUtc)
     {

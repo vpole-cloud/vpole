@@ -435,17 +435,17 @@ public sealed partial class FunctionServingDuringOutageTests(
         ("KubernetesApiAddressUnavailable", false, test => test.Fail("endpointslices", HttpStatusCode.Forbidden)),
         ("NetworkDestinationUnavailable", false,
             test => test.Egress(() => new ResourceEgressPolicyDestinationUnavailable("telemetry/collector"))),
-        ("MetricsPolicyReconciliationFailed", true, test => test.FailPolicy("telemetry-metrics", HttpStatusCode.BadGateway)),
-        ("MetricsPolicyReconciliationFailed", false, test => test.FailPolicy("telemetry-metrics", HttpStatusCode.Forbidden)),
+        ("MetricsPolicyReconciliationFailed", true,
+            test => test.FailPolicy("telemetry-metrics", HttpStatusCode.BadGateway)),
+        ("MetricsPolicyReconciliationFailed", false,
+            test => test.FailPolicy("telemetry-metrics", HttpStatusCode.Forbidden)),
         ("FunctionGatewayIngressUnavailable", true,
             test => test.FailPolicy("function-gateway", HttpStatusCode.GatewayTimeout)),
         ("FunctionGatewayIngressUnavailable", false,
             test => test.FailPolicy("function-gateway", HttpStatusCode.Forbidden)),
         ("RuntimeCellNotReady", true, test => test.FailCellAsync(() => test._api.Disconnect())),
-        ("RuntimeCellNotReady", false, test => test.FailCellAsync(() => test._api.Fail(
-            _ => true,
-            HttpStatusCode.Forbidden,
-            int.MaxValue))),
+        ("RuntimeCellNotReady", false,
+            test => test.FailCellAsync(() => test._api.Fail(_ => true, HttpStatusCode.Forbidden, int.MaxValue))),
         ("DeploymentTargetNotFound", false, test => test.Unavailable(DeploymentTargetUnavailableReason.NotFound)),
         ("DeploymentTargetDisabled", false, test => test.Unavailable(DeploymentTargetUnavailableReason.Disabled)),
         ("DeploymentTargetDefaultNotConfigured", false,
@@ -453,11 +453,10 @@ public sealed partial class FunctionServingDuringOutageTests(
         ("DeploymentTargetConnectionUnavailable", false,
             test => test.Unavailable(DeploymentTargetUnavailableReason.ConnectionUnavailable)),
         ("DeploymentTargetDisabled", false, test => test.Target(target => target with { Enabled = false })),
-        ("NetworkPolicyEnforcementRequired", false,
-            test => test.Target(target => target with
-            {
-                NetworkPolicy = target.NetworkPolicy with { Readiness = NetworkPolicyReadiness.EnforcementRequired },
-            })),
+        ("NetworkPolicyEnforcementRequired", false, test => test.Target(target => target with
+        {
+            NetworkPolicy = target.NetworkPolicy with { Readiness = NetworkPolicyReadiness.EnforcementRequired },
+        })),
         ("PlacementOwnershipMismatch", false,
             test => test.ChangeCellAsync(cell => cell with { KubernetesNamespace = "pole-other" })),
         ("IngressBaselinePlacementMismatch", false,
@@ -471,11 +470,10 @@ public sealed partial class FunctionServingDuringOutageTests(
             test => test.DbContext.FunctionApps.DeleteOneAsync(app => app.Id == test._created.FunctionAppId)),
         ("FunctionConfigurationPending", false,
             test => test.ChangeAppAsync(app => app with { DesiredState = FunctionAppDesiredState.Prepared })),
-        ("FunctionPlacementMismatch", false,
-            test => test.ChangeAppAsync(app => app with
-            {
-                Placement = app.Placement with { RuntimeCellId = "507f1f77bcf86cd799439099" },
-            })),
+        ("FunctionPlacementMismatch", false, test => test.ChangeAppAsync(app => app with
+        {
+            Placement = app.Placement with { RuntimeCellId = "507f1f77bcf86cd799439099" },
+        })),
     ];
 
     /// <summary>These codes only end a deletion, and a function that is being deleted never serves.</summary>
@@ -526,9 +524,11 @@ public sealed partial class FunctionServingDuringOutageTests(
             "src/features/ResourceDeployments/ResourceDeployments.Application/Reconciliation/ResourceDeploymentReconciler.cs",
             "src/features/Functions/Functions.Runtime/Kubernetes/FunctionResourceDeploymentAdapter.cs",
         };
-        var codes = sources.SelectMany(source => FailureCode()
-                .Matches(File.ReadAllText(Path.Combine(FindRepositoryRoot(), source)))
-                .Select(match => match.Groups[1].Value))
+        var codes = sources
+            .SelectMany(source =>
+                FailureCode()
+                    .Matches(File.ReadAllText(Path.Combine(FindRepositoryRoot(), source)))
+                    .Select(match => match.Groups[1].Value))
             .Concat(Enum.GetNames<DeploymentTargetUnavailableReason>().Select(reason => $"DeploymentTarget{reason}"));
 
         Assert.Equal(
@@ -570,8 +570,8 @@ public sealed partial class FunctionServingDuringOutageTests(
         return Task.CompletedTask;
     }
 
-    private Task Unavailable(DeploymentTargetUnavailableReason reason) =>
-        Egress(() => throw new DeploymentTargetUnavailableException(_created.Placement.DeploymentTargetId, reason));
+    private Task Unavailable(DeploymentTargetUnavailableReason reason) => Egress(() =>
+        throw new DeploymentTargetUnavailableException(_created.Placement.DeploymentTargetId, reason));
 
     private Task Target(Func<DeploymentTargetLookupDto, LookupDeploymentTargetOutcome> change)
     {
@@ -668,8 +668,8 @@ public sealed partial class FunctionServingDuringOutageTests(
             policy.Spec.PolicyTypes = ["Ingress"];
         });
 
-    private async Task AssertServesAsync() =>
-        Assert.True(Assert.IsType<FunctionResourcePlacement>(await ServingPlacementAsync()).RunningPodsOnly);
+    private async Task AssertServesAsync() => Assert.True(
+        Assert.IsType<FunctionResourcePlacement>(await ServingPlacementAsync()).RunningPodsOnly);
 
     private async Task AssertStoppedAsync() =>
         Assert.IsType<FunctionResourcePlacementNotReady>(await ServingPlacementAsync());
@@ -741,7 +741,8 @@ public sealed partial class FunctionServingDuringOutageTests(
     {
         var cell = await CellAsync();
         var due = (cell.State as VerifyingRuntimeCellState)?.NextCheckAtUtc ?? cell.UpdatedAtUtc;
-        await CreateReconciliationProgress(due, CellManager().EnsureCreatedAsync).HandleAsync(ReconciliationEvent(cell));
+        await CreateReconciliationProgress(due, CellManager().EnsureCreatedAsync)
+            .HandleAsync(ReconciliationEvent(cell));
     }
 
     /// <summary>Starts the next attempt after a failed one, or after one that ended without a result.</summary>
@@ -779,13 +780,13 @@ public sealed partial class FunctionServingDuringOutageTests(
         EnsureRuntimeCellIngressBaseline baseline = (request, ct) => _baseline is { } fixedBaseline
             ? Task.FromResult(fixedBaseline())
             : new KubernetesEnsureRuntimeCellIngressBaseline(
-            CreateLifecyclePersistence(DateTime.UtcNow),
-            CellManager().EnsureCreatedAsync).InvokeAsync(
-            request.TenantId,
-            request.RuntimeCellId,
-            request.DeploymentTargetId,
-            request.KubernetesNamespace,
-            ct);
+                CreateLifecyclePersistence(DateTime.UtcNow),
+                CellManager().EnsureCreatedAsync).InvokeAsync(
+                request.TenantId,
+                request.RuntimeCellId,
+                request.DeploymentTargetId,
+                request.KubernetesNamespace,
+                ct);
         LoadPolicyDeployment loadDeployment = new MongoLoadPolicyDeployment(DbContext.ResourceDeployments).InvokeAsync;
         LookupDeploymentTarget lookupTarget = (id, _) => Task.FromResult(_target(DefaultTarget(id)));
         var ingress = new KubernetesResourceIngressPolicyManager(
@@ -883,8 +884,9 @@ public sealed partial class FunctionServingDuringOutageTests(
         await DbContext.FunctionApps.ReplaceOneAsync(item => item.Id == current.Id, change(current));
     }
 
-    private Task<ResourceDeployment> DeploymentAsync() =>
-        DbContext.ResourceDeployments.Find(item => item.Id == _created.Placement.DeploymentId).SingleAsync();
+    private Task<ResourceDeployment> DeploymentAsync() => DbContext.ResourceDeployments
+        .Find(item => item.Id == _created.Placement.DeploymentId)
+        .SingleAsync();
 
     private Task<RuntimeCell> CellAsync() =>
         DbContext.RuntimeCells.Find(item => item.Id == _created.Placement.RuntimeCellId).SingleAsync();

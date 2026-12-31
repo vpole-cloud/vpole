@@ -45,17 +45,19 @@ public sealed record ResourceDeployment(
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc,
     long ReferenceFence,
-    [property: BsonDefaultValue(false)]
-    bool OnlyMissingAnswersSinceSuccess
+    [property: BsonDefaultValue(false)] bool OnlyMissingAnswersSinceSuccess
 ) : IResourceGroupOwned
 {
     /// <summary>
     ///     Whether the workload may go on with what already runs, although the deployment failed or waits for its runtime
     ///     cell: the cluster did not answer, so nothing says that its network rules have changed.
     /// </summary>
-    public bool KeepsServingWithoutAnswer => OnlyMissingAnswersSinceSuccess &&
-        DesiredOperation == ResourceDeploymentOperation.Apply && State is WaitingForRuntimeCellResourceDeploymentState
-            or FailedResourceDeploymentState { Operation: ResourceDeploymentOperation.Apply };
+    public bool KeepsServingWithoutAnswer =>
+        OnlyMissingAnswersSinceSuccess && DesiredOperation == ResourceDeploymentOperation.Apply &&
+        State is WaitingForRuntimeCellResourceDeploymentState or FailedResourceDeploymentState
+        {
+            Operation: ResourceDeploymentOperation.Apply
+        };
 
     public ResourceDeployment RequestReconciliation(
         ResolvedResourcePlacement resolvedPlacement,
