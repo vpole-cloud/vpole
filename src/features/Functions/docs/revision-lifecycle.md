@@ -183,7 +183,8 @@ HTTP route resolution and timer reconciliation read the active revision pointer,
 be split between revision specs during the transaction.
 
 The previous revision keeps serving until this transaction, also while the app is `Updating` and its
-deployment applies the new generation. It stops when the deployment has failed. Each automatic retry of a
+deployment applies the new generation. It stops when the deployment has failed, except when the only reason is that
+[the cluster does not answer](runtime-architecture.md#when-the-cluster-does-not-answer). Each automatic retry of a
 failed deployment is an ordinary attempt, so the active revision serves again during it.
 
 ## Draining and retirement

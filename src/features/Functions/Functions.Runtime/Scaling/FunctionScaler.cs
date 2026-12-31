@@ -134,9 +134,12 @@ public sealed class FunctionScaler(
 
         var drainLimitReached = IsDrainLimitReached(target);
         var resolvedPlacement = await placementResolver.ResolveForServingAsync(target.App, cancellationToken);
-        if (resolvedPlacement is not FunctionResourcePlacement && drainLimitReached && !NeedsPods(target, coordination))
+        // A cluster that does not answer changes nothing here: like after any other failure, only a replaced revision
+        // may be stopped.
+        if (resolvedPlacement is not FunctionResourcePlacement { RunningPodsOnly: false } && drainLimitReached &&
+            !NeedsPods(target, coordination))
             resolvedPlacement = await placementResolver.ResolveForStopAsync(target.App, cancellationToken);
-        if (resolvedPlacement is not FunctionResourcePlacement placement)
+        if (resolvedPlacement is not FunctionResourcePlacement { RunningPodsOnly: false } placement)
             return;
 
         var subject = new FunctionRevisionInKubernetes(target.App, target.Revision, placement);

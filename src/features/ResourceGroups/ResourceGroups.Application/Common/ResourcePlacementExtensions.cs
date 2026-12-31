@@ -26,5 +26,6 @@ internal static class ResourcePlacementExtensions
                 DeletedRuntimeCellState => ResourcePlacementState.Deleted,
                 _ => throw new InvalidOperationException(
                     $"Unsupported runtime cell state '{runtimeCell.State.GetType().Name}'."),
-            });
+            },
+        runtimeCell.FailedOnlyWithoutAnswer);
 }

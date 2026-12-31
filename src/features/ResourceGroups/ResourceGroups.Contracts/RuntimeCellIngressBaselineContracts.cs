@@ -5,8 +5,11 @@ namespace Pole.Features.ResourceGroups.Contracts;
 
 public sealed record RuntimeCellIngressBaselineReady;
 
+/// <param name="RuntimeCellId">The runtime cell.</param>
+/// <param name="ClusterDidNotAnswer">The cell failed only because the cluster did not answer.</param>
 public sealed record RuntimeCellIngressBaselineNotReady(
-    string RuntimeCellId
+    string RuntimeCellId,
+    bool ClusterDidNotAnswer = false
 );
 
 public sealed record RuntimeCellIngressBaselinePlacementMismatch(
@@ -17,16 +20,22 @@ public sealed record RuntimeCellIngressBaselineNamespaceOwnershipConflict(
     string RuntimeCellId
 );
 
+/// <param name="RuntimeCellId">The runtime cell.</param>
+/// <param name="ClusterDidNotAnswer">The only reason is a missing answer of the cluster.</param>
 public sealed record RuntimeCellIngressBaselineNamespaceUnavailable(
-    string RuntimeCellId
+    string RuntimeCellId,
+    bool ClusterDidNotAnswer = false
 );
 
 public sealed record RuntimeCellIngressBaselinePolicyOwnershipConflict(
     string RuntimeCellId
 );
 
+/// <param name="RuntimeCellId">The runtime cell.</param>
+/// <param name="ClusterDidNotAnswer">The only reason is a missing answer of the cluster.</param>
 public sealed record RuntimeCellIngressBaselinePolicyUnavailable(
-    string RuntimeCellId
+    string RuntimeCellId,
+    bool ClusterDidNotAnswer = false
 );
 
 public sealed record RuntimeCellIngressBaselineTargetNotFound(

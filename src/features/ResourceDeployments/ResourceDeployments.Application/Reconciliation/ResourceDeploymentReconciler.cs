@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Diagnostics;
+using System.Text.Json;
+using k8s;
 using k8s.Autorest;
 using Microsoft.Extensions.Logging;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Application.Common;
 using Pole.Features.ResourceDeployments.Application.Kubernetes;
@@ -28,6 +31,8 @@ public sealed class ResourceDeploymentReconciler(
     ILogger<ResourceDeploymentReconciler> logger
 )
 {
+    private const string KubernetesFailureMessage = "Kubernetes could not complete the resource deployment operation.";
+
     public async Task HandleAsync(
         string tenantId,
         string deploymentId,
@@ -77,7 +82,8 @@ public sealed class ResourceDeploymentReconciler(
                 "RuntimeCellNotReady",
                 "The resource deployment runtime cell is not ready.",
                 retryable: true,
-                cancellationToken);
+                cancellationToken,
+                runtimeCell.FailedOnlyWithoutAnswer);
             return;
         }
 
@@ -127,13 +133,38 @@ public sealed class ResourceDeploymentReconciler(
                 return;
             }
 
-            var ingressBaseline = await ensureRuntimeCellIngressBaseline(
-                new EnsureRuntimeCellIngressBaselineRequest(
-                    TenantId: claimed.TenantId,
-                    RuntimeCellId: claimed.RuntimeCellId,
-                    DeploymentTargetId: claimed.ResolvedPlacement.DeploymentTargetId,
-                    KubernetesNamespace: claimed.ResolvedPlacement.KubernetesNamespace),
-                cancellationToken: cancellationToken);
+            EnsureRuntimeCellIngressBaselineOutcome ingressBaseline;
+            try
+            {
+                ingressBaseline = await ensureRuntimeCellIngressBaseline(
+                    new EnsureRuntimeCellIngressBaselineRequest(
+                        TenantId: claimed.TenantId,
+                        RuntimeCellId: claimed.RuntimeCellId,
+                        DeploymentTargetId: claimed.ResolvedPlacement.DeploymentTargetId,
+                        KubernetesNamespace: claimed.ResolvedPlacement.KubernetesNamespace),
+                    cancellationToken: cancellationToken);
+            }
+            catch (Exception exception) when (claimed.StoppedSinceSuccess &&
+                                              IsWithoutUsableAnswer(exception, cancellationToken))
+            {
+                // Until the lease ends, the deployment would look like one that is only being checked, and its workload
+                // would serve again. For any other deployment exactly that is right, so there the exception escapes.
+                await PersistFailureAsync(
+                    claimed,
+                    generation,
+                    operation,
+                    exception switch
+                    {
+                        OperationCanceledException => "KubernetesRequestTimedOut",
+                        HttpRequestException or IOException => "KubernetesTransportFailed",
+                        _ => "KubernetesRequestFailed",
+                    },
+                    KubernetesFailureMessage,
+                    retryable: true,
+                    cancellationToken);
+                return;
+            }
+
             (string Code, string Message, bool Retryable)? baselineFailure = ingressBaseline switch
             {
                 null => throw new InvalidOperationException("The ingress baseline returned no outcome."),
@@ -163,7 +194,10 @@ public sealed class ResourceDeploymentReconciler(
                     failure.Code,
                     failure.Message,
                     failure.Retryable,
-                    cancellationToken);
+                    cancellationToken,
+                    ingressBaseline is RuntimeCellIngressBaselineNotReady { ClusterDidNotAnswer: true }
+                        or RuntimeCellIngressBaselineNamespaceUnavailable { ClusterDidNotAnswer: true }
+                        or RuntimeCellIngressBaselinePolicyUnavailable { ClusterDidNotAnswer: true });
                 return;
             }
         }
@@ -203,7 +237,7 @@ public sealed class ResourceDeploymentReconciler(
                 cancellationToken);
             return;
         }
-        catch (HttpOperationException)
+        catch (HttpOperationException exception)
         {
             await PersistAdapterInfrastructureFailureAsync(
                 claimed,
@@ -211,10 +245,11 @@ public sealed class ResourceDeploymentReconciler(
                 operation,
                 adapterStartedTimestamp,
                 "KubernetesRequestFailed",
+                KubernetesAnswer.IsMissing(exception),
                 cancellationToken);
             return;
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
             await PersistAdapterInfrastructureFailureAsync(
                 claimed,
@@ -222,10 +257,11 @@ public sealed class ResourceDeploymentReconciler(
                 operation,
                 adapterStartedTimestamp,
                 "KubernetesTransportFailed",
+                KubernetesAnswer.IsMissing(exception),
                 cancellationToken);
             return;
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
             await PersistAdapterInfrastructureFailureAsync(
                 claimed,
@@ -233,6 +269,7 @@ public sealed class ResourceDeploymentReconciler(
                 operation,
                 adapterStartedTimestamp,
                 "KubernetesRequestTimedOut",
+                KubernetesAnswer.IsMissing(exception),
                 cancellationToken);
             return;
         }
@@ -257,7 +294,8 @@ public sealed class ResourceDeploymentReconciler(
                     failed.FailureCode,
                     failed.FailureMessage,
                     failed.Retryable,
-                    cancellationToken);
+                    cancellationToken,
+                    failed.ClusterDidNotAnswer);
                 break;
             default:
                 throw new InvalidOperationException($"Unsupported adapter result '{result.GetType().FullName}'.");
@@ -283,7 +321,8 @@ public sealed class ResourceDeploymentReconciler(
             : ResourceDeploymentAdapterResult.Failed.Create(
                 "MetricsPolicyReconciliationFailed",
                 "Kubernetes could not reconcile the network policy of the metrics ports.",
-                retryable: metricsAccess is not ResourceIngressPolicyOwnershipConflict);
+                retryable: metricsAccess is not ResourceIngressPolicyOwnershipConflict,
+                clusterDidNotAnswer: metricsAccess is ResourceIngressPolicyUnavailable { ClusterDidNotAnswer: true });
     }
 
     // Pods may still need their addresses to stop cleanly, so egress closes only after the workload is deleted.
@@ -328,7 +367,8 @@ public sealed class ResourceDeploymentReconciler(
             ResourceEgressPolicyNotApplied failure => ResourceDeploymentAdapterResult.Failed.Create(
                 "EgressPolicyReconciliationFailed",
                 "Kubernetes could not reconcile the egress policy.",
-                retryable: !failure.OwnershipConflict),
+                retryable: !failure.OwnershipConflict,
+                clusterDidNotAnswer: failure.ClusterDidNotAnswer),
             ResourceEgressPolicyDestinationUnavailable missing => ResourceDeploymentAdapterResult.Failed.Create(
                 "NetworkDestinationUnavailable",
                 $"The cluster does not configure the network destination '{missing.Destination}'."),
@@ -337,12 +377,17 @@ public sealed class ResourceDeploymentReconciler(
                 "vPole could not read the address of the Kubernetes API server, which internet access must keep closed."),
         };
 
+    private static bool IsWithoutUsableAnswer(Exception exception, CancellationToken cancellationToken) =>
+        exception is HttpRequestException or IOException or JsonException or KubernetesException ||
+        (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested);
+
     private async Task PersistAdapterInfrastructureFailureAsync(
         ResourceDeployment claimed,
         long generation,
         ResourceDeploymentOperation operation,
         long adapterStartedTimestamp,
         string failureCode,
+        bool clusterDidNotAnswer,
         CancellationToken cancellationToken)
     {
         metrics.RecordFailure(claimed.ResourceType, operation, adapterStartedTimestamp);
@@ -355,9 +400,10 @@ public sealed class ResourceDeploymentReconciler(
             generation,
             operation,
             failureCode,
-            "Kubernetes could not complete the resource deployment operation.",
+            KubernetesFailureMessage,
             retryable: true,
-            cancellationToken);
+            cancellationToken,
+            clusterDidNotAnswer);
     }
 
     private async Task PersistSuccessAsync(
@@ -377,8 +423,15 @@ public sealed class ResourceDeploymentReconciler(
         string failureCode,
         string failureMessage,
         bool retryable,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool clusterDidNotAnswer = false)
     {
+        if (clusterDidNotAnswer && operation == ResourceDeploymentOperation.Apply &&
+            claimed.OnlyMissingAnswersSinceSuccess)
+            logger.LogWarning(
+                "[resource-deployment-no-answer] The cluster did not answer the check of resource deployment {ResourceDeploymentId} ({FailureCode}). What already runs may keep serving on its last known state",
+                claimed.Id,
+                failureCode);
         await persistResourceDeploymentFailure(
             claimed,
             generation,
@@ -386,6 +439,7 @@ public sealed class ResourceDeploymentReconciler(
             failureCode,
             failureMessage,
             retryable,
+            clusterDidNotAnswer,
             cancellationToken);
     }
 }

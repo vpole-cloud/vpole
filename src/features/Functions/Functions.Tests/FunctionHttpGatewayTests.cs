@@ -69,6 +69,39 @@ public sealed class FunctionHttpGatewayTests
             Assert.Equal("function_placement_unavailable", await ReadErrorCodeAsync(context));
     }
 
+    [Fact]
+    public async Task Request_uses_a_running_pod_while_the_cluster_does_not_answer()
+    {
+        var fixture = new GatewayFixture(placementResolver: DeploymentPlacements.WithoutAnswer());
+
+        var context = fixture.CreateContext();
+        await fixture.Gateway.InvokeAsync(context, "orders", "items/42");
+
+        Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+        Assert.Single(fixture.Agent.ExecutedEndpoints);
+        Assert.Equal(0, fixture.Activator.Calls);
+    }
+
+    /// <remarks>With the fence, the pod that looks ready may be about to stop, and only a write could keep it.</remarks>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task Request_starts_no_pod_while_the_cluster_does_not_answer(bool hasReadyPod, bool requiresFence)
+    {
+        var fixture = new GatewayFixture(
+            registrySnapshot: hasReadyPod ? null : GatewayFixture.Snapshot([]),
+            admissionCoordinator: requiresFence ? FencedAdmission() : null,
+            placementResolver: DeploymentPlacements.WithoutAnswer());
+
+        var context = fixture.CreateContext();
+        await fixture.Gateway.InvokeAsync(context, "orders", "items/42");
+
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, context.Response.StatusCode);
+        Assert.Equal("function_placement_unavailable", await ReadErrorCodeAsync(context));
+        Assert.Equal(0, fixture.Activator.Calls);
+        Assert.Empty(fixture.Agent.ExecutedEndpoints);
+    }
+
     [Theory]
     [InlineData("PUT", "items/42", 8081, "GET, HEAD")]
     [InlineData("DELETE", "items/42", 8081, "GET, HEAD")]
@@ -266,20 +299,7 @@ public sealed class FunctionHttpGatewayTests
     [Fact]
     public async Task Warm_request_forces_activation_fence_after_expired_scale_barrier_recovery()
     {
-        var admissionCoordinator = new FakeAdmissionCoordinator((
-            _, request,
-            _) => Task.FromResult(
-            new FunctionAdmissionDecision(
-                FunctionAdmissionDecisionKind.Granted,
-                new FunctionAdmissionToken(
-                    request.AdmissionId,
-                    "recovery-lease",
-                    "coordinator-incarnation",
-                    DateTimeOffset.MaxValue),
-                FunctionAdmissionRejection.None,
-                0,
-                RequiresActivationFence: true)));
-        var fixture = new GatewayFixture(admissionCoordinator: admissionCoordinator);
+        var fixture = new GatewayFixture(admissionCoordinator: FencedAdmission());
 
         var context = fixture.CreateContext();
         await fixture.Gateway.InvokeAsync(context, "orders", "items/42");
@@ -736,6 +756,20 @@ public sealed class FunctionHttpGatewayTests
         Assert.Single(agent.ExecutedEndpoints);
         Assert.Single(agent.ObservedEndpoints);
     }
+
+    private static FakeAdmissionCoordinator FencedAdmission() => new((
+        _, request,
+        _) => Task.FromResult(
+        new FunctionAdmissionDecision(
+            FunctionAdmissionDecisionKind.Granted,
+            new FunctionAdmissionToken(
+                request.AdmissionId,
+                "recovery-lease",
+                "coordinator-incarnation",
+                DateTimeOffset.MaxValue),
+            FunctionAdmissionRejection.None,
+            0,
+            RequiresActivationFence: true)));
 
     private static async Task<string> ReadBodyAsync(HttpContext context)
     {

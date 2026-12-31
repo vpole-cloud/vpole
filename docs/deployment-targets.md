@@ -452,6 +452,53 @@ before the target accepts workloads.
 
 Invalidated clients are retained until provider shutdown because callers receive `IKubernetes` directly and may still be using an earlier instance. This favors no use-after-dispose over immediate socket reclamation; rotations are administrative and expected to be infrequent.
 
+## When the cluster does not answer
+
+vPole checks each running deployment about every five minutes. If a check fails, the deployment shows the failure and
+vPole repeats the check. Whether a function that already serves goes on depends on the reason:
+
+- **The cluster did not answer.** The API server cannot be reached, the connection is cut off, the call times out, or
+  the answer is HTTP 429, 502, 503 or 504. The function keeps serving with the pods that run.
+- **Anything else** stops the function until a check succeeds, also when the cluster stops answering later. Requests get
+  503 and timers wait, except during the short repeated checks. Examples are a refused permission, a certificate that is
+  not accepted, a disabled target, and a network policy or [pod security](workload-placement.md#pod-security) level that
+  vPole found missing or changed and could not repair.
+
+While a function serves for this reason:
+
+- **No pod starts or stops.** A function without a ready pod answers 503 `function_placement_unavailable`, and its
+  timers wait. After a restart of vPole this applies to every function, because vPole does not know the running pods
+  then.
+- **Changes wait.** A new revision does not start, and the old one keeps serving. A function that is being deleted gets
+  no more requests.
+- **Network policies stay as they are in the cluster.** If a tenant removes a permission, for example internet access,
+  the running pods keep it until a check succeeds. vPole also does not see what others change in the policies.
+
+**A check can also end without a result.** This happens when its first step, the check of the namespace and its common
+policies, meets a lost connection, a timeout, a certificate that is not accepted or an unreadable answer. vPole then repeats the check after about five
+minutes. A function that was already stopped stays stopped. A healthy one is treated as healthy until then:
+
+- vPole may try to start pods for it. This normally fails while the cluster cannot be reached, and callers can get
+  another 503 code. If the cluster comes back, a pod can start before the next check.
+- vPole also checks the namespace of the function on its own. After three failed attempts, usually within a few minutes,
+  the next check of the function fails, and the rules above apply.
+
+There is no time limit, because vPole learns nothing new while it waits. When the cluster answers again, the next check
+decides. With the default pauses between attempts this can take up to about 30 minutes. When a check ends for this
+reason and functions may keep serving, the log of vPole has a warning with `resource-deployment-no-answer`.
+
+**Known limit.** In two rare cases vPole can lose what a check just saw about a changed network policy of a function or its
+runtime cell:
+
+- vPole stops or crashes before it saves the result of the check.
+- Another check of the runtime cell, which ran before the change, ends successfully a moment later.
+
+If the cluster stops answering right after that, the function keeps serving until the cluster answers a check. Stopping
+after every check without a result would close the first gap, but it would also stop functions that must keep serving.
+
+Web services and databases serve without vPole, so a failed check does not stop them. Private access sessions to them end
+when their check fails, whatever the reason, but not when it only ends without a result.
+
 ## NetworkPolicy enforcement readiness
 
 New and bootstrap targets default to `Unknown` enforcement and cannot admit workloads.

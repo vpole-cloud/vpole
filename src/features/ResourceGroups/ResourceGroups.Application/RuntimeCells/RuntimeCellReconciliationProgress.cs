@@ -4,6 +4,7 @@
 using System.Text.Json;
 using k8s;
 using Microsoft.Extensions.Logging;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.ResourceGroups.Application.Kubernetes;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.ResourceGroups.Events;
@@ -71,7 +72,9 @@ public sealed class RuntimeCellReconciliationProgress(
                 "Kubernetes gave no usable answer for runtime cell {RuntimeCellId}: {FailureType}",
                 runtimeCell.Id,
                 exception.GetType().Name);
-            return new RuntimeCellNamespaceUnavailable(runtimeCell.KubernetesNamespace);
+            return new RuntimeCellNamespaceUnavailable(
+                runtimeCell.KubernetesNamespace,
+                KubernetesAnswer.IsMissing(exception));
         }
     }
 }

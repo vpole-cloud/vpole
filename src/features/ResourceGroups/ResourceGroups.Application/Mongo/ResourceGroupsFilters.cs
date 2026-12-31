@@ -263,7 +263,8 @@ internal static class RuntimeCellFilters
 
     /// <summary>
     ///     The attempt that this cell was loaded for. A verification keeps the generation, so the generation alone would
-    ///     let a late result settle a newer attempt.
+    ///     let a late result settle a newer attempt. An attempt also ends without a result when another check has seen a
+    ///     failure of the cell meanwhile, because its own result would hide that. The recovery job repeats it.
     /// </summary>
     public static FilterDefinition<RuntimeCell> AtReconciliationAttempt(RuntimeCell runtimeCell) =>
         Builders<RuntimeCell>.Filter.And(
@@ -271,7 +272,15 @@ internal static class RuntimeCellFilters
                 ? AtDesiredGenerationAndState<VerifyingRuntimeCellState>(runtimeCell, runtimeCell.DesiredGeneration)
                 : AtDesiredGenerationAndState<ProvisioningRuntimeCellState>(runtimeCell, runtimeCell.DesiredGeneration),
             Builders<RuntimeCell>.Filter.Eq(cell => cell.ConsecutiveFailures, runtimeCell.ConsecutiveFailures),
-            Builders<RuntimeCell>.Filter.Eq(cell => cell.UpdatedAtUtc, runtimeCell.UpdatedAtUtc));
+            Builders<RuntimeCell>.Filter.Eq(cell => cell.UpdatedAtUtc, runtimeCell.UpdatedAtUtc),
+            runtimeCell.OnlyMissingAnswersSinceReady
+                ? OnlyMissingAnswers(runtimeCell)
+                : Builders<RuntimeCell>.Filter.Empty);
+
+    public static FilterDefinition<RuntimeCell> OnlyMissingAnswers(RuntimeCell runtimeCell) =>
+        Builders<RuntimeCell>.Filter.And(
+            ByTenantAndId(runtimeCell.TenantId, runtimeCell.Id),
+            Builders<RuntimeCell>.Filter.Eq(cell => cell.OnlyMissingAnswersSinceReady, true));
 
     public static FilterDefinition<RuntimeCell> AtDeletionCheck(RuntimeCell runtimeCell)
     {

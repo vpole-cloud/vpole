@@ -494,12 +494,7 @@ public sealed class FunctionHttpGateway(
             cancellationToken: admissionLifetime);
         if (resolvedPlacement is not FunctionResourcePlacement placement)
         {
-            await WriteErrorAsync(
-                context,
-                StatusCodes.Status503ServiceUnavailable,
-                "function_placement_unavailable",
-                "The Function placement is temporarily unavailable.",
-                cancellationToken);
+            await WritePlacementUnavailableAsync(context, cancellationToken);
             return null;
         }
 
@@ -511,6 +506,12 @@ public sealed class FunctionHttpGateway(
         var snapshot = endpointRegistry.GetSnapshot(service);
         if (snapshot.HasReadyEndpoints && !admission.RequiresActivationFence)
             return snapshot;
+
+        if (placement.RunningPodsOnly)
+        {
+            await WritePlacementUnavailableAsync(context, cancellationToken);
+            return null;
+        }
 
         // Without a wait before it, the activation applies the whole limit itself.
         using var startLimit = admission.RemainingStartTime is { } remaining
@@ -544,6 +545,14 @@ public sealed class FunctionHttpGateway(
             return null;
         }
     }
+
+    private static Task WritePlacementUnavailableAsync(HttpContext context, CancellationToken cancellationToken) =>
+        WriteErrorAsync(
+            context,
+            StatusCodes.Status503ServiceUnavailable,
+            "function_placement_unavailable",
+            "The Function placement is temporarily unavailable.",
+            cancellationToken);
 
     private static Task WriteActivationFailedAsync(HttpContext context, CancellationToken cancellationToken) =>
         WriteErrorAsync(

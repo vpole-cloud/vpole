@@ -136,6 +136,8 @@ public sealed record ResourceDeploymentDto(
 ///     Kubernetes namespaces are deliberately kept out of tenant-facing placement summaries.
 ///     <paramref name="ServesAppliedGeneration" /> stays true while an already applied generation is only being
 ///     verified, when <see cref="Status" /> is briefly pending or reconciling.
+///     <paramref name="KeepsServingWithoutAnswer" /> means that the deployment failed, or waits for its runtime cell, only
+///     because the cluster did not answer. What already runs may take traffic, but nothing may be started or stopped.
 /// </summary>
 public sealed record ResourceDeploymentRuntimePlacementDto(
     string DeploymentId,
@@ -149,7 +151,8 @@ public sealed record ResourceDeploymentRuntimePlacementDto(
     ResourceDeploymentStatus Status,
     ResourceDeploymentDesiredOperation DesiredOperation,
     string IsolationScopeId,
-    bool ServesAppliedGeneration
+    bool ServesAppliedGeneration,
+    bool KeepsServingWithoutAnswer = false
 );
 
 public sealed record ResourceGroupHasUnfinishedDeployments(

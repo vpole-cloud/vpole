@@ -40,13 +40,32 @@ public sealed class FunctionResourcePlacementResolverTests
         AssertOutcome(ready: true, await resolver.ResolveForStopAsync(app));
     }
 
+    [Theory]
+    [InlineData(ResourceDeploymentStatus.Failed)]
+    [InlineData(ResourceDeploymentStatus.WaitingForRuntimeCell)]
+    public async Task Cluster_that_does_not_answer_leaves_only_the_running_pods(ResourceDeploymentStatus status)
+    {
+        var app = App();
+        var resolver = DeploymentPlacements.WithoutAnswer(status);
+
+        AssertOutcome(ready: false, await resolver.ResolveForStartAsync(app));
+        Assert.True(
+            Assert.IsType<FunctionResourcePlacement>((await resolver.ResolveForServingAsync(app)).Value)
+                .RunningPodsOnly);
+        Assert.False(
+            Assert.IsType<FunctionResourcePlacement>((await resolver.ResolveForStopAsync(app)).Value).RunningPodsOnly);
+    }
+
     [Fact]
     public async Task Deployment_that_is_being_deleted_is_not_ready()
     {
         var app = App();
         var resolver = DeploymentPlacements.Resolver(
             ResourceDeploymentStatus.Pending,
-            placement => placement with { DesiredOperation = ResourceDeploymentDesiredOperation.Delete });
+            placement => placement with
+            {
+                DesiredOperation = ResourceDeploymentDesiredOperation.Delete, KeepsServingWithoutAnswer = true,
+            });
 
         AssertOutcome(ready: false, await resolver.ResolveForStartAsync(app));
         AssertOutcome(ready: false, await resolver.ResolveForServingAsync(app));
@@ -132,6 +151,12 @@ internal static class DeploymentPlacements
         [],
         [],
         RuntimeClassName: null);
+
+    /// <summary>The checks of the deployment only got no answer from the cluster.</summary>
+    public static FunctionResourcePlacementResolver WithoutAnswer(
+        ResourceDeploymentStatus status = ResourceDeploymentStatus.Failed) => Resolver(
+        status,
+        placement => placement with { KeepsServingWithoutAnswer = true });
 
     public static FunctionResourcePlacementResolver Resolver(
         ResourceDeploymentStatus status,

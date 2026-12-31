@@ -149,7 +149,8 @@ internal sealed class MongoRequestResourceDeploymentSetApply(
                         runtimeCellsById[deployment.RuntimeCellId].State == ResourcePlacementState.Ready,
                         now,
                         request.ResourceRevision,
-                        item.FixedReplicas),
+                        item.FixedReplicas,
+                        runtimeCellsById[deployment.RuntimeCellId].FailedOnlyWithoutAnswer),
                     _ => throw new ArgumentOutOfRangeException(nameof(request)),
                 });
         }

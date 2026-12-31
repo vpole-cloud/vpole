@@ -76,23 +76,32 @@ public abstract record ResourceDeploymentAdapterResult
             new((endpoints ?? []).ToImmutableList());
     }
 
+    /// <param name="FailureCode">The stable code of the failure.</param>
+    /// <param name="FailureMessage">The message for the user.</param>
+    /// <param name="Retryable">Whether a later attempt can succeed.</param>
+    /// <param name="ClusterDidNotAnswer">
+    ///     The only reason is a missing answer of the cluster. A workload that already serves may then go on. Any doubt,
+    ///     and any failure of the network rules, means false.
+    /// </param>
     public sealed record Failed(
         string FailureCode,
         string FailureMessage,
-        bool Retryable
+        bool Retryable,
+        bool ClusterDidNotAnswer = false
     ) : ResourceDeploymentAdapterResult
     {
         public static Failed Create(
             string failureCode,
             string failureMessage,
-            bool retryable = true)
+            bool retryable = true,
+            bool clusterDidNotAnswer = false)
         {
             if (string.IsNullOrWhiteSpace(failureCode))
                 throw new ArgumentException("Failure code is required.", nameof(failureCode));
             if (string.IsNullOrWhiteSpace(failureMessage))
                 throw new ArgumentException("Failure message is required.", nameof(failureMessage));
 
-            return new Failed(failureCode.Trim(), failureMessage.Trim(), retryable);
+            return new Failed(failureCode.Trim(), failureMessage.Trim(), retryable, clusterDidNotAnswer);
         }
     }
 }

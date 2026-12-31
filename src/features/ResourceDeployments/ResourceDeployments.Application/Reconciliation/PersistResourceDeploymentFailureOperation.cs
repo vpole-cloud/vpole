@@ -13,6 +13,7 @@ public delegate Task PersistResourceDeploymentFailure(
     string failureCode,
     string failureMessage,
     bool retryable,
+    bool clusterDidNotAnswer,
     CancellationToken cancellationToken = default);
 
 internal sealed class PersistResourceDeploymentFailureOperation(
@@ -28,6 +29,7 @@ internal sealed class PersistResourceDeploymentFailureOperation(
         string failureCode,
         string failureMessage,
         bool retryable,
+        bool clusterDidNotAnswer,
         CancellationToken cancellationToken = default)
     {
         var claim = ResourceDeploymentCompletionPersistence.GetActiveClaim(claimed);
@@ -42,7 +44,8 @@ internal sealed class PersistResourceDeploymentFailureOperation(
                 failureMessage,
                 retryable,
                 failedAtUtc,
-                failedAtUtc.Add(retryDelayPolicy.Calculate(claim.AttemptCount))),
+                failedAtUtc.Add(retryDelayPolicy.Calculate(claim.AttemptCount)),
+                clusterDidNotAnswer),
             cancellationToken);
     }
 }

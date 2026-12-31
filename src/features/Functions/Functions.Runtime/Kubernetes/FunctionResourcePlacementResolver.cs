@@ -17,14 +17,24 @@ public sealed record FunctionResourcePlacementMismatch(
     string FunctionAppId
 );
 
+/// <param name="ResourceDeploymentId">The deployment of the Function App.</param>
+/// <param name="RuntimeCellId">The runtime cell of the deployment.</param>
+/// <param name="DeploymentTargetId">The cluster.</param>
+/// <param name="KubernetesNamespace">The namespace of the runtime cell.</param>
+/// <param name="IsolationScopeId">The isolation scope of the deployment.</param>
 /// <param name="Compute">The values of the compute profile that a revision gets when it starts.</param>
+/// <param name="RunningPodsOnly">
+///     The last checks of the deployment got no answer from the cluster. Pods that run may take traffic, but none may
+///     be started or stopped, because the state of the network rules is not known.
+/// </param>
 public sealed record FunctionResourcePlacement(
     string ResourceDeploymentId,
     string RuntimeCellId,
     string DeploymentTargetId,
     string KubernetesNamespace,
     string IsolationScopeId,
-    ResourceDeploymentComputeConfiguration Compute
+    ResourceDeploymentComputeConfiguration Compute,
+    bool RunningPodsOnly = false
 );
 
 public union FunctionResourcePlacementOutcome(
@@ -42,7 +52,8 @@ public interface IFunctionResourcePlacementResolver
     /// <summary>
     ///     Where a revision that was already promoted takes traffic and scales. It does so while the deployment is only
     ///     being verified or updated, but not after the deployment failed. A retry of a failed deployment looks like any
-    ///     other attempt, so the revision serves during it.
+    ///     other attempt, so the revision serves during it. When the only reason of the failures is a cluster that does
+    ///     not answer, the result is a placement with <see cref="FunctionResourcePlacement.RunningPodsOnly" />.
     /// </summary>
     Task<FunctionResourcePlacementOutcome> ResolveForServingAsync(
         FunctionApp app,
@@ -74,7 +85,8 @@ public sealed class FunctionResourcePlacementResolver(
         app,
         placement => placement.Status is ResourceDeploymentStatus.Applied or ResourceDeploymentStatus.Pending
             or ResourceDeploymentStatus.Reconciling,
-        cancellationToken);
+        cancellationToken,
+        placement => placement.KeepsServingWithoutAnswer);
 
     public Task<FunctionResourcePlacementOutcome> ResolveForStopAsync(
         FunctionApp app,
@@ -83,7 +95,8 @@ public sealed class FunctionResourcePlacementResolver(
     private async Task<FunctionResourcePlacementOutcome> ResolveAsync(
         FunctionApp app,
         Func<ResourceDeploymentRuntimePlacementDto, bool> isReady,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<ResourceDeploymentRuntimePlacementDto, bool>? mayUseRunningPods = null)
     {
         var placement = await loadPlacement(
             new LoadExactResourceDeploymentRuntimePlacementRequest(
@@ -96,7 +109,9 @@ public sealed class FunctionResourcePlacementResolver(
             !string.Equals(placement.RuntimeCellId, app.Placement.RuntimeCellId, StringComparison.Ordinal) ||
             !string.Equals(placement.DeploymentTargetId, app.Placement.DeploymentTargetId, StringComparison.Ordinal))
             return new FunctionResourcePlacementMismatch(app.Id);
-        if (placement.DesiredOperation != ResourceDeploymentDesiredOperation.Apply || !isReady(placement))
+        var ready = isReady(placement);
+        if (placement.DesiredOperation != ResourceDeploymentDesiredOperation.Apply ||
+            (!ready && mayUseRunningPods?.Invoke(placement) is not true))
             return new FunctionResourcePlacementNotReady(app.Id);
 
         return new FunctionResourcePlacement(
@@ -105,6 +120,7 @@ public sealed class FunctionResourcePlacementResolver(
             placement.DeploymentTargetId,
             placement.KubernetesNamespace,
             placement.IsolationScopeId,
-            placement.Compute);
+            placement.Compute,
+            RunningPodsOnly: !ready);
     }
 }

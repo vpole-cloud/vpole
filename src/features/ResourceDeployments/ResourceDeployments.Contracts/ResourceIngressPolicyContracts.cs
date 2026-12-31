@@ -66,7 +66,13 @@ public sealed record ResourceIngressPolicyPlacementMismatch;
 
 public sealed record ResourceIngressPolicyOwnershipConflict;
 
-public sealed record ResourceIngressPolicyUnavailable;
+/// <param name="ClusterDidNotAnswer">
+///     The only reason is a missing answer of the cluster. False when the policy was already seen to be missing or
+///     different.
+/// </param>
+public sealed record ResourceIngressPolicyUnavailable(
+    bool ClusterDidNotAnswer = false
+);
 
 public sealed record ResourceIngressPolicySourceUnavailable;
 

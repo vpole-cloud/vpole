@@ -95,6 +95,7 @@ public sealed class ResourceDeploymentSchemaValidationMigration : IMigration
                 ["DesiredOperation"] = Integer("int", 0, 1),
                 ["ObservedGeneration"] = Integer("long", 0),
                 ["State"] = Type("object"),
+                ["OnlyMissingAnswersSinceSuccess"] = Type("bool"),
                 ["Endpoints"] = Type("array"),
                 ["CreatedAtUtc"] = Type("date"),
                 ["UpdatedAtUtc"] = Type("date"),

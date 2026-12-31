@@ -85,7 +85,8 @@ internal sealed class MongoRequestResourceDeploymentApply(
         var updated = current.RequestReconciliation(
             placement,
             runtimeCell.State == ResourcePlacementState.Ready,
-            timeProvider.GetUtcNow().UtcDateTime);
+            timeProvider.GetUtcNow().UtcDateTime,
+            runtimeCellDidNotAnswer: runtimeCell.FailedOnlyWithoutAnswer);
         return await ResourceDeploymentMutationSupport.ReplaceAndEnqueueAsync(
             resourceDeployments,
             storeOutboxWrites,

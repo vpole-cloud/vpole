@@ -66,8 +66,14 @@ public sealed record ResourceEgressPolicyRequest(
 public sealed record ResourceEgressPolicyApplied;
 
 /// <summary>The policy is not in place. A later reconciliation can succeed unless the name is taken.</summary>
+/// <param name="OwnershipConflict">The name belongs to someone else.</param>
+/// <param name="ClusterDidNotAnswer">
+///     The only reason is a missing answer of the cluster. False when the policy was already seen to be missing or
+///     different.
+/// </param>
 public sealed record ResourceEgressPolicyNotApplied(
-    bool OwnershipConflict
+    bool OwnershipConflict,
+    bool ClusterDidNotAnswer = false
 );
 
 /// <summary>The policy is in place without this required destination, which the target does not configure.</summary>

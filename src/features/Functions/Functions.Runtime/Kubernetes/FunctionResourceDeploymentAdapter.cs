@@ -81,7 +81,8 @@ public sealed class FunctionResourceDeploymentAdapter(
         if (ingress is not ResourceIngressPolicyApplied)
             return ResourceDeploymentAdapterResult.Failed.Create(
                 "FunctionGatewayIngressUnavailable",
-                "The Function gateway ingress policy is not ready.");
+                "The Function gateway ingress policy is not ready.",
+                clusterDidNotAnswer: ingress is ResourceIngressPolicyUnavailable { ClusterDidNotAnswer: true });
 
         await finishedRevisionCleanup.RunAsync(app, Placement(deployment), cancellationToken);
         await UpdateNetworkPolicyWaitAsync(app, Placement(deployment), cancellationToken);

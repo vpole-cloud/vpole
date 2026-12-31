@@ -10,6 +10,12 @@ using Pole.Workloads;
 
 namespace Pole.Features.ResourceDeployments.Domain;
 
+/// <summary>One placement of a resource in a cluster, with what is wanted and how far it got.</summary>
+/// <remarks>
+///     <c>OnlyMissingAnswersSinceSuccess</c>: since the last successful check, every failed one only got no answer from
+///     the cluster. Another failure clears it until the next success. It is false for a deployment that never succeeded
+///     or was stored without the value.
+/// </remarks>
 public sealed record ResourceDeployment(
     [property: BsonId]
     [property: BsonRepresentation(BsonType.ObjectId)]
@@ -38,15 +44,34 @@ public sealed record ResourceDeployment(
     ImmutableList<ResourceDeploymentEndpoint> Endpoints,
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc,
-    long ReferenceFence
+    long ReferenceFence,
+    [property: BsonDefaultValue(false)] bool OnlyMissingAnswersSinceSuccess
 ) : IResourceGroupOwned
 {
+    /// <summary>
+    ///     Whether the workload may go on with what already runs, although the deployment failed or waits for its runtime
+    ///     cell: the cluster did not answer, so nothing says that its network rules have changed.
+    /// </summary>
+    public bool KeepsServingWithoutAnswer =>
+        OnlyMissingAnswersSinceSuccess && DesiredOperation == ResourceDeploymentOperation.Apply &&
+        State is WaitingForRuntimeCellResourceDeploymentState or FailedResourceDeploymentState
+        {
+            Operation: ResourceDeploymentOperation.Apply
+        };
+
+    /// <summary>
+    ///     Whether the workload was applied once, and since the last success a check failed for something else than a
+    ///     missing answer. Only a success ends this.
+    /// </summary>
+    public bool StoppedSinceSuccess => ObservedGeneration > 0 && !OnlyMissingAnswersSinceSuccess;
+
     public ResourceDeployment RequestReconciliation(
         ResolvedResourcePlacement resolvedPlacement,
         bool runtimeCellReady,
         DateTime requestedAtUtc,
         long? resourceRevision = null,
-        int? fixedReplicas = null)
+        int? fixedReplicas = null,
+        bool runtimeCellDidNotAnswer = false)
     {
         ArgumentNullException.ThrowIfNull(resolvedPlacement);
         EnsureSamePlacement(resolvedPlacement);
@@ -87,6 +112,8 @@ public sealed record ResourceDeployment(
             DesiredGeneration = nextGeneration,
             DesiredOperation = ResourceDeploymentOperation.Apply,
             State = nextState,
+            OnlyMissingAnswersSinceSuccess
+            = OnlyMissingAnswersSinceSuccess && (runtimeCellReady || runtimeCellDidNotAnswer),
             UpdatedAtUtc = normalizedRequestedAtUtc,
         };
     }
@@ -140,6 +167,14 @@ public sealed record ResourceDeployment(
             UpdatedAtUtc = normalizedRequestedAtUtc,
         };
     }
+
+    /// <summary>The runtime cell that this deployment waits for has failed for a reason that stops its workload.</summary>
+    public ResourceDeployment StopServingWithoutAnswer(DateTime stoppedAtUtc) => this with
+    {
+        Revision = checked(Revision + 1),
+        OnlyMissingAnswersSinceSuccess = false,
+        UpdatedAtUtc = ResourceDeploymentValueGuard.UpdatedUtc(stoppedAtUtc, UpdatedAtUtc, nameof(stoppedAtUtc)),
+    };
 
     public ResourceDeployment RequestDeletion(DateTime requestedAtUtc, long? resourceRevision = null)
     {
@@ -339,6 +374,7 @@ public sealed record ResourceDeployment(
             Revision = checked(Revision + 1),
             ObservedGeneration = Math.Max(ObservedGeneration, expectedGeneration),
             State = nextState,
+            OnlyMissingAnswersSinceSuccess = operation == ResourceDeploymentOperation.Apply,
             Endpoints = operation == ResourceDeploymentOperation.Apply
                 ? normalizedEndpoints
                 : ImmutableList<ResourceDeploymentEndpoint>.Empty,
@@ -354,7 +390,8 @@ public sealed record ResourceDeployment(
         string failureMessage,
         bool retryable,
         DateTime failedAtUtc,
-        DateTime retryNotBeforeUtc)
+        DateTime retryNotBeforeUtc,
+        bool clusterDidNotAnswer = false)
     {
         var reconciling = CurrentClaim(expectedGeneration, operation, claimId);
         var normalizedFailedAtUtc = ResourceDeploymentValueGuard.UpdatedUtc(
@@ -373,6 +410,7 @@ public sealed record ResourceDeployment(
         return this with
         {
             Revision = checked(Revision + 1),
+            OnlyMissingAnswersSinceSuccess = OnlyMissingAnswersSinceSuccess && clusterDidNotAnswer,
             State = hasNewerIntent
                 ? new PendingResourceDeploymentState(
                     DesiredGeneration,
@@ -776,7 +814,8 @@ public static class ResourceDeploymentFactory
             ImmutableList<ResourceDeploymentEndpoint>.Empty,
             createdAtUtc,
             createdAtUtc,
-            ReferenceFence: 0L);
+            ReferenceFence: 0L,
+            OnlyMissingAnswersSinceSuccess: false);
     }
 
     public sealed record CreateOptions(

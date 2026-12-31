@@ -80,6 +80,7 @@ internal sealed class KubernetesResourceIngressPolicyManager(
             ResourcePolicyWriteOutcome.PlacementMismatch => new ResourceIngressPolicyPlacementMismatch(),
             ResourcePolicyWriteOutcome.OwnershipConflict => new ResourceIngressPolicyOwnershipConflict(),
             ResourcePolicyWriteOutcome.Unavailable => new ResourceIngressPolicyUnavailable(),
+            ResourcePolicyWriteOutcome.NoAnswer => new ResourceIngressPolicyUnavailable(ClusterDidNotAnswer: true),
             _ => throw new InvalidOperationException($"Unknown policy write outcome: {written}."),
         };
     }

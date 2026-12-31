@@ -16,8 +16,11 @@ public sealed record RuntimeCellNamespaceOwnershipConflict(
     string KubernetesNamespace
 );
 
+/// <param name="KubernetesNamespace">The namespace that was not established.</param>
+/// <param name="ClusterDidNotAnswer">The only reason is a missing answer; see <see cref="KubernetesAnswer" />.</param>
 public sealed record RuntimeCellNamespaceUnavailable(
-    string KubernetesNamespace
+    string KubernetesNamespace,
+    bool ClusterDidNotAnswer = false
 );
 
 public sealed record RuntimeCellDeploymentTargetUnavailable(
@@ -33,8 +36,14 @@ public sealed record RuntimeCellNetworkPolicyOwnershipConflict(
     string KubernetesNamespace
 );
 
+/// <param name="KubernetesNamespace">The namespace whose policies were not established.</param>
+/// <param name="ClusterDidNotAnswer">
+///     The only reason is a missing answer; see <see cref="KubernetesAnswer" />. False when a policy was already seen to
+///     be missing or different.
+/// </param>
 public sealed record RuntimeCellNetworkPolicyUnavailable(
-    string KubernetesNamespace
+    string KubernetesNamespace,
+    bool ClusterDidNotAnswer = false
 );
 
 public union RuntimeCellEnsureOutcome(
@@ -75,6 +84,8 @@ public sealed class KubernetesRuntimeCellNamespaceManager(
         try
         {
             var kubernetes = await kubernetesClientProvider.GetAsync(runtimeCell.DeploymentTargetId, cancellationToken);
+            // A namespace that was missing had no policies either.
+            var policiesMissing = false;
             try
             {
                 await kubernetes.CoreV1.CreateNamespaceAsync(
@@ -82,6 +93,7 @@ public sealed class KubernetesRuntimeCellNamespaceManager(
                         runtimeCell,
                         kubernetesOptions?.AdditionalNamespaceLabels),
                     cancellationToken: cancellationToken);
+                policiesMissing = true;
             }
             catch (HttpOperationException exception) when (exception.Response?.StatusCode == HttpStatusCode.Conflict)
             {
@@ -92,7 +104,12 @@ public sealed class KubernetesRuntimeCellNamespaceManager(
             // Traffic isolation comes first, so that a later failure cannot stop its repair.
             foreach (var policy in RuntimeCellNetworkPolicyManifestBuilder.Build(runtimeCell))
             {
-                var outcome = await EnsureNetworkPolicyAsync(kubernetes, runtimeCell, policy, cancellationToken);
+                var outcome = await EnsureNetworkPolicyAsync(
+                    kubernetes,
+                    runtimeCell,
+                    policy,
+                    policiesMissing,
+                    cancellationToken);
                 if (outcome is not Unit)
                     return outcome;
             }
@@ -108,9 +125,11 @@ public sealed class KubernetesRuntimeCellNamespaceManager(
         {
             return new RuntimeCellDeploymentTargetUnavailable(runtimeCell.KubernetesNamespace, exception.Reason);
         }
-        catch (HttpOperationException)
+        catch (HttpOperationException exception)
         {
-            return KubernetesFailure(runtimeCell.KubernetesNamespace);
+            return new RuntimeCellNamespaceUnavailable(
+                runtimeCell.KubernetesNamespace,
+                KubernetesAnswer.IsMissing(exception));
         }
     }
 
@@ -120,49 +139,60 @@ public sealed class KubernetesRuntimeCellNamespaceManager(
         RuntimeCell runtimeCell,
         CancellationToken cancellationToken)
     {
-        for (var attempt = 1;; attempt++)
+        var needsRepair = false;
+        try
         {
-            var existing = await kubernetes.CoreV1.ReadNamespaceAsync(
-                runtimeCell.KubernetesNamespace,
-                cancellationToken: cancellationToken);
-            if (!HasExpectedOwnership(existing, runtimeCell))
-                return false;
-
-            var labels = existing.Metadata.Labels;
-            if (labels.TryGetValue(RestrictedPodSecurity.EnforceLabel, out var level) &&
-                string.Equals(level, RestrictedPodSecurity.EnforceLevel, StringComparison.Ordinal) &&
-                !labels.ContainsKey(RestrictedPodSecurity.EnforceVersionLabel))
-                return true;
-
-            try
+            for (var attempt = 1;; attempt++)
             {
-                // The UID and version keep the patch from reaching a namespace whose ownership was not verified.
-                await kubernetes.CoreV1.PatchNamespaceAsync(
-                    new V1Patch(
-                        new
-                        {
-                            metadata = new
+                var existing = await kubernetes.CoreV1.ReadNamespaceAsync(
+                    runtimeCell.KubernetesNamespace,
+                    cancellationToken: cancellationToken);
+                if (!HasExpectedOwnership(existing, runtimeCell))
+                    return false;
+
+                var labels = existing.Metadata.Labels;
+                if (labels.TryGetValue(RestrictedPodSecurity.EnforceLabel, out var level) &&
+                    string.Equals(level, RestrictedPodSecurity.EnforceLevel, StringComparison.Ordinal) &&
+                    !labels.ContainsKey(RestrictedPodSecurity.EnforceVersionLabel))
+                    return true;
+
+                needsRepair = true;
+                try
+                {
+                    // The UID and version keep the patch from reaching a namespace whose ownership was not verified.
+                    await kubernetes.CoreV1.PatchNamespaceAsync(
+                        new V1Patch(
+                            new
                             {
-                                uid = existing.Metadata.Uid,
-                                resourceVersion = existing.Metadata.ResourceVersion,
-                                // A null removes the label: an old pinned version lacks some of the current checks.
-                                labels = new Dictionary<string, string?>
+                                metadata = new
                                 {
-                                    [RestrictedPodSecurity.EnforceLabel] = RestrictedPodSecurity.EnforceLevel,
-                                    [RestrictedPodSecurity.EnforceVersionLabel] = null,
+                                    uid = existing.Metadata.Uid,
+                                    resourceVersion = existing.Metadata.ResourceVersion,
+                                    // A null removes the label: an old pinned version lacks some of the current checks.
+                                    labels = new Dictionary<string, string?>
+                                    {
+                                        [RestrictedPodSecurity.EnforceLabel] = RestrictedPodSecurity.EnforceLevel,
+                                        [RestrictedPodSecurity.EnforceVersionLabel] = null,
+                                    },
                                 },
                             },
-                        },
-                        V1Patch.PatchType.MergePatch),
-                    existing.Metadata.Name,
-                    cancellationToken: cancellationToken);
-                return true;
+                            V1Patch.PatchType.MergePatch),
+                        existing.Metadata.Name,
+                        cancellationToken: cancellationToken);
+                    return true;
+                }
+                catch (HttpOperationException exception) when (attempt < MaximumWriteAttempts &&
+                                                               exception.Response?.StatusCode ==
+                                                               HttpStatusCode.Conflict)
+                {
+                    // Someone else changed the namespace, for example another check of this cell. Read it again.
+                }
             }
-            catch (HttpOperationException exception) when (attempt < MaximumWriteAttempts &&
-                                                           exception.Response?.StatusCode == HttpStatusCode.Conflict)
-            {
-                // Someone else changed the namespace, for example another check of this cell. Read it again.
-            }
+        }
+        catch (Exception exception) when (needsRepair && KubernetesAnswer.MarkUnrepairedRule(exception))
+        {
+            // The filter only marks the exception. A caller decides about it.
+            throw;
         }
     }
 
@@ -205,6 +235,7 @@ public sealed class KubernetesRuntimeCellNamespaceManager(
         IKubernetes kubernetes,
         RuntimeCell runtimeCell,
         V1NetworkPolicy desired,
+        bool needsRepair,
         CancellationToken cancellationToken)
     {
         try
@@ -212,23 +243,36 @@ public sealed class KubernetesRuntimeCellNamespaceManager(
             for (var attempt = 1;; attempt++)
                 try
                 {
-                    return await WriteNetworkPolicyAsync(kubernetes, runtimeCell, desired, cancellationToken);
+                    return await WriteNetworkPolicyAsync(
+                        kubernetes,
+                        runtimeCell,
+                        desired,
+                        () => needsRepair = true,
+                        cancellationToken);
                 }
                 catch (HttpOperationException exception) when (attempt < MaximumWriteAttempts &&
                                                                exception.Response?.StatusCode is HttpStatusCode.Conflict
                                                                    or HttpStatusCode.NotFound)
                 {
                     // Another check of this cell wrote the policy, or it was deleted meanwhile. Read it again.
+                    needsRepair |= exception.Response?.StatusCode == HttpStatusCode.NotFound;
                     desired.Metadata.ResourceVersion = null;
                 }
+        }
+        catch (Exception exception) when (needsRepair && KubernetesAnswer.MarkUnrepairedRule(exception))
+        {
+            // The filter only marks the exception. The next handlers, here or in a caller, decide about it.
+            throw;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-        catch (HttpOperationException)
+        catch (HttpOperationException exception)
         {
-            return new RuntimeCellNetworkPolicyUnavailable(runtimeCell.KubernetesNamespace);
+            return new RuntimeCellNetworkPolicyUnavailable(
+                runtimeCell.KubernetesNamespace,
+                KubernetesAnswer.IsMissing(exception));
         }
     }
 
@@ -236,6 +280,7 @@ public sealed class KubernetesRuntimeCellNamespaceManager(
         IKubernetes kubernetes,
         RuntimeCell runtimeCell,
         V1NetworkPolicy desired,
+        Action needsRepair,
         CancellationToken cancellationToken)
     {
         try
@@ -259,6 +304,7 @@ public sealed class KubernetesRuntimeCellNamespaceManager(
             if (stored.Matches(desired))
                 return Unit.Value;
 
+            needsRepair();
             desired.Metadata.ResourceVersion = existing.Metadata!.ResourceVersion;
             await kubernetes.NetworkingV1.ReplaceNamespacedNetworkPolicyAsync(
                 desired,
