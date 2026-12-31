@@ -424,16 +424,27 @@ helpers receive that context explicitly. Tenant and ResourceGroup preparation us
 `Tenants.Testing` and `ResourceGroups.Testing`; no ambient current tenant or shared client headers are
 switched between tests.
 
-Four explicit xUnit collections each own one Mongo replica set and a shared database. Schema,
+Four explicit xUnit tenant collections each have one Mongo replica set and a shared database. Schema,
 indexes and immutable catalogs are prepared once per database. Tenant records remain until fixture
 disposal, and every tenant-local query/assertion uses the case's tenant or owned resource identity.
 Globally unique routes, hostnames, provider installation identities and document IDs must also be
 unique per case; a different TenantId does not partition those indexes.
 
-Catalog mutations, schema/migration tests and database-wide processors use four explicit Global
-collections with a dedicated database per case. Their class assignments balance measured setup and
-case costs; global work has the same cap of four workers. Process environment mutation uses
-an exclusive collection. `MongoIntegrationTestBase` starts with an empty database; isolated
+Catalog mutations, schema/migration tests and database-wide processors use a dedicated database per case. Such a class is
+an `IIsolatedIntegrationTest` and names no collection, so xUnit makes it a collection of its own and gives it to the next
+free worker. xUnit starts collections in a random order in each run, and one long collection that starts late keeps the
+other workers idle; so split a class that needs more than about six minutes. Any two of these classes can run at the same
+time. A test must not depend on state that the whole process shares, such as a static value, a fixed path or a metric of
+another instance. Process environment mutation uses an exclusive collection, which runs alone at the end, and the classes
+that replace Hangfire's log provider share the collection `HangfireLogging`.
+
+`MongoReplicaSetFixture` borrows its server from a pool and gives it back after the class or tenant collection. A server
+has one user at a time, because some tests look at the whole server, for example at its open transactions; so there are
+never more servers than workers. When the user leaves an open transaction or a database that was not dropped, or the
+server does not answer, the cleanup of the class fails the run and the server is replaced. Look for the cause then and do
+not weaken the check. The test framework of the project stops all servers at the end.
+
+`MongoIntegrationTestBase` starts with an empty database; isolated
 API/Mediator bases prepare an explicitly selected immutable schema profile. Profiles apply complete
 owner migration assemblies with the normal ordering and history, and cannot upgrade after creation.
 The full profile remains the default for cross-feature scenarios and shared tenant databases;
@@ -446,8 +457,8 @@ xUnit RunSettings: four workers locally and in the dedicated CI job.
 Collections serialize their own cases and may
 overlap other collections up to that limit. Large GitOps scenarios use concrete classes with shared
 explicit helper bases rather than one partial class that serializes the whole family. The fixture
-contract test checks collection declarations and physical-isolation markers; tracked rename maps
-preserve the original case inventory when a class is split.
+contract test requires a tenant collection for a class that shares a database and refuses one for an isolated class.
+Tracked rename maps preserve the original case inventory when a class is split.
 
 ## Feature integration suites
 
@@ -656,6 +667,10 @@ since their start. One test with many minutes hangs; several with a few seconds 
 hold the class, the method and the start, never the values of a theory, and the script exports a name only when tracked
 test source declares its parts; otherwise it shows `unlisted`. No name at all means that no test ran at that moment, for
 example because a fixture was starting.
+
+A run can also be red although every test passed, because the cleanup of a class or collection failed. The report in
+`summary.json` then has `cleanup_failures` with the class and a fixed category; `mongo.not-clean` means that the class left
+an open transaction or a database on its [server](#central-integration-isolation).
 
 ## Notes
 

@@ -27,7 +27,6 @@ using Xunit;
 namespace Pole.Tests.Integration.ContainerRegistries;
 
 // Rewrap and cleanup reconciliation scan all rows; wrapping key rings belong to one test host.
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class ContainerRegistryProvisioningTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)

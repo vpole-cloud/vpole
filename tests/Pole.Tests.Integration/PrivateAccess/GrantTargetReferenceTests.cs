@@ -17,7 +17,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.PrivateAccess;
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class GrantTargetReferenceTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

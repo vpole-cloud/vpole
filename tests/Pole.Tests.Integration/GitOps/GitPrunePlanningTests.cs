@@ -21,7 +21,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
 
-[Collection(IntegrationTestCollection.Global)]
 public sealed partial class GitPrunePlanningTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedMediatorIntegrationTestBase(fixture)

@@ -24,7 +24,6 @@ namespace Pole.Tests.Integration.Search;
 ///     documents. The scan stays within the tenant's matching keys, and type and group are checked in the index, so
 ///     only visible documents are fetched.
 /// </summary>
-[Collection(IntegrationTestCollection.Global)]
 public sealed class SearchReadScopeIndexTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

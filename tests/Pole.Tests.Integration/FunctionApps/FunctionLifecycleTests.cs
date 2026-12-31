@@ -31,7 +31,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.FunctionApps;
 
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class FunctionLifecycleTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedMediatorIntegrationTestBase(fixture)

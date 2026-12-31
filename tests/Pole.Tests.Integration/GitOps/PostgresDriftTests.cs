@@ -441,7 +441,6 @@ public sealed class PostgresDriftTests(
     }
 }
 
-[Collection(IntegrationTestCollection.Global)]
 public sealed class PostgresDriftGlobalTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedDeclarativePipelineTestBase(fixture)

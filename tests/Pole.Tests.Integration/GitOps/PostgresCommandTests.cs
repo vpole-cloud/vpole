@@ -32,7 +32,6 @@ using Xunit;
 namespace Pole.Tests.Integration.GitOps;
 
 /// <summary>A user and a declaration create, change and delete a cluster in the same way.</summary>
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class PostgresCommandTests(
     MongoReplicaSetFixture fixture
 ) : PostgresCommandTestBase(fixture)

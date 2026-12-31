@@ -29,7 +29,6 @@ using Xunit.Sdk;
 
 namespace Pole.Tests.Integration.Users;
 
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class UserControlPlaneTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

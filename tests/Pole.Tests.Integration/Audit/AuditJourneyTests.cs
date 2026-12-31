@@ -21,7 +21,6 @@ namespace Pole.Tests.Integration.Audit;
 ///     The audit log from change to read: a WebService change and a PostgreSQL credential read made through the API,
 ///     then read back by a Viewer, an Admin and a member of another tenant.
 /// </summary>
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class AuditJourneyTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)

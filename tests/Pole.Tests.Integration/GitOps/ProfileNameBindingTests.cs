@@ -16,7 +16,6 @@ namespace Pole.Tests.Integration.GitOps;
 ///     A declaration keeps the ID of an accepted name for good, so a name that it could not select must stay free to
 ///     mean the profile that is created later. Web services are covered by <see cref="DeclarativePipelineCoreGlobalTests" />.
 /// </summary>
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class ProfileNameBindingTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedDeclarativePipelineTestBase(fixture)

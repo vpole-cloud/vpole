@@ -9,7 +9,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Database;
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class MongoDuplicateKeyPersistenceTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

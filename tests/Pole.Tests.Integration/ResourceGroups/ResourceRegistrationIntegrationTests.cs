@@ -414,7 +414,6 @@ public sealed class ResourceRegistrationIntegrationTests(
     }
 }
 
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class ResourceRegistrationMigrationTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

@@ -12,7 +12,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.WebServices;
 
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class WebServiceVersionApiTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)

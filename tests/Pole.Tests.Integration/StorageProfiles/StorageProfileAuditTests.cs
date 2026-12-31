@@ -15,7 +15,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.StorageProfiles;
 
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class StorageProfileAuditTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedMediatorIntegrationTestBase(fixture, IntegrationSchemaProfile.StorageCatalog)

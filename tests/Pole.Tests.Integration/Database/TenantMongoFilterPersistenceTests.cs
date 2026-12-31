@@ -12,7 +12,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Database;
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class TenantMongoFilterPersistenceTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

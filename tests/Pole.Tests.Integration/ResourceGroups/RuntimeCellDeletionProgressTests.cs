@@ -298,7 +298,6 @@ public sealed class RuntimeCellDeletionProgressTests(
         new FixedTimeProvider(now));
 }
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class RuntimeCellDeletionRecoveryTests(
     MongoReplicaSetFixture fixture
 ) : RuntimeCellLifecycleTestBase(fixture, true), IIsolatedIntegrationTest

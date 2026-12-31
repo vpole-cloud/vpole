@@ -13,7 +13,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.GitProviders;
 
-[Collection(IntegrationTestCollection.Global)]
 public sealed class SourceRepositoryLifecycleTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedMediatorIntegrationTestBase(fixture)

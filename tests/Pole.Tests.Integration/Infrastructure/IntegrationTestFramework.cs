@@ -11,7 +11,9 @@ using Xunit.Sdk;
 
 namespace Pole.Tests.Integration.Infrastructure;
 
-/// <summary>The standard framework of xUnit, which also records the tests that run.</summary>
+/// <summary>
+/// The standard framework of xUnit, which also records the tests that run and stops the MongoDB servers at the end.
+/// </summary>
 public sealed class IntegrationTestFramework(
     IMessageSink messageSink
 ) : XunitTestFramework(messageSink)
@@ -27,12 +29,34 @@ public sealed class IntegrationTestFramework(
         IMessageSink diagnosticMessageSink
     ) : XunitTestFrameworkExecutor(assemblyName, sourceInformationProvider, diagnosticMessageSink)
     {
-        protected override void RunTestCases(
+        // The base method is async void too; xUnit waits for the message that the assembly has finished.
+        protected override async void RunTestCases(
             IEnumerable<IXunitTestCase> testCases,
             IMessageSink executionMessageSink,
-            ITestFrameworkExecutionOptions executionOptions) => base.RunTestCases(
-            testCases,
-            new RunningTestSink(executionMessageSink, new RunningTestFiles()),
-            executionOptions);
+            ITestFrameworkExecutionOptions executionOptions)
+        {
+            using var runner = new Runner(
+                TestAssembly,
+                testCases,
+                DiagnosticMessageSink,
+                new RunningTestSink(executionMessageSink, new RunningTestFiles()),
+                executionOptions);
+            await runner.RunAsync();
+        }
+    }
+
+    private sealed class Runner(
+        ITestAssembly testAssembly,
+        IEnumerable<IXunitTestCase> testCases,
+        IMessageSink diagnosticMessageSink,
+        IMessageSink executionMessageSink,
+        ITestFrameworkExecutionOptions executionOptions
+    ) : XunitTestAssemblyRunner(testAssembly, testCases, diagnosticMessageSink, executionMessageSink, executionOptions)
+    {
+        protected override async Task BeforeTestAssemblyFinishedAsync()
+        {
+            await Aggregator.RunAsync(MongoReplicaSetFixture.StopServersAsync);
+            await base.BeforeTestAssemblyFinishedAsync();
+        }
     }
 }

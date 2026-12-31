@@ -20,7 +20,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Tenants;
 
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class TenantAccessAuditTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)

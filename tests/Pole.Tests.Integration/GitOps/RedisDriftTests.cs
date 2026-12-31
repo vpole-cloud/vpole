@@ -200,7 +200,6 @@ public sealed class RedisDriftTests(
     }
 }
 
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class RedisDriftGlobalTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedDeclarativePipelineTestBase(fixture)

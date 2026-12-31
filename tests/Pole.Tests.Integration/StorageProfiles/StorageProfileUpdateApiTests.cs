@@ -17,7 +17,6 @@ using Xunit;
 namespace Pole.Tests.Integration.StorageProfiles;
 
 /// <summary>What a platform administrator can and cannot change or delete on an existing profile over HTTP.</summary>
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class StorageProfileUpdateApiTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)

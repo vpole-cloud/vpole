@@ -24,7 +24,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Api;
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class ApiSliceTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)

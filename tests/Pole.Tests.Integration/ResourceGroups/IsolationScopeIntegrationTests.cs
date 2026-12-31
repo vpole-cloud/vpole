@@ -298,7 +298,6 @@ public sealed class IsolationScopeIntegrationTests(
     };
 }
 
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class IsolationScopeMigrationTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

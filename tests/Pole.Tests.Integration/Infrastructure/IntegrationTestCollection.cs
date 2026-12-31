@@ -5,34 +5,31 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Infrastructure;
 
-[CollectionDefinition(Global)]
-public sealed class IntegrationTestCollection : ICollectionFixture<MongoReplicaSetFixture>
+/// <summary>
+/// The classes of a tenant collection share its database. Any other class with MongoDB is an
+/// <see cref="IIsolatedIntegrationTest" />, and only one that changes the state of the process names a collection.
+/// </summary>
+public static class IntegrationTestCollection
 {
-    public const string Global = "integration-global";
-    public const string Global2 = "integration-global-2";
-    public const string Global3 = "integration-global-3";
-    public const string Global4 = "integration-global-4";
+    /// <summary>Runs alone, after all other collections, because it changes the environment of the process.</summary>
     public const string Exclusive = "integration-process-state";
-    public const string Name = Global;
+
+    /// <summary>These classes replace Hangfire's log provider, which the whole process shares.</summary>
+    public const string HangfireLogging = "integration-hangfire-logging";
+
     public const string Tenant1 = "integration-tenant-1";
     public const string Tenant2 = "integration-tenant-2";
     public const string Tenant3 = "integration-tenant-3";
     public const string Tenant4 = "integration-tenant-4";
 
-    public static bool IsGlobal(string name) => name is Global or Global2 or Global3 or Global4 or Exclusive;
+    public static bool IsTenant(string? name) => name is Tenant1 or Tenant2 or Tenant3 or Tenant4;
 }
 
-[CollectionDefinition(IntegrationTestCollection.Global2)]
-public sealed class GlobalTwoCollection : ICollectionFixture<MongoReplicaSetFixture>;
-
-[CollectionDefinition(IntegrationTestCollection.Global3)]
-public sealed class GlobalThreeCollection : ICollectionFixture<MongoReplicaSetFixture>;
-
-[CollectionDefinition(IntegrationTestCollection.Global4)]
-public sealed class GlobalFourCollection : ICollectionFixture<MongoReplicaSetFixture>;
-
 [CollectionDefinition(IntegrationTestCollection.Exclusive, DisableParallelization = true)]
-public sealed class ProcessStateCollection : ICollectionFixture<MongoReplicaSetFixture>;
+public sealed class ProcessStateCollection;
+
+[CollectionDefinition(IntegrationTestCollection.HangfireLogging)]
+public sealed class HangfireLoggingCollection;
 
 [CollectionDefinition(IntegrationTestCollection.Tenant1)]
 public sealed class TenantOneCollection : ICollectionFixture<MongoReplicaSetFixture>;

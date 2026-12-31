@@ -22,7 +22,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.StorageProfiles;
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class StorageObservationOwnerTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

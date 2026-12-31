@@ -21,7 +21,6 @@ using EventExtensions = Pole.Features.Events.Abstractions.EventExtensions;
 
 namespace Pole.Tests.Integration.Outbox;
 
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class OutboxDispatchConcurrencyTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

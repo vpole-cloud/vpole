@@ -15,7 +15,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.FunctionApps;
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class FunctionInvocationHistoryTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)

@@ -17,7 +17,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Audit;
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class AuditRecordReadApiTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)

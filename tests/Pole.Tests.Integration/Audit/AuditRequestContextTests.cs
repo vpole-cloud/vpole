@@ -17,7 +17,6 @@ using JsonContent = System.Net.Http.Json.JsonContent;
 
 namespace Pole.Tests.Integration.Audit;
 
-[Collection(IntegrationTestCollection.Global)]
 public sealed class AuditRequestContextTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)
@@ -107,7 +106,6 @@ public sealed class AuditRequestContextTests(
     }
 }
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class AuditRequestContextDisabledTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)

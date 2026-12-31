@@ -11,7 +11,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Database;
 
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class MongoServerTimeFilterTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

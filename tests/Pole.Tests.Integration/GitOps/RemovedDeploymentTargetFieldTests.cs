@@ -24,7 +24,6 @@ namespace Pole.Tests.Integration.GitOps;
 ///     Manifests no longer name the cluster. One that still does is refused, and a resource that was created from such a
 ///     manifest stays as it is: nothing restarts and no revision is added.
 /// </summary>
-[Collection(IntegrationTestCollection.Global)]
 public sealed class RemovedDeploymentTargetFieldTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedDeclarativePipelineTestBase(fixture)

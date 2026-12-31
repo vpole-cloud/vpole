@@ -31,9 +31,9 @@ dotnet build Pole.slnx --no-restore --disable-build-servers --nologo -nodeReuse:
 
 The local CLI uses its CPU-based MSBuild worker limit. The gate defaults to two build workers in CI;
 `buildMaxCpuCount` can override it. Build once before tests and never overlap a build with tests using
-its outputs. Central Integration uses four tenant collections with distinct Mongo containers and
-four global collections with a fresh database per case. Process environment mutation has an exclusive
-collection. Its xUnit worker limit defaults to four
+its outputs. Central Integration uses four tenant collections, each with a shared database. Every other class with Mongo has a
+fresh database per case and is its own collection, so nobody balances classes by hand. A pool lends each collection a
+Mongo container of its own. Process environment mutation has an exclusive collection. Its xUnit worker limit defaults to four
 locally and two in CI (four in the dedicated Integration job, which runs beside the other
 parallel lanes); `integrationMaxParallelThreads` overrides that separately from project limits.
 

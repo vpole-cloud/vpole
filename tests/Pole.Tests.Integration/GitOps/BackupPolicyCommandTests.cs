@@ -29,7 +29,6 @@ using Xunit;
 namespace Pole.Tests.Integration.GitOps;
 
 /// <summary>A user and a declaration change the backups of a database in the same way, and no change erases a copy.</summary>
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class BackupPolicyCommandTests(
     MongoReplicaSetFixture fixture
 ) : BackupCommandTestBase(fixture)

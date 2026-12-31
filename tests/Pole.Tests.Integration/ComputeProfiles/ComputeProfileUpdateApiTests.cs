@@ -20,7 +20,6 @@ using Xunit;
 namespace Pole.Tests.Integration.ComputeProfiles;
 
 /// <summary>What a platform administrator can and cannot change on an existing profile over HTTP.</summary>
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class ComputeProfileUpdateApiTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)

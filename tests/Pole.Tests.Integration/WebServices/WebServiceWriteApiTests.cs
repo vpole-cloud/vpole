@@ -17,7 +17,6 @@ using Xunit;
 namespace Pole.Tests.Integration.WebServices;
 
 /// <summary>What the requests by name add to the commands: the version, the confirmation and the answers.</summary>
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class WebServiceWriteApiTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)

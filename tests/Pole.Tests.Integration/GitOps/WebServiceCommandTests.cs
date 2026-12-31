@@ -27,7 +27,6 @@ using Xunit;
 namespace Pole.Tests.Integration.GitOps;
 
 /// <summary>What the web service commands refuse, and what happens when somebody else is faster.</summary>
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class WebServiceCommandTests(
     MongoReplicaSetFixture fixture
 ) : WebServiceCommandTestBase(fixture)

@@ -20,7 +20,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.SourceBuilds;
 
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class SourceBuildExecutionRecoveryTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

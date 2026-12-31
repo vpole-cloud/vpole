@@ -19,7 +19,6 @@ using Xunit.Abstractions;
 
 namespace Pole.Tests.Integration.FunctionApps;
 
-[Collection(IntegrationTestCollection.Global)]
 public sealed class FunctionUsageAggregatorTests(
     MongoReplicaSetFixture fixture,
     ITestOutputHelper output

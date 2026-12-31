@@ -1012,7 +1012,6 @@ public sealed class DeclarativePipelineCoreTests(
     }
 }
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class DeclarativePipelineCoreGlobalTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedDeclarativePipelineTestBase(fixture)

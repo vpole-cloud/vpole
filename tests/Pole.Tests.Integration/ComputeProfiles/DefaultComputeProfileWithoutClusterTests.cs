@@ -23,7 +23,6 @@ using Xunit;
 namespace Pole.Tests.Integration.ComputeProfiles;
 
 /// <summary>With bootstrap turned off, an administrator connects the cluster through the running API.</summary>
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class DefaultComputeProfileWithoutClusterTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture, IntegrationSchemaProfile.Catalogs)

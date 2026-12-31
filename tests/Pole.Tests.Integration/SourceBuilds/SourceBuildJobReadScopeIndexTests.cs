@@ -20,7 +20,6 @@ namespace Pole.Tests.Integration.SourceBuilds;
 ///     jobs each. A caller who sees some groups reads each group newest first through the group index, fetches only
 ///     the jobs of the page and counts the total from index keys alone.
 /// </summary>
-[Collection(IntegrationTestCollection.Global)]
 public sealed class SourceBuildJobReadScopeIndexTests(
     MongoReplicaSetFixture fixture,
     ITestOutputHelper output

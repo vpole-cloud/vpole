@@ -23,7 +23,6 @@ namespace Pole.Tests.Integration.GitProviders;
 ///     The user authorizes the app first and chooses an installation afterwards. The server connects only what it
 ///     has checked itself, and spends the setup only together with a saved connection.
 /// </summary>
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class GitHubInstallationChoiceTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)

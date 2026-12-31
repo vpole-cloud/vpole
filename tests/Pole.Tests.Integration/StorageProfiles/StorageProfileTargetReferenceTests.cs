@@ -28,7 +28,6 @@ using Xunit;
 namespace Pole.Tests.Integration.StorageProfiles;
 
 /// <summary>A deployment target cannot disappear while a storage profile maps it.</summary>
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class StorageProfileTargetReferenceTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

@@ -12,7 +12,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Observation;
 
-[Collection(IntegrationTestCollection.Global)]
 public sealed class ObservationIndexContractTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

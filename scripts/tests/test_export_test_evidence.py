@@ -469,6 +469,24 @@ secret-stack-canary</StackTrace></ErrorInfo></Output></UnitTestResult>
                          sorted(item["test"] for item in result["running_tests"]))
         self.assertEqual(3, result["export_errors"])
 
+    def test_names_the_class_whose_cleanup_failed_after_all_tests_passed(self):
+        fixture = "Pole.Tests.Integration.Infrastructure"
+        failures = (("Class", f"{fixture}.MongoReplicaSetFixtureTests", evidence.NOT_CLEAN),
+                    ("Class", f"{fixture}.SecretCanary", "System.TimeoutException"),
+                    ("Collection", "canary-collection", "Canary.PrivateException"))
+        infos = "".join(f"<RunInfo outcome='Error'><Text>[xUnit.net 00:00:04.15]     [Test {kind} Cleanup Failure ({name})] "
+                        f"{exception} : password-canary</Text></RunInfo>" for kind, name, exception in failures)
+        (self.raw / "input.trx").write_text(
+            "<TestRun><Results /><ResultSummary outcome='Failed'><Counters total='3' executed='3' passed='3' />"
+            f"<RunInfos>{infos}<RunInfo><Text>host-canary</Text></RunInfo></RunInfos></ResultSummary></TestRun>")
+        report = evidence.export_evidence(self.raw, self.phases, self.output)["reports"][0]
+        self.assertEqual([{"kind": "class", "name": f"{fixture}.MongoReplicaSetFixtureTests", "category": "mongo.not-clean"},
+                          {"kind": "class", "name": "unlisted", "category": "timeout"},
+                          {"kind": "collection", "name": "unlisted", "category": "unknown"}], report["cleanup_failures"])
+        self.assertNotIn("canary", "".join(path.read_text().lower() for path in self.output.iterdir()))
+        self.assertIn(f"class {evidence.NOT_CLEAN.rsplit('.', 1)[1]}", (
+            evidence.REPOSITORY_ROOT / "tests/Pole.Tests.Integration/Infrastructure/MongoReplicaSetFixture.cs").read_text())
+
     def test_running_test_with_an_impossible_start_has_no_seconds(self):
         now = int(evidence.time.time() * 1000)
         for started in (None, True, "canary", -1, now + 3_600_000, 10**400):

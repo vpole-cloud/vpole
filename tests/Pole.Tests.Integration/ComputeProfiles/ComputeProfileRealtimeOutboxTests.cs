@@ -18,7 +18,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.ComputeProfiles;
 
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class ComputeProfileRealtimeOutboxTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

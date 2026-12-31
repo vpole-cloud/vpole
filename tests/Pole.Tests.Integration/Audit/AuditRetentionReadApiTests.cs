@@ -10,7 +10,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Audit;
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class AuditRetentionReadApiTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)

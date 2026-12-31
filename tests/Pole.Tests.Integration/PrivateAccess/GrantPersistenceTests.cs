@@ -38,7 +38,6 @@ using PrivateAccessSessionCleaned = Pole.Features.PrivateAccess.Contracts.Privat
 
 namespace Pole.Tests.Integration.PrivateAccess;
 
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class GrantPersistenceTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

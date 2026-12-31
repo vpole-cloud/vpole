@@ -13,7 +13,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.WebServices;
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class WebServiceReadScopeIndexTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

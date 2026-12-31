@@ -11,7 +11,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Domains;
 
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class DomainZoneLoadCapabilityTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

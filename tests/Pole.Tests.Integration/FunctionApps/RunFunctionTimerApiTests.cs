@@ -15,7 +15,6 @@ using Xunit;
 namespace Pole.Tests.Integration.FunctionApps;
 
 /// <summary>What a client of the API sends and gets when it runs a timer.</summary>
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class RunFunctionTimerApiTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)

@@ -10,7 +10,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.SourceBuilds;
 
-[Collection(IntegrationTestCollection.Global)]
 public sealed class SourceBuildMigrationTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

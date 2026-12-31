@@ -26,7 +26,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.WebServices;
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class WebServiceIntegrationTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedMediatorIntegrationTestBase(fixture)

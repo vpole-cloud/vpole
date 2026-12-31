@@ -20,7 +20,6 @@ using EventExtensions = Pole.Features.Events.Abstractions.EventExtensions;
 
 namespace Pole.Tests.Integration.Database;
 
-[Collection(IntegrationTestCollection.Global2)]
 public sealed class OutboxProcessorLifecycleTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

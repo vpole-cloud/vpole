@@ -13,7 +13,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Database;
 
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class CancelledTransactionTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

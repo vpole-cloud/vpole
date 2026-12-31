@@ -24,7 +24,6 @@ using Xunit;
 namespace Pole.Tests.Integration.GitOps;
 
 /// <summary>What the Functions commands refuse, and what happens when somebody else is faster.</summary>
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class FunctionCommandTests(
     MongoReplicaSetFixture fixture
 ) : FunctionCommandTestBase(fixture)

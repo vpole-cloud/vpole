@@ -22,7 +22,6 @@ using Xunit.Sdk;
 
 namespace Pole.Tests.Integration.DeploymentTargets;
 
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class DeploymentTargetPublicBaseDomainAdmissionTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

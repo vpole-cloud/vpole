@@ -660,7 +660,6 @@ public sealed class RepositorySourceApiCoreTests(
     }
 }
 
-[Collection(IntegrationTestCollection.Global)]
 public sealed class RepositorySourceApiCoreGlobalTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedRepositorySourceApiTestBase(fixture)

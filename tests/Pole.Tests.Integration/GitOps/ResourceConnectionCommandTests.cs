@@ -31,7 +31,6 @@ namespace Pole.Tests.Integration.GitOps;
 ///     A connection from a service in one group to a service in another, made and deleted by a user and by a declaration.
 ///     Both entries end in the same state or are refused for the same reason.
 /// </summary>
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class ResourceConnectionCommandTests(
     MongoReplicaSetFixture fixture
 ) : ResourceCommandParityTestBase(fixture)

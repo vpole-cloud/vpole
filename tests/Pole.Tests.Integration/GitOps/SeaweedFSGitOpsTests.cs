@@ -441,7 +441,6 @@ public sealed class SeaweedFSGitOpsTests(
 }
 
 /// <summary>The retention job scans every tenant, so this case owns its database.</summary>
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class SeaweedFSPreparedPurgeTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedDeclarativePipelineTestBase(fixture)

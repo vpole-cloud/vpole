@@ -440,7 +440,6 @@ public sealed class SearchIntegrationTests(
     };
 }
 
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class SearchSchemaMigrationTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

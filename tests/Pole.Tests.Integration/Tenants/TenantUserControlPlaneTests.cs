@@ -33,7 +33,6 @@ using Xunit.Sdk;
 
 namespace Pole.Tests.Integration.Tenants;
 
-[Collection(IntegrationTestCollection.Global)]
 public sealed class TenantUserControlPlaneTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

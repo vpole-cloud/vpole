@@ -13,7 +13,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.Domains;
 
-[Collection(IntegrationTestCollection.Global)]
 public sealed class DomainReservationTargetPlanningTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

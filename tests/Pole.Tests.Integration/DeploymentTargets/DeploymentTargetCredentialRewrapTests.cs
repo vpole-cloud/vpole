@@ -28,7 +28,6 @@ using k8s;
 
 namespace Pole.Tests.Integration.DeploymentTargets;
 
-[Collection(IntegrationTestCollection.Global3)]
 public sealed class DeploymentTargetCredentialRewrapTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

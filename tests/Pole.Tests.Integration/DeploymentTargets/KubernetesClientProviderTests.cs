@@ -13,7 +13,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.DeploymentTargets;
 
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class KubernetesClientProviderTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

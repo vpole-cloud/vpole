@@ -38,7 +38,6 @@ using k8s;
 
 namespace Pole.Tests.Integration.DeploymentTargets;
 
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class DeploymentTargetProductionDiTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)

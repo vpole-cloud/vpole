@@ -25,7 +25,6 @@ namespace Pole.Tests.Integration.GitOps;
 ///     A user creates a service in one step. A declaration prepares it first and then gives it its configuration, because
 ///     a Secret has to be bound between the two. Both are refused for the same reasons.
 /// </summary>
-[Collection(IntegrationTestCollection.Global4)]
 public sealed class WebServiceCreationTests(
     MongoReplicaSetFixture fixture
 ) : WebServiceCommandTestBase(fixture)

@@ -13,7 +13,6 @@ using Xunit;
 
 namespace Pole.Tests.Integration.ComputeProfiles;
 
-[Collection(IntegrationTestCollection.Global)]
 public sealed class ComputeProfileResolutionTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)
