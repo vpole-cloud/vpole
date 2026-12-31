@@ -13,6 +13,13 @@ internal static class SeaweedFSFilters
     public static FilterDefinition<SeaweedFSService> ById(string tenantId, string id) =>
         Builders<SeaweedFSService>.Filter.ForTenant(tenantId) & Builders<SeaweedFSService>.Filter.Eq(x => x.Id, id);
 
+    /// <summary>
+    ///     The named services of all tenants. Only for a platform read that returns no data of a tenant, such as how
+    ///     many deleted resources still use a compute profile.
+    /// </summary>
+    public static FilterDefinition<SeaweedFSService> InAllTenants(IReadOnlyCollection<string> serviceIds) =>
+        Builders<SeaweedFSService>.Filter.In(service => service.Id, serviceIds);
+
     public static FilterDefinition<SeaweedFSBucket> Buckets(string tenantId, string serviceId) =>
         Builders<SeaweedFSBucket>.Filter.ForTenant(tenantId) &
         Builders<SeaweedFSBucket>.Filter.Eq(x => x.SeaweedFSId, serviceId);

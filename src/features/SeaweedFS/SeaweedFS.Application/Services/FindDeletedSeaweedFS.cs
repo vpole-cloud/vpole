@@ -4,6 +4,7 @@
 using MongoDB.Driver;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
+using Pole.Features.SeaweedFS.Application.Mongo;
 using Pole.Features.SeaweedFS.Domain;
 
 namespace Pole.Features.SeaweedFS.Application.Services;
@@ -19,8 +20,7 @@ internal sealed class MongoFindDeletedSeaweedFS(
         CancellationToken cancellationToken = default)
     {
         // A platform read over all tenants: it learns only which of the given IDs are deleted.
-        var instances = await services.Find(Builders<SeaweedFSService>.Filter.In(service => service.Id, resourceIds))
-            .ToListAsync(cancellationToken);
+        var instances = await services.Find(SeaweedFSFilters.InAllTenants(resourceIds)).ToListAsync(cancellationToken);
         return
         [
             .. instances

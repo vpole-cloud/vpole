@@ -41,6 +41,13 @@ internal static class RedisFilters
     public static FilterDefinition<Redis> ByIds(string tenantId, IReadOnlyCollection<string> redisIds) =>
         Builders<Redis>.Filter.And(VisibleToTenant(tenantId), Builders<Redis>.Filter.In(redis => redis.Id, redisIds));
 
+    /// <summary>
+    ///     The named services of all tenants. Only for a platform read that returns no data of a tenant, such as how
+    ///     many deleted resources still use a compute profile.
+    /// </summary>
+    public static FilterDefinition<Redis> InAllTenants(IReadOnlyCollection<string> redisIds) =>
+        Builders<Redis>.Filter.In(redis => redis.Id, redisIds);
+
     public static FilterDefinition<Redis> ByName(string tenantId, string name) => Builders<Redis>.Filter.And(
         VisibleToTenant(tenantId),
         Builders<Redis>.Filter.Eq(redis => redis.Name, name));
