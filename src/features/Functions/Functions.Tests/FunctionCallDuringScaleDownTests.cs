@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Net;
 using System.Text;
@@ -25,10 +26,10 @@ using Xunit;
 namespace Pole.Features.Functions.Tests;
 
 /// <summary>
-///     HTTP calls that arrive while the scaler stops a revision. Gateway, activation, scaler and coordinator are real;
-///     only Kubernetes and the pods are not.
+///     HTTP calls that arrive while the scaler stops a revision or while it starts again. Gateway, activation, scaler
+///     and coordinator are real; only Kubernetes and the pods are not.
 /// </summary>
-public sealed class FunctionCallDuringScaleDownTests(
+public sealed partial class FunctionCallDuringScaleDownTests(
     FunctionCoordinatorSilo silo
 ) : IClassFixture<FunctionCoordinatorSilo>
 {
@@ -308,7 +309,8 @@ public sealed class FunctionCallDuringScaleDownTests(
             Targets = new FakeTargetSource(Target);
             var options = new FunctionGatewayOptions();
             var placements = new FixedPlacementResolver();
-            var agent = new FakeAgentClient(Cluster);
+            var agent = Agent = new FakeAgentClient(Cluster);
+            PendingCalls = new FunctionPendingAdmissionLimiter(options);
             scaler = new FunctionScaler(
                 Targets,
                 Cluster,
@@ -336,7 +338,7 @@ public sealed class FunctionCallDuringScaleDownTests(
                 placements,
                 new FunctionRevisionActivator(Cluster, coordinator, Cluster, TimeProvider.System),
                 agent,
-                new FunctionPendingAdmissionLimiter(options),
+                PendingCalls,
                 new FunctionPublicRateLimiter(options, TimeProvider.System),
                 coordinator,
                 coordinator,
@@ -349,7 +351,9 @@ public sealed class FunctionCallDuringScaleDownTests(
         public FakeCluster Cluster { get; }
         public FakeTargetSource Targets { get; }
         public FunctionScaleTarget Target { get; }
-        private FunctionGatewayOptions Options { get; }
+        public FakeAgentClient Agent { get; }
+        public FunctionPendingAdmissionLimiter PendingCalls { get; }
+        public FunctionGatewayOptions Options { get; }
 
         /// <summary>The delay is zero, so a look at an idle revision begins to scale it down.</summary>
         public Task LookAsync() => scaler.RunOnceAsync(CancellationToken.None);
@@ -376,6 +380,12 @@ public sealed class FunctionCallDuringScaleDownTests(
             },
         };
 
+        public Task InvokeAsync(HttpContext context) => gateway.InvokeAsync(
+            context,
+            "orders",
+            "orders",
+            context.RequestAborted);
+
         public async Task<Answer> CallAsync()
         {
             var context = new DefaultHttpContext();
@@ -384,7 +394,7 @@ public sealed class FunctionCallDuringScaleDownTests(
             context.Request.ContentLength = 0;
             var body = new MemoryStream();
             context.Response.Body = body;
-            await gateway.InvokeAsync(context, "orders", "orders");
+            await InvokeAsync(context);
             return new Answer(
                 context.Response.StatusCode,
                 Encoding.UTF8.GetString(body.ToArray()),
@@ -420,11 +430,11 @@ public sealed class FunctionCallDuringScaleDownTests(
                 spec,
                 [],
                 DateTimeOffset.UtcNow);
-            // The coordinators of all tests live in one silo.
+            // The coordinators of all tests live in one silo, and an app has one rate limit.
             var revision = created.Revision with
             {
                 Id = Guid.NewGuid().ToString("N")[..24],
-                FunctionAppId = "507f1f77bcf86cd799439011",
+                FunctionAppId = Guid.NewGuid().ToString("N")[..24],
                 Status = new ActiveFunctionRevisionStatus(DateTimeOffset.UtcNow),
             };
             var app = created.FunctionApp with
@@ -532,6 +542,13 @@ public sealed class FunctionCallDuringScaleDownTests(
                 pods = [.. pods.Take(desired)];
         }
 
+        /// <summary>The pods of an earlier write become ready.</summary>
+        public void StartWrittenPods()
+        {
+            lock (sync)
+                StartPods(desired - pods.Length);
+        }
+
         private void Write(int replicas, long coordinationGeneration)
         {
             lock (sync)
@@ -592,6 +609,8 @@ public sealed class FunctionCallDuringScaleDownTests(
         FakeCluster cluster
     ) : IFunctionAgentClient
     {
+        public ConcurrentQueue<byte[]?> ReceivedBodies { get; } = [];
+
         public Task<FunctionAgentProtocolResponse<FunctionAgentMetadataResponse>> GetMetadataAsync(
             FunctionEndpoint endpoint,
             FunctionApp app,
@@ -634,13 +653,17 @@ public sealed class FunctionCallDuringScaleDownTests(
             FunctionRevision revision,
             string attemptId,
             ExecuteFunctionAttemptRequest request,
-            CancellationToken cancellationToken) => Ok(
-            HttpStatusCode.Accepted,
-            new StartFunctionAttemptResponse(
-                attemptId,
-                DateTimeOffset.UtcNow,
-                false,
-                PoleFunctionProtocol.AttemptStatusPath(attemptId)));
+            CancellationToken cancellationToken)
+        {
+            ReceivedBodies.Enqueue(((HttpFunctionInvocationPayload)request.Payload).Body);
+            return Ok(
+                HttpStatusCode.Accepted,
+                new StartFunctionAttemptResponse(
+                    attemptId,
+                    DateTimeOffset.UtcNow,
+                    false,
+                    PoleFunctionProtocol.AttemptStatusPath(attemptId)));
+        }
 
         public Task<FunctionAgentProtocolResponse<FunctionAttemptStatusResponse>> ObserveAsync(
             FunctionEndpoint endpoint,
