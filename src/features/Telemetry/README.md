@@ -122,15 +122,16 @@ objects.
   data of everyone until it has memory again; the agent and the applications then repeat it.
 - **Size:** each file is one Secret of at most 1 MiB. Destinations are split over several files. The routes of one signal are
   not, which allows about 19,000 resources.
-- The same input gives the same files. A new revision gets new Secrets, and the pods are replaced one by one.
+- The same input gives the same files. A new revision gets new Secrets, and the pods are replaced one by one, with
+  45 seconds between them (`SecondsBetweenPods`), so that the senders always know a pod that runs.
 
 `TelemetryExporterReconciler` keeps the exporter equal to the routes that `LoadTelemetryRoutes` returns, on one server at a
 time:
 
 - **When.** Consumers only note a change in `TelemetryExporterSchedules`. The schedule joins changes, keeps two minutes
-  between rollouts, or one after an urgent change, and gives one server a lease for each turn. A revision has five minutes to
-  become ready before the next one, so that a tenant cannot stop the exporter with changes without end. A full turn every five
-  minutes finds what no event announced.
+  between rollouts, waits after an urgent change only for the end of the last one, and gives one server a lease for each turn.
+  A revision has five minutes to become ready before the next one, so that a tenant cannot stop the exporter with changes
+  without end. A full turn every five minutes finds what no event announced.
 - **State.** The Secret `vpole-telemetry-exporter-state` has the number of the revision and the destinations in it. It is
   written before the revision: the write fails when another server was faster.
 - **A revision that does not start.** The last output of the collector names the exporter that stopped it. Only destinations

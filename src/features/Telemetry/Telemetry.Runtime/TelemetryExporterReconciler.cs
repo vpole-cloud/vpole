@@ -32,7 +32,8 @@ public sealed class TelemetryExporterReconciler(
     internal const string AgentTlsSecretName = "vpole-telemetry-agent-tls";
     internal const string ReceiverTlsSecretName = "vpole-telemetry-receiver-tls";
 
-    // A pod starts in seconds. The time covers pulling the image.
+    // A pod starts in seconds. The time covers pulling the image. It counts for each pod, because the second one of a
+    // rollout starts about a minute after the first.
     private static readonly TimeSpan BrokenAfter = TimeSpan.FromMinutes(2);
     private const int BrokenRestarts = 2;
     private static readonly TimeSpan RevokedValueLimit = TimeSpan.FromMinutes(5);
@@ -169,7 +170,8 @@ public sealed class TelemetryExporterReconciler(
         if (state.StartedAt + BrokenAfter > now)
             return state;
         var failure = (await cluster.ListPodsAsync(ct))
-            .Where(pod => TelemetryExporterCluster.IsUpdated(pod, statefulSet))
+            .Where(pod => TelemetryExporterCluster.IsUpdated(pod, statefulSet) &&
+                pod.Metadata.CreationTimestamp + BrokenAfter <= now.UtcDateTime)
             .Select(Failure)
             .FirstOrDefault(message => message is not null);
         if (failure is null)
@@ -370,9 +372,12 @@ public sealed class TelemetryExporterReconciler(
             ? revision
             : 0;
 
+    /// <summary>
+    ///     Ready is not enough: the senders may not know the last pod yet, and the next revision begins with the other one.
+    /// </summary>
     private static bool IsRolledOut(V1StatefulSet statefulSet) => statefulSet.Status is { } status &&
         status.ObservedGeneration >= statefulSet.Metadata.Generation &&
-        status.UpdatedReplicas == statefulSet.Spec.Replicas && status.ReadyReplicas == statefulSet.Spec.Replicas &&
+        status.UpdatedReplicas == statefulSet.Spec.Replicas && status.AvailableReplicas == statefulSet.Spec.Replicas &&
         status.Replicas == statefulSet.Spec.Replicas;
 
     /// <summary>The size of the volumes that exist. A larger setting applies only to a new exporter.</summary>

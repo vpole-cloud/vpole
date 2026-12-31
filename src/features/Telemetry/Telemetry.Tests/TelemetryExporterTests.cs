@@ -351,6 +351,17 @@ public sealed class TelemetryExporterTests
                 secrets.Single(secret => secret.Data.ContainsKey("queues.txt")).Data["queues.txt"]));
     }
 
+    [Fact]
+    public void The_second_pod_stays_until_the_senders_know_the_first_new_one()
+    {
+        var spec = TelemetryExporterManifest.BuildStatefulSet(Settings, 1, Create()).Spec;
+
+        // gRPC asks DNS again after 30 seconds at the earliest, and DNS servers of clusters keep an answer for 5.
+        Assert.InRange(spec.MinReadySeconds!.Value, 40, 60);
+        // Both pods start together the first time, and a pod that never becomes ready can be repaired.
+        Assert.Equal((2, "Parallel"), (spec.Replicas, spec.PodManagementPolicy));
+    }
+
     [Theory]
     [InlineData(0, "512Mi")]
     [InlineData(10, "632Mi")]

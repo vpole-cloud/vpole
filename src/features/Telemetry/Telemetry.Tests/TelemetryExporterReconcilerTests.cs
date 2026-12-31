@@ -111,6 +111,55 @@ public sealed class TelemetryExporterReconcilerTests
     }
 
     [Fact]
+    public async Task A_revision_ends_when_the_senders_can_know_the_last_pod()
+    {
+        routes = [Route(1, "one")];
+        await RollOutAsync();
+        routes = [Route(1, "two")];
+        await RunAsync();
+
+        // The last pod is ready, but not for long enough.
+        CompleteRollout(available: 1);
+        Assert.False((await RunAsync(mayReplace: false)).Settled);
+        Assert.Equal([1L, 2], ConfigurationRevisions());
+        Assert.DoesNotContain(TelemetryCollectorProblem.ExporterNotReady, (await InspectAsync()).Problems);
+        clock.Advance(TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(1));
+        Assert.DoesNotContain(TelemetryCollectorProblem.ExporterNotReady, (await InspectAsync()).Problems);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Contains(TelemetryCollectorProblem.ExporterNotReady, (await InspectAsync()).Problems);
+
+        CompleteRollout();
+        Assert.True((await RunAsync(mayReplace: false)).Settled);
+        Assert.Equal([2L], ConfigurationRevisions());
+        Assert.DoesNotContain(TelemetryCollectorProblem.ExporterNotReady, (await InspectAsync()).Problems);
+    }
+
+    [Fact]
+    public async Task A_pod_that_is_not_ready_is_a_problem_at_once()
+    {
+        routes = [Route(1, "one")];
+        await RollOutAsync();
+
+        CompleteRollout(ready: 1, available: 1);
+
+        Assert.Contains(TelemetryCollectorProblem.ExporterNotReady, (await InspectAsync()).Problems);
+    }
+
+    [Fact]
+    public async Task A_revocation_does_not_wait_for_the_end_of_the_last_revision()
+    {
+        routes = [Route(1, "revoked-value"), Route(2, "two")];
+        await RunAsync();
+        CompleteRollout(available: 1);
+        routes = [Route(2, "two")];
+
+        Assert.True((await RunAsync()).RolledOut);
+
+        Assert.Equal([2L], ConfigurationRevisions());
+        Assert.False(Knows("revoked-value"));
+    }
+
+    [Fact]
     public async Task A_revoked_credential_leaves_the_cluster_at_once_with_its_queue()
     {
         routes = [Route(1, "revoked-value"), Route(2, "two")];
@@ -252,6 +301,28 @@ public sealed class TelemetryExporterReconcilerTests
 
         Assert.Equal(1, Revision());
         Assert.True(Knows("one"));
+    }
+
+    [Fact]
+    public async Task The_second_pod_of_a_rollout_gets_its_time_to_start_too()
+    {
+        routes = [Route(1, "one")];
+        await RunAsync();
+        cluster.Modify<V1StatefulSet>(
+            Exporter,
+            Name,
+            item => item.Status = new V1StatefulSetStatus { Replicas = 2, UpdateRevision = "new" });
+        clock.Advance(TimeSpan.FromMinutes(1));
+        SeedPod("second", "new", $"Error: otlp_http/{Id(1)}", created: clock.GetUtcNow());
+
+        clock.Advance(TimeSpan.FromSeconds(119));
+        await RunAsync(mayReplace: false);
+        Assert.Equal(1, Revision());
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await RunAsync(mayReplace: false);
+
+        Assert.Equal(2, Revision());
+        Assert.True(State().LeftOut.ContainsKey(Id(1)));
     }
 
     [Theory]
@@ -689,12 +760,13 @@ public sealed class TelemetryExporterReconcilerTests
         Assert.True((await RunAsync(mayReplace: false)).Settled);
     }
 
-    private void CompleteRollout() => cluster.Modify<V1StatefulSet>(
+    private void CompleteRollout(int ready = 2, int available = 2) => cluster.Modify<V1StatefulSet>(
         Exporter,
         Name,
         item => item.Status = new V1StatefulSetStatus
         {
-            ObservedGeneration = item.Metadata.Generation, Replicas = 2, UpdatedReplicas = 2, ReadyReplicas = 2,
+            ObservedGeneration = item.Metadata.Generation, Replicas = 2, UpdatedReplicas = 2,
+            ReadyReplicas = ready, AvailableReplicas = available,
         });
 
     private void SeedPod(
@@ -702,13 +774,15 @@ public sealed class TelemetryExporterReconcilerTests
         string revision,
         string? message = null,
         string reason = "Error",
-        int restarts = 3) => cluster.Seed(
+        int restarts = 3,
+        DateTimeOffset? created = null) => cluster.Seed(
         new V1Pod
         {
             Metadata = new V1ObjectMeta
             {
                 Name = name,
                 NamespaceProperty = Exporter,
+                CreationTimestamp = (created ?? DateTimeOffset.UnixEpoch).UtcDateTime,
                 Labels = new Dictionary<string, string>(TelemetryExporterManifest.Labels)
                 {
                     ["controller-revision-hash"] = revision,

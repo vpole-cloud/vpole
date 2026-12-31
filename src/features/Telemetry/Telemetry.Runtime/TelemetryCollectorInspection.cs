@@ -33,6 +33,9 @@ public sealed class TelemetryCollectorInspection(
     private static readonly TimeSpan LongestCheck = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan LongestNetworkWait = TimeSpan.FromMinutes(1);
 
+    // A normal rollout takes about two minutes and is no problem. After this time the next one may start.
+    private static readonly TimeSpan LongestRollout = TimeSpan.FromMinutes(5);
+
     /// <summary>The <see cref="InspectTelemetryCollector" /> contract.</summary>
     public async Task<TelemetryCollectorStatus> InspectAsync(CancellationToken ct)
     {
@@ -139,7 +142,7 @@ public sealed class TelemetryCollectorInspection(
             problems.Add(TelemetryCollectorProblem.ExporterNotStarted);
         else if (statefulSet is not null && (await cluster.ListPodsAsync(ct)).Any(WaitsForNetwork))
             problems.Add(TelemetryCollectorProblem.ExporterNetworkOpen);
-        else if (pods.Ready < pods.Wanted || !state.Ready)
+        else if (pods.Ready < pods.Wanted || (!state.Ready && state.StartedAt + LongestRollout <= time.GetUtcNow()))
             problems.Add(TelemetryCollectorProblem.ExporterNotReady);
         if (state.Rejected.Count > 0)
             problems.Add(TelemetryCollectorProblem.DestinationsLeftOut);

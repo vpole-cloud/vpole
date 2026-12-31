@@ -1,12 +1,14 @@
 # Copyright (C) 2026 Victor Shnaider and vPole contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 """A workload of the collector tests. It claims the identity in FORGED and numbers the records it sends."""
+import concurrent.futures
 import http.server
 import itertools
 import json
 import os
 import threading
 import time
+import urllib.error
 import urllib.request
 
 started = time.monotonic()
@@ -99,12 +101,16 @@ for _ in range(20):
             time.sleep(0.2)
 
 
-def stopped():
+def control(key):
     try:
         with urllib.request.urlopen(f"{sink}/control", timeout=8) as response:
-            return json.load(response)["stream"] == "stop"
+            return json.load(response)[key]
     except OSError:
-        return False
+        return None
+
+
+def stopped():
+    return control("stream") == "stop"
 
 
 def finish(kind, count):
@@ -129,7 +135,39 @@ def lines():
     finish("scrapes", Metrics.scrapes)
 
 
-if sink:
+def once():
+    """Sends ten requests each second and repeats none, as an application whose SDK gives up. The others hide an error."""
+    outcomes = []
+
+    def request(number):
+        began = time.monotonic()
+        try:
+            error = None if log(f"stream-{name}-{number}") else "another status"
+        except Exception as exception:
+            error = repr(exception)
+            if isinstance(exception, urllib.error.HTTPError):
+                error += exception.read(500).decode(errors="replace")
+        outcomes.append((time.monotonic() - began, error))
+        if error:
+            print(f"once-failed-{number} {error}", flush=True)
+
+    while control("once") != "run":
+        time.sleep(0.2)
+    number = 0
+    # A request can wait for 8 seconds, and a new one must not wait for it.
+    with concurrent.futures.ThreadPoolExecutor(100) as pool:
+        while number % 10 or control("once") != "stop":
+            pool.submit(request, number)
+            number += 1
+            time.sleep(0.1)
+    finish("stream", number)
+    finish("slowest", int(max(seconds for seconds, _ in outcomes) * 1000))
+    finish("failed", sum(error is not None for _, error in outcomes))
+
+
+if "ONCE" in os.environ:
+    once()
+elif sink:
     threading.Thread(target=lines, daemon=True).start()
     if "LONG" in os.environ:
         # One request, nearly as large as the receiver takes.
