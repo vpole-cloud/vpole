@@ -180,6 +180,16 @@ public sealed class SeaweedFSValidatorTests
         ]);
 
     [Fact]
+    public void Erase_bucket() => Check(
+        new EraseSeaweedFSBucketValidator(),
+        new EraseSeaweedFSBucketRequest(Id, Id, new(1), Id, TestUser),
+        [],
+        [
+            value => value with { Id = "invalid" }, value => value with { BucketId = "invalid" },
+            value => value with { Body = null! }, value => value with { Body = new(0) },
+        ]);
+
+    [Fact]
     public void Rotate_bucket_credential() => Check(
         new RotateSeaweedFSBucketCredentialsValidator(),
         new RotateSeaweedFSBucketCredentialsRequest(Id, Id, new(1), Id, TestUser),

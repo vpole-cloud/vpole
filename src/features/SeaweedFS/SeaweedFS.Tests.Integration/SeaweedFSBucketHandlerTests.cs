@@ -166,6 +166,65 @@ public sealed class SeaweedFSBucketHandlerTests(
         Assert.Equal(SeaweedFSConflict.RestoreUnavailable, (await RestoreAsync(bucket, 2)).Value);
     }
 
+    [Fact]
+    public async Task Erase_ends_the_restore_time_and_a_repeat_changes_nothing()
+    {
+        var instance = await Case.SeedInstanceAsync();
+        var bucket = await Case.SeedBucketAsync(instance.Id);
+        Assert.Equal(SeaweedFSConflict.EraseUnavailable, (await EraseAsync(bucket, 1)).Value);
+        var deleted = Assert.IsType<SeaweedFSBucketDto>((await DeleteAsync(bucket)).Value);
+        Clock.Now = Clock.Now.AddMilliseconds(500);
+
+        var erased = Assert.IsType<SeaweedFSBucketDto>((await EraseAsync(bucket, 2)).Value);
+
+        Assert.Equal((SeaweedFSLifecycleState.Deleting, 3L), (erased.Lifecycle, erased.Revision));
+        Assert.Equal(Clock.Now.UtcDateTime, erased.DeletionDeadlineUtc);
+        Assert.Equal(
+            deleted.DeletionRequestedAtUtc!.Value,
+            erased.DeletionRequestedAtUtc!.Value,
+            TimeSpan.FromMilliseconds(1));
+        var (revision, changes, records) = ((await Case.LoadInstanceAsync(instance.Id)).Revision,
+            await Case.CountChangesAsync(), (await Case.AuditRecordsAsync()).Count);
+
+        // The first request changed the revision, so its repetition has to read the bucket again.
+        Assert.Equal(SeaweedFSConflict.Revision, (await EraseAsync(bucket, 2)).Value);
+        Assert.Equal(3, Assert.IsType<SeaweedFSBucketDto>((await EraseAsync(bucket, 3)).Value).Revision);
+        Assert.Equal(SeaweedFSConflict.RestoreUnavailable, (await RestoreAsync(bucket, 3)).Value);
+
+        Assert.Equal(revision, (await Case.LoadInstanceAsync(instance.Id)).Revision);
+        Assert.Equal(changes, await Case.CountChangesAsync());
+        Assert.Equal(records, (await Case.AuditRecordsAsync()).Count);
+    }
+
+    [Fact]
+    public async Task Erase_of_an_earlier_deletion_is_refused_after_a_restore()
+    {
+        var bucket = await SeedAsync();
+        Assert.IsType<SeaweedFSBucketDto>((await DeleteAsync(bucket)).Value);
+        Assert.IsType<SeaweedFSBucketDto>((await RestoreAsync(bucket, 2)).Value);
+        Assert.IsType<SeaweedFSBucketDto>((await DeleteAsync(bucket with { Revision = 3 })).Value);
+        var deleted = await Case.LoadBucketAsync(bucket.Id);
+
+        Assert.Equal(SeaweedFSConflict.Revision, (await EraseAsync(bucket, 2)).Value);
+
+        Assert.Equal(deleted, await Case.LoadBucketAsync(bucket.Id));
+    }
+
+    [Fact]
+    public async Task A_bucket_of_a_deleted_instance_is_erased_only_with_the_instance()
+    {
+        var instance = await Case.SeedInstanceAsync();
+        var bucket = await Case.SeedBucketAsync(instance.Id);
+        Assert.IsType<SeaweedFSBucketDto>((await DeleteAsync(bucket)).Value);
+        using var client = Case.CreateClient();
+        using var deleted = await SeaweedFSTestCase.DeleteAsync(client, instance.Name);
+        Assert.Equal(HttpStatusCode.Accepted, deleted.StatusCode);
+
+        Assert.Equal(SeaweedFSConflict.Lifecycle, (await EraseAsync(bucket, 2)).Value);
+
+        Assert.Equal(2, (await Case.LoadBucketAsync(bucket.Id)).Revision);
+    }
+
     // Credential rotation
 
     [Fact]
@@ -226,6 +285,7 @@ public sealed class SeaweedFSBucketHandlerTests(
     [Theory]
     [InlineData("delete")]
     [InlineData("restore")]
+    [InlineData("erase")]
     [InlineData("rotate")]
     public async Task Mutations_hide_missing_and_foreign_buckets(string operation)
     {
@@ -241,6 +301,7 @@ public sealed class SeaweedFSBucketHandlerTests(
     [Theory]
     [InlineData("delete")]
     [InlineData("restore")]
+    [InlineData("erase")]
     [InlineData("rotate")]
     public async Task Mutations_reject_a_stale_revision(string operation)
     {
@@ -363,6 +424,11 @@ public sealed class SeaweedFSBucketHandlerTests(
         .HandleAsync(
             new RestoreSeaweedFSBucketRequest(bucket.SeaweedFSId, bucket.Id, new(revision), Case.TenantId, Case.User));
 
+    private Task<EraseSeaweedFSBucketOutcome> EraseAsync(SeaweedFSBucket bucket, long revision) => Case
+        .Create<EraseSeaweedFSBucketHandler>()
+        .HandleAsync(
+            new EraseSeaweedFSBucketRequest(bucket.SeaweedFSId, bucket.Id, new(revision), Case.TenantId, Case.User));
+
     private Task<RotateSeaweedFSBucketCredentialsOutcome> RotateAsync(
         SeaweedFSBucket bucket,
         params object[] replacements) => Case.Create<RotateSeaweedFSBucketCredentialsHandler>(Mutations(replacements))
@@ -386,6 +452,9 @@ public sealed class SeaweedFSBucketHandlerTests(
         "restore" => (await Case.Create<RestoreSeaweedFSBucketHandler>()
                 .HandleAsync(
                     new RestoreSeaweedFSBucketRequest(instanceId, bucketId, new(revision), tenantId, Case.User)))
+            .Value,
+        "erase" => (await Case.Create<EraseSeaweedFSBucketHandler>()
+                .HandleAsync(new EraseSeaweedFSBucketRequest(instanceId, bucketId, new(revision), tenantId, Case.User)))
             .Value,
         "rotate" => (await Case.Create<RotateSeaweedFSBucketCredentialsHandler>()
                 .HandleAsync(

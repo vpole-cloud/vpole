@@ -29,7 +29,7 @@ public sealed class SeaweedFSDeploymentRevisionRaceTests(
 
     public static TheoryData<string> Operations =>
     [
-        "create-bucket", "delete-bucket", "restore-bucket", "rotate-bucket",
+        "create-bucket", "delete-bucket", "restore-bucket", "erase-bucket", "rotate-bucket",
     ];
 
     [Theory]
@@ -137,7 +137,7 @@ public sealed class SeaweedFSDeploymentRevisionRaceTests(
         var target = await ReloadAsync(instance.Id, bucket.Id);
         var preparation = operation switch
         {
-            "restore-bucket" => "delete-bucket",
+            "restore-bucket" or "erase-bucket" => "delete-bucket",
             _ => null,
         };
         if (preparation is null)
@@ -165,6 +165,8 @@ public sealed class SeaweedFSDeploymentRevisionRaceTests(
             "delete-bucket" => (await Case.Create<DeleteSeaweedFSBucketHandler>(buckets)
                 .HandleAsync(new(instance.Id, bucket.Id, bucket.Revision, Case.TenantId, Case.User))).Value,
             "restore-bucket" => (await Case.Create<RestoreSeaweedFSBucketHandler>(buckets)
+                .HandleAsync(new(instance.Id, bucket.Id, new(bucket.Revision), Case.TenantId, Case.User))).Value,
+            "erase-bucket" => (await Case.Create<EraseSeaweedFSBucketHandler>(buckets)
                 .HandleAsync(new(instance.Id, bucket.Id, new(bucket.Revision), Case.TenantId, Case.User))).Value,
             "rotate-bucket" => (await Case.Create<RotateSeaweedFSBucketCredentialsHandler>(buckets)
                 .HandleAsync(new(instance.Id, bucket.Id, new(bucket.Revision), Case.TenantId, Case.User))).Value,

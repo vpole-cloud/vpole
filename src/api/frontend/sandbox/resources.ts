@@ -418,6 +418,7 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
       name: 'retired-store',
       revision: 3,
       lifecycle: 'Deleting',
+      deletionRequestedAtUtc: '2098-12-25T00:00:00Z',
       deletionDeadlineUtc: '2099-01-01T00:00:00Z',
       placement: storage('sw-retired', data),
     }),
@@ -641,6 +642,7 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     seaweedFSBucket(seaweedFS[0], 'old-uploads', {
       revision: 2,
       lifecycle: 'Deleting',
+      deletionRequestedAtUtc: '2098-12-25T00:00:00Z',
       deletionDeadlineUtc: '2099-01-01T00:00:00Z',
     }),
     seaweedFSBucket(seaweedFS[1], 'signed-contracts'),

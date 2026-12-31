@@ -129,14 +129,15 @@ internal sealed class SeaweedFSDeclarationLifecycle(
             SeaweedFSDeclarationError.PlacementUnavailable),
         SeaweedFSNameNotFound or SeaweedFSRevisionChanged or SeaweedFSUpdateConflict or SeaweedFSConnectionsNotConfirmed
             or ResourceDeploymentMutationError => new DeclarationPreconditionsChanged(),
-        // Only a creation, a change or a restore has these answers.
+        // Only a creation, a change, a restore or an erasure has these answers.
         SeaweedFSServiceNameAlreadyExists or SeaweedFSReferenceUnavailable or SeaweedFSRuntimeClassUnsupported
             or DeploymentTargetNewWorkloadAdmissionError or ComputeProfileResolutionError
             or StorageProfileResolutionError or ResourceRegistrationMutationError or CreateResourceDeploymentError
             or PostgresManagedDatabaseUnavailable or PostgresManagedDatabaseIneligible or PostgresManagedDatabaseChanged
             or PostgresManagedDatabaseProtectionUnavailable or ManagedSecretEncryptionUnavailable
             or ManagedSecretReferenceRejected or ManagedSecretChanged or ManagedSecretUnavailable
-            or SeaweedFSUpdateUnavailable or SeaweedFSRestoreUnavailable or SeaweedFSFixedFieldChanged
+            or SeaweedFSUpdateUnavailable or SeaweedFSRestoreUnavailable or SeaweedFSEraseUnavailable
+            or SeaweedFSFixedFieldChanged
             or QuotaExecutionError => Blocked(SeaweedFSDeclarationError.UnexpectedOperation),
     };
 

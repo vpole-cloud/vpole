@@ -160,6 +160,25 @@ public sealed class SeaweedFSBucketMutations(
             : SeaweedFSConflict.RestoreUnavailable,
         ct);
 
+    /// <summary>A repeated request changes nothing. The retention job erases the data.</summary>
+    public Task<SeaweedFSBucketLifecycleOutcome> EraseAsync(
+        string tenant,
+        string id,
+        string bucketId,
+        long expectedRevision,
+        AuditActor actor,
+        CancellationToken ct) => ChangeLifecycleAsync(
+        tenant,
+        id,
+        bucketId,
+        expectedRevision,
+        SeaweedFSChangeOperations.BucketErasureRequested,
+        SeaweedFSAudit.BucketErasureRequested,
+        actor,
+        (bucket, now) => bucket.Lifecycle.IsRestorable(now) ? bucket.EraseNow(now) :
+            bucket.Lifecycle.IsBeingErased(now) ? bucket : SeaweedFSConflict.EraseUnavailable,
+        ct);
+
     public Task<SeaweedFSBucketCredentialOutcome> RotateCredentialsAsync(
         string tenant,
         string id,
@@ -311,6 +330,8 @@ public sealed class SeaweedFSBucketMutations(
                 if (next is SeaweedFSConflict rejected)
                     return tx.Abort(rejected);
                 var replacement = (SeaweedFSBucket)next.Value;
+                if (replacement == bucket)
+                    return tx.Abort(bucket.ToDto());
                 if (!await TryReplaceAsync(tx.Session, bucket, replacement, token))
                     return tx.Abort(SeaweedFSConflict.Revision);
 

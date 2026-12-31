@@ -200,10 +200,12 @@ public sealed class SeaweedFSHostTests(
     [InlineData("GET", "{name}/deletion", false)]
     [InlineData("DELETE", "{name}", false)]
     [InlineData("POST", "{name}/restore", false)]
+    [InlineData("POST", "{name}/erase", false)]
     [InlineData("GET", "{id}/credentials", false)]
     [InlineData("POST", "{id}/buckets", false)]
     [InlineData("DELETE", "{id}/buckets/{bucket}?expectedRevision=1", false)]
     [InlineData("POST", "{id}/buckets/{bucket}/restore", false)]
+    [InlineData("POST", "{id}/buckets/{bucket}/erase", false)]
     [InlineData("POST", "{id}/buckets/{bucket}/rotate-credentials", false)]
     [InlineData("GET", "{id}/buckets/{bucket}/credentials", false)]
     public async Task Viewers_only_read_and_outsiders_are_rejected_by_every_endpoint(

@@ -62,8 +62,10 @@ public sealed record SeaweedFSBucket(
         return NextRevision() with { Lifecycle = new ActiveSeaweedFSLifecycle() };
     }
 
+    public SeaweedFSBucket EraseNow(DateTime nowUtc) => NextRevision() with { Lifecycle = Lifecycle.EraseNow(nowUtc) };
+
     /// <summary>
-    /// A bucket whose own retention is running keeps its deadline; an active bucket inherits the purge of its instance.
+    /// A deleted bucket keeps the dates of its own deletion; an active bucket inherits the purge of its instance.
     /// </summary>
     public SeaweedFSBucket BeginPurge(PurgingSeaweedFSLifecycle? instancePurge = null) => Lifecycle switch
     {

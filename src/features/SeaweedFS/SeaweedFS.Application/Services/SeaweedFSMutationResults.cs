@@ -14,6 +14,7 @@ public sealed record SeaweedFSConflict(
     public static SeaweedFSConflict Revision { get; } = new("revision-conflict");
     public static SeaweedFSConflict Lifecycle { get; } = new("lifecycle-conflict");
     public static SeaweedFSConflict RestoreUnavailable { get; } = new("restore-unavailable");
+    public static SeaweedFSConflict EraseUnavailable { get; } = new("erase-unavailable");
     public static SeaweedFSConflict PlacementUnavailable { get; } = new("placement-unavailable");
     public static SeaweedFSConflict RegistrationUnavailable { get; } = new("registration-unavailable");
 

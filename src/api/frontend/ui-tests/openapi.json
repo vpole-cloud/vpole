@@ -9994,6 +9994,50 @@
         }
       }
     },
+    "/api/v1/seaweedfs/{Name}/erase": {
+      "post": {
+        "tags": ["SeaweedFS"],
+        "description": "Erases a deleted SeaweedFS instance and all its buckets now instead of at the deletion deadline. Nobody can undo it. Repeating the request changes nothing. With If-Match, only the version that a read returned as its ETag is erased; otherwise the answer is 412.",
+        "operationId": "EraseSeaweedFSService",
+        "parameters": [
+          {
+            "name": "Name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EraseSeaweedFSServiceResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/seaweedfs/{Id}/credentials": {
       "get": {
         "tags": ["SeaweedFS"],
@@ -10202,6 +10246,60 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RestoreSeaweedFSBucketBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeaweedFSBucketDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/seaweedfs/{Id}/buckets/{BucketId}/erase": {
+      "post": {
+        "tags": ["SeaweedFS"],
+        "operationId": "EraseSeaweedFSBucket",
+        "parameters": [
+          {
+            "name": "Id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "BucketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EraseSeaweedFSBucketBody"
               }
             }
           },
@@ -14754,6 +14852,29 @@
           "kind": {
             "enum": ["OptedOut"],
             "type": "string"
+          }
+        }
+      },
+      "EraseSeaweedFSBucketBody": {
+        "required": ["expectedRevision"],
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          }
+        }
+      },
+      "EraseSeaweedFSServiceResponse": {
+        "required": ["id", "placement"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/PlacementSummaryDto"
           }
         }
       },
@@ -20610,6 +20731,7 @@
           "secretId",
           "revision",
           "lifecycle",
+          "deletionRequestedAtUtc",
           "deletionDeadlineUtc"
         ],
         "type": "object",
@@ -20633,6 +20755,10 @@
           },
           "lifecycle": {
             "$ref": "#/components/schemas/SeaweedFSLifecycleState"
+          },
+          "deletionRequestedAtUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
           },
           "deletionDeadlineUtc": {
             "type": ["null", "string"],
@@ -20689,6 +20815,7 @@
           "placement",
           "revision",
           "lifecycle",
+          "deletionRequestedAtUtc",
           "deletionDeadlineUtc"
         ],
         "type": "object",
@@ -20728,6 +20855,10 @@
           },
           "lifecycle": {
             "$ref": "#/components/schemas/SeaweedFSLifecycleState"
+          },
+          "deletionRequestedAtUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
           },
           "deletionDeadlineUtc": {
             "type": ["null", "string"],

@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Actors;
@@ -14,6 +15,7 @@ using Pole.Features.Postgres.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Domain;
+using Pole.Features.SeaweedFS.Application;
 using Pole.Features.SeaweedFS.Application.Commands;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Mediator;
@@ -31,6 +33,8 @@ public sealed class SeaweedFSCommandTests(
     private const string PostgresWrite = "pole/postgres.write";
 
     private readonly CommandInterruption _interruption = new();
+    private readonly HashSet<string> _denied = [];
+    private Func<Task>? _beforeErasure;
     private int _reads;
 
     protected override void ConfigureServices(IServiceCollection services)
@@ -39,6 +43,20 @@ public sealed class SeaweedFSCommandTests(
         // Registered last, so it runs after the authorization and before the handler.
         services.AddSingleton(_interruption);
         services.AddScoped(typeof(IPipelineBehavior<,>), typeof(CommandInterruptionBehavior<,>));
+
+        services.Replace(
+            ServiceDescriptor.Scoped<ITenantPermissionEvaluator>(provider => new Evaluator(
+                ActivatorUtilities.CreateInstance<TenantPermissionEvaluator>(provider),
+                _denied)));
+
+        // An erasure reads the placement after the instance, in its transaction.
+        var loadOne = services.Last(item => item.ServiceType == typeof(LoadResourceDeployment)).ImplementationFactory!;
+        services.AddScoped<LoadResourceDeployment>(provider => async (request, ct) =>
+        {
+            if (Interlocked.Exchange(ref _beforeErasure, null) is { } interrupt)
+                await interrupt();
+            return await ((LoadResourceDeployment)loadOne(provider))(request, ct);
+        });
 
         var load = services.Last(item => item.ServiceType == typeof(LoadResourceDeploymentPlanningSnapshot))
             .ImplementationFactory!;
@@ -244,6 +262,7 @@ public sealed class SeaweedFSCommandTests(
     [InlineData(typeof(ConfigureSeaweedFS))]
     [InlineData(typeof(RestoreSeaweedFS))]
     [InlineData(typeof(DeleteSeaweedFS))]
+    [InlineData(typeof(EraseSeaweedFS))]
     public async Task A_command_does_not_reach_the_instance_that_took_the_name(Type command)
     {
         await ApplyGroupsAsync();
@@ -424,6 +443,7 @@ public sealed class SeaweedFSCommandTests(
     [InlineData(typeof(ConfigureSeaweedFS))]
     [InlineData(typeof(RestoreSeaweedFS))]
     [InlineData(typeof(DeleteSeaweedFS))]
+    [InlineData(typeof(EraseSeaweedFS))]
     public async Task A_command_needs_the_placement_of_the_instance(Type command)
     {
         await ApplyGroupsAsync();
@@ -454,6 +474,130 @@ public sealed class SeaweedFSCommandTests(
 
         Assert.Equal(owned.Revision, (await InstanceAsync(Declared)).Revision);
         Assert.Equal(before, await CountsAsync());
+    }
+
+    /// <summary>Git removed the instance and still owns it. An erasure changes nothing that Git declares.</summary>
+    [Fact]
+    public async Task Only_a_user_erases_and_also_an_instance_that_Git_removed()
+    {
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(Declaration())).Status);
+        var command = new EraseSeaweedFS(Data.TenantId, Declared);
+        Assert.IsType<SeaweedFSEraseUnavailable>(Refused(await SendAsync(command)));
+        var owned = await DeletingAsync(Declared);
+
+        Assert.IsType<UserActorRequired>(
+            Assert.IsType<PipelineRejected>((await SendAsync(command, new Automation())).Value).Reason);
+        Assert.Equal(owned.Revision, (await InstanceAsync(Declared)).Revision);
+
+        Saved(await SendAsync(command));
+        Assert.True((await InstanceAsync(Declared)).Lifecycle.IsBeingErased(DateTime.UtcNow));
+    }
+
+    [Fact]
+    public async Task An_erasure_needs_the_permission_to_delete()
+    {
+        await ApplyGroupsAsync();
+        Saved(await SendAsync(Creation()));
+        var deleting = await DeletingAsync();
+        _denied.Add(SeaweedFSPermissions.Delete);
+
+        var rejection = Assert.IsType<PipelineRejected>((await SendAsync(Command(typeof(EraseSeaweedFS)))).Value);
+
+        Assert.Equal(SeaweedFSPermissions.Delete, Assert.IsType<TenantPermissionRequired>(rejection.Reason).Permission);
+        Assert.Equal(deleting.Lifecycle.GetType(), (await InstanceAsync(Requested)).Lifecycle.GetType());
+        Assert.Equal(deleting.Revision, (await InstanceAsync(Requested)).Revision);
+        // The same user may restore it.
+        Saved(await SendAsync(Command(typeof(RestoreSeaweedFS))));
+    }
+
+    [Fact]
+    public async Task An_erasure_does_not_tell_that_a_hidden_instance_exists()
+    {
+        await ApplyGroupsAsync();
+        Saved(await SendAsync(Creation()));
+        var deleting = await DeletingAsync();
+        var elsewhere = new ResourceGroupRoles(new Dictionary<string, TenantRole> { [Id()] = TenantRole.Admin });
+
+        var hidden = await SendAsync(Command(typeof(EraseSeaweedFS)), elsewhere);
+        var missing = await SendAsync(new EraseSeaweedFS(Data.TenantId, "missing"), elsewhere);
+
+        Assert.Equal(Problem(missing), Problem(hidden));
+        Assert.Equal(deleting.Revision, (await InstanceAsync(Requested)).Revision);
+
+        static object Problem(MediatorResult<SeaweedFSCommandOutcome> result) => Assert.IsType<TenantResourceNotFound>(
+                Assert.IsType<PipelineRejected>(result.Value).Reason)
+            .Problem;
+    }
+
+    /// <summary>The restore commits after the erasure read the instance and before it writes.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_erasure_that_meets_a_restore_erases_nothing(bool conditional)
+    {
+        await ApplyGroupsAsync();
+        Saved(await SendAsync(Creation()));
+        var deleting = await DeletingAsync();
+        _beforeErasure = async () => Saved(await SendAsync(Command(typeof(RestoreSeaweedFS))));
+
+        var refused = Refused(await SendAsync(Command(typeof(EraseSeaweedFS), conditional ? deleting : null)));
+
+        if (conditional)
+            Assert.IsType<SeaweedFSRevisionChanged>(refused);
+        else
+            Assert.IsType<SeaweedFSUpdateConflict>(refused);
+        var restored = await InstanceAsync(Requested);
+        Assert.IsType<ActiveSeaweedFSLifecycle>(restored.Lifecycle);
+        Assert.Equal(deleting.Revision + 1, restored.Revision);
+    }
+
+    /// <summary>The erasure commits after the restore read the placement and before it writes.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_restore_that_meets_an_erasure_brings_nothing_back(bool conditional)
+    {
+        await ApplyGroupsAsync();
+        Saved(await SendAsync(Creation()));
+        var deleting = await DeletingAsync();
+        _interruption.AfterPlacementRead = async read =>
+        {
+            if (read == 1)
+                Saved(await SendAsync(Command(typeof(EraseSeaweedFS))));
+        };
+
+        var refused = Refused(await SendAsync(Command(typeof(RestoreSeaweedFS), conditional ? deleting : null)));
+
+        Assert.True(refused is SeaweedFSRevisionChanged == conditional, $"Unexpected refusal: {refused}");
+        var erased = await InstanceAsync(Requested);
+        Assert.True(erased.Lifecycle.IsBeingErased(DateTime.UtcNow));
+        Assert.Equal(deleting.Revision + 1, erased.Revision);
+    }
+
+    [Fact]
+    public async Task A_restore_and_an_erasure_at_the_same_moment_have_one_winner()
+    {
+        await ApplyGroupsAsync();
+        Saved(await SendAsync(Creation()));
+        var active = await InstanceAsync(Requested);
+        foreach (var _ in Enumerable.Range(0, 5))
+        {
+            await SeaweedFSInstances.ReplaceOneAsync(item => item.Id == active.Id, active);
+            var deleting = await DeletingAsync();
+
+            var results = await Task.WhenAll(
+                SendAsync(Command(typeof(RestoreSeaweedFS))),
+                SendAsync(Command(typeof(EraseSeaweedFS))));
+
+            var saved = results.Select(result =>
+                    Assert.IsType<SeaweedFSCommandOutcome>(result.Value).Value is SeaweedFSSaved)
+                .ToArray();
+            Assert.Single(saved, item => item);
+            var current = await InstanceAsync(Requested);
+            Assert.Equal(deleting.Revision + 1, current.Revision);
+            Assert.Equal(saved[0], current.IsActive);
+            Assert.Equal(saved[1], current.Lifecycle.IsBeingErased(DateTime.UtcNow));
+        }
     }
 
     [Fact]
@@ -591,13 +735,16 @@ public sealed class SeaweedFSCommandTests(
                 ExpectedVersions: versions),
             nameof(RestoreSeaweedFS) => new RestoreSeaweedFS(Data.TenantId, Requested, versions),
             nameof(DeleteSeaweedFS) => new DeleteSeaweedFS(Data.TenantId, Requested, versions),
+            nameof(EraseSeaweedFS) => new EraseSeaweedFS(Data.TenantId, Requested, versions),
             _ => throw new ArgumentOutOfRangeException(nameof(command)),
         };
     }
 
-    /// <summary>A restore starts from a deleted instance, and every other command from an active one.</summary>
+    /// <summary>A restore and an erasure start from a deleted instance, and every other command from an active one.</summary>
     private Task<SeaweedFSService> StartStateAsync(Type command) =>
-        command == typeof(RestoreSeaweedFS) ? DeletingAsync() : InstanceAsync(Requested);
+        command == typeof(RestoreSeaweedFS) || command == typeof(EraseSeaweedFS)
+            ? DeletingAsync()
+            : InstanceAsync(Requested);
 
     private async Task<SeaweedFSService> DeletingAsync(string name = Requested)
     {
@@ -611,6 +758,24 @@ public sealed class SeaweedFSCommandTests(
     private Task AdvancePlacementAsync() => DbContext.ResourceDeployments.UpdateManyAsync(
         FilterDefinition<ResourceDeployment>.Empty,
         Builders<ResourceDeployment>.Update.Inc(item => item.Revision, 1));
+
+    /// <summary>Every built-in role that restores also deletes, so a role that only restores is only possible here.</summary>
+    private sealed class Evaluator(
+        ITenantPermissionEvaluator production,
+        IReadOnlySet<string> denied
+    ) : ITenantPermissionEvaluator
+    {
+        public TenantReadScope ReadScope => production.ReadScope;
+
+        public bool Has(string permissionId) => !denied.Contains(permissionId) && production.Has(permissionId);
+
+        public bool Has(string permissionId, string resourceGroupId) =>
+            !denied.Contains(permissionId) && production.Has(permissionId, resourceGroupId);
+
+        public TenantReadScope ReadScopeFor(string permissionId) => production.ReadScopeFor(permissionId);
+
+        public TenantReadScope ReadScopeFor(ITenantReadScopedOperation operation) => production.ReadScopeFor(operation);
+    }
 
     /// <summary>Work without a user and without a role. Only the IDs that its command carries say what it may use.</summary>
     private sealed record Automation : AutomationActor

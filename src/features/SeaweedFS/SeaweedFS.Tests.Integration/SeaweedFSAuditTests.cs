@@ -45,6 +45,14 @@ public sealed class SeaweedFSAuditTests(
         await Accepted(SeaweedFSTestCase.DeleteAsync(client, "seaweedfs-main"));
         await Accepted(SeaweedFSTestCase.RestoreAsync(client, "seaweedfs-main"));
 
+        // An erasure names the user; the retention job records the end of it.
+        await Ok(client.DeleteAsync(bucketRoute + "?expectedRevision=4"));
+        await Ok(client.PostAsJsonAsync(bucketRoute + "/erase", new { expectedRevision = 5 }, Json));
+        await Ok(client.PostAsJsonAsync(bucketRoute + "/erase", new { expectedRevision = 6 }, Json));
+        await Accepted(SeaweedFSTestCase.DeleteAsync(client, "seaweedfs-main"));
+        await Accepted(SeaweedFSTestCase.EraseAsync(client, "seaweedfs-main"));
+        await Accepted(SeaweedFSTestCase.EraseAsync(client, "seaweedfs-main"));
+
         var records = await Case.AuditRecordsAsync();
         Assert.Equal(
             [
@@ -57,6 +65,10 @@ public sealed class SeaweedFSAuditTests(
                 "pole/seaweedfs-bucket.restored",
                 "pole/seaweedfs.deletion-requested",
                 "pole/seaweedfs.restored",
+                "pole/seaweedfs-bucket.deletion-requested",
+                "pole/seaweedfs-bucket.erasure-requested",
+                "pole/seaweedfs.deletion-requested",
+                "pole/seaweedfs.erasure-requested",
             ],
             records.Select(record => record.ActionId));
         var service = new AuditSubjectRecord("pole/seaweedfs", id, "seaweedfs-main", Case.Group.Id, null);

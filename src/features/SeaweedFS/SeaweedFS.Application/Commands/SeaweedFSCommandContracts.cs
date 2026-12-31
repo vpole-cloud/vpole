@@ -80,6 +80,11 @@ public sealed record SeaweedFSRestoreUnavailable(
     string SeaweedFSId
 );
 
+/// <summary>The instance is not deleted, so its data cannot be erased.</summary>
+public sealed record SeaweedFSEraseUnavailable(
+    string SeaweedFSId
+);
+
 /// <summary>The instance has connections that the user did not confirm, or the confirmed list is outdated.</summary>
 public sealed record SeaweedFSConnectionsNotConfirmed(
     string SeaweedFSId
@@ -127,6 +132,7 @@ public union SeaweedFSCommandError(
     SeaweedFSUpdateConflict,
     SeaweedFSUpdateUnavailable,
     SeaweedFSRestoreUnavailable,
+    SeaweedFSEraseUnavailable,
     SeaweedFSConnectionsNotConfirmed,
     SeaweedFSFixedFieldChanged,
     SeaweedFSGitOwnedConfiguration,

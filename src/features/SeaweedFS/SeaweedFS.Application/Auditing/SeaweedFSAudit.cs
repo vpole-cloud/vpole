@@ -19,6 +19,7 @@ internal static class SeaweedFSAudit
     public const string Updated = Namespace + ".updated";
     public const string DeletionRequested = Namespace + ".deletion-requested";
     public const string Restored = Namespace + ".restored";
+    public const string ErasureRequested = Namespace + ".erasure-requested";
     public const string Purged = Namespace + ".purged";
     public const string CredentialsRead = Namespace + ".credentials-read";
 
@@ -26,6 +27,7 @@ internal static class SeaweedFSAudit
     public const string BucketCreated = BucketNamespace + ".created";
     public const string BucketDeletionRequested = BucketNamespace + ".deletion-requested";
     public const string BucketRestored = BucketNamespace + ".restored";
+    public const string BucketErasureRequested = BucketNamespace + ".erasure-requested";
     public const string BucketPurged = BucketNamespace + ".purged";
     public const string BucketCredentialsRotated = BucketNamespace + ".credentials-rotated";
     public const string BucketCredentialsRead = BucketNamespace + ".credentials-read";
@@ -51,6 +53,7 @@ internal static class SeaweedFSAudit
             new TenantAuditAction(Updated, AuditVisibility.ResourceReaders, []),
             new TenantAuditAction(DeletionRequested, AuditVisibility.ResourceReaders, []),
             new TenantAuditAction(Restored, AuditVisibility.ResourceReaders, []),
+            new TenantAuditAction(ErasureRequested, AuditVisibility.ResourceReaders, []),
             new TenantAuditAction(Purged, AuditVisibility.ResourceReaders, []),
             new TenantAuditAction(CredentialsRead, AuditVisibility.Administrators, []),
         ]);
@@ -61,6 +64,7 @@ internal static class SeaweedFSAudit
             new TenantAuditAction(BucketCreated, AuditVisibility.ResourceReaders, []),
             new TenantAuditAction(BucketDeletionRequested, AuditVisibility.ResourceReaders, []),
             new TenantAuditAction(BucketRestored, AuditVisibility.ResourceReaders, []),
+            new TenantAuditAction(BucketErasureRequested, AuditVisibility.ResourceReaders, []),
             new TenantAuditAction(BucketPurged, AuditVisibility.ResourceReaders, []),
             new TenantAuditAction(BucketCredentialsRotated, AuditVisibility.Administrators, [VersionField]),
             new TenantAuditAction(BucketCredentialsRead, AuditVisibility.Administrators, []),

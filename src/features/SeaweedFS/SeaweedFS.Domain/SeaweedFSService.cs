@@ -83,6 +83,21 @@ public static class SeaweedFSLifecycleTransitions
     public static bool IsPurgeDue(this SeaweedFSLifecycle lifecycle, DateTime nowUtc) =>
         lifecycle is DeletingSeaweedFSLifecycle deleting && deleting.Window().IsOver(nowUtc);
 
+    /// <summary>The data waits for its erasure or is being erased, and nothing can bring it back.</summary>
+    public static bool IsBeingErased(this SeaweedFSLifecycle lifecycle, DateTime nowUtc) =>
+        lifecycle is PurgingSeaweedFSLifecycle || lifecycle.IsPurgeDue(nowUtc);
+
+    /// <summary>
+    ///     The deadline becomes now, and the retention job erases the data as it does at every deadline. So there is one way
+    ///     to erase, and after this nobody can restore.
+    /// </summary>
+    public static DeletingSeaweedFSLifecycle EraseNow(this SeaweedFSLifecycle lifecycle, DateTime nowUtc)
+    {
+        if (lifecycle is not DeletingSeaweedFSLifecycle deleting || !lifecycle.IsRestorable(nowUtc))
+            throw new InvalidOperationException("Only a deleted resource that can still be restored can be erased.");
+        return deleting with { DeletionDeadlineUtc = deleting.Window().End(nowUtc).EndsAtUtc };
+    }
+
     public static PurgingSeaweedFSLifecycle BeginPurge(this DeletingSeaweedFSLifecycle deleting) =>
         new(deleting.RequestedAtUtc, deleting.DeletionDeadlineUtc);
 
@@ -141,6 +156,8 @@ public sealed record SeaweedFSService(
             throw new InvalidOperationException("SeaweedFS instance is not restorable.");
         return NextRevision() with { Lifecycle = new ActiveSeaweedFSLifecycle() };
     }
+
+    public SeaweedFSService EraseNow(DateTime nowUtc) => NextRevision() with { Lifecycle = Lifecycle.EraseNow(nowUtc) };
 
     public SeaweedFSService BeginPurge()
     {

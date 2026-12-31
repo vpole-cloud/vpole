@@ -475,14 +475,7 @@ public sealed class SeaweedFSPreparedPurgeTests(
         Assert.Equal(ResourceDeploymentOperation.Delete, deleting.DesiredOperation);
         Assert.NotEqual(0, await CpuUsageAsync());
 
-        // The reconciler confirms that nothing exists on the target.
-        await DbContext.ResourceDeployments.ReplaceOneAsync(
-            item => item.Id == deleting.Id,
-            deleting with
-            {
-                State = new DeletedResourceDeploymentState(deleting.DesiredGeneration, DateTime.UtcNow),
-                ObservedGeneration = deleting.DesiredGeneration
-            });
+        await ConfirmPlacementDeletionAsync(instance);
         await PurgeAsync();
 
         var purged = await LoadSeaweedFSAsync();
@@ -502,6 +495,104 @@ public sealed class SeaweedFSPreparedPurgeTests(
             0,
             await Services.GetRequiredService<IMongoCollection<PostgresManagedDatabase>>()
                 .CountDocumentsAsync(item => item.TenantId == Data.TenantId));
+    }
+
+    /// <summary>
+    ///     The run that removed the instance waits until the data is gone. It must end in the same way whether the time to
+    ///     restore passed or a user ended it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_waiting_removal_finishes_after_the_deadline_and_after_an_erasure(bool erased)
+    {
+        await Fixture.PrepareNamedCatalogAsync();
+        var files = SeaweedFSSnapshot();
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
+        var waiting = await ConfirmRemovalAsync([AdoptionManifest("ResourceGroup", files)], "remove-seaweedfs");
+        Assert.IsType<GitRunWaitingCleanup>(waiting.State);
+        var instance = await LoadSeaweedFSAsync();
+        var deleting = Assert.IsType<DeletingSeaweedFSLifecycle>(instance.Lifecycle);
+        Assert.IsType<SeaweedFSGitOwnedConfiguration>(
+            Assert.IsType<SeaweedFSCommandError>((await RestoreSeaweedFSAsync(instance.Name)).Value).Value);
+
+        if (erased)
+            Assert.IsType<SeaweedFSSaved>(
+                (await SendAsUserAsync(new EraseSeaweedFS(Data.TenantId, instance.Name))).Value);
+        else
+            await SeaweedFSInstances.ReplaceOneAsync(
+                item => item.Id == instance.Id,
+                instance with { Lifecycle = deleting with { DeletionDeadlineUtc = DateTime.UtcNow } });
+
+        // The run looks again before the purge and during it, and goes on waiting.
+        await AssertStillWaitingAsync(waiting);
+        await PurgeAsync();
+        Assert.IsType<PurgingSeaweedFSLifecycle>((await LoadSeaweedFSAsync()).Lifecycle);
+        await AssertStillWaitingAsync(waiting);
+        await ConfirmPlacementDeletionAsync(instance);
+        await PurgeAsync();
+        Assert.IsType<DeletedSeaweedFSLifecycle>((await LoadSeaweedFSAsync()).Lifecycle);
+
+        var finished = await ContinueAsync(waiting);
+
+        Assert.True(
+            finished.State is GitRunFinished { Completion: GitRunCompletion.ConfigurationApplied },
+            $"{finished.State}: {string.Join(",", finished.Diagnostics.Select(item => item.Code))}");
+        Assert.False(await Inventory.Find(item => item.ResourceId == instance.Id).AnyAsync());
+    }
+
+    /// <summary>The run accepts only the steps of the deletion that it started.</summary>
+    [Fact]
+    public async Task A_waiting_removal_is_stale_after_another_change_of_the_instance()
+    {
+        await Fixture.PrepareNamedCatalogAsync();
+        var files = SeaweedFSSnapshot();
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
+        var waiting = await ConfirmRemovalAsync([AdoptionManifest("ResourceGroup", files)], "remove-seaweedfs");
+        var instance = await LoadSeaweedFSAsync();
+        await SeaweedFSInstances.ReplaceOneAsync(
+            item => item.Id == instance.Id,
+            instance with { Revision = instance.Revision + 1 });
+
+        var stopped = await ContinueAsync(waiting);
+
+        Assert.True(stopped.State is GitRunFinished { Completion: GitRunCompletion.Blocked });
+        Assert.Contains(stopped.Diagnostics, item => item.Code == "GitLifecycleApprovalStale");
+    }
+
+    private async Task AssertStillWaitingAsync(GitReconciliationRun run)
+    {
+        var current = await ContinueAsync(run);
+        Assert.True(
+            current.State is GitRunWaitingCleanup,
+            $"{current.State}: {string.Join(",", current.Diagnostics.Select(item => item.Code))}");
+    }
+
+    private async Task<GitReconciliationRun> ContinueAsync(GitReconciliationRun run)
+    {
+        var runs = Fixture.Database.GetCollection<GitReconciliationRun>("GitReconciliationRuns");
+        await runs.UpdateOneAsync(
+            item => item.Id == run.Id,
+            Builders<GitReconciliationRun>.Update.Set(
+                item => item.State,
+                new GitRunWaitingCleanup(1, DateTime.UtcNow.AddMinutes(-1))));
+        await Services.GetRequiredService<RepositorySourceJob>()
+            .ProcessAsync(new GitSourceIdentity(Data.TenantId, source), default);
+        return await runs.Find(item => item.Id == run.Id).SingleAsync();
+    }
+
+    /// <summary>The reconciler confirms that nothing exists on the target.</summary>
+    private async Task ConfirmPlacementDeletionAsync(SeaweedFSService instance)
+    {
+        var deleting = await LoadPlacementAsync(instance);
+        Assert.Equal(ResourceDeploymentOperation.Delete, deleting.DesiredOperation);
+        await DbContext.ResourceDeployments.ReplaceOneAsync(
+            item => item.Id == deleting.Id,
+            deleting with
+            {
+                State = new DeletedResourceDeploymentState(deleting.DesiredGeneration, DateTime.UtcNow),
+                ObservedGeneration = deleting.DesiredGeneration
+            });
     }
 
     private Task PurgeAsync()

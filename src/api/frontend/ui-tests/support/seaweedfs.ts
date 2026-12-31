@@ -29,6 +29,7 @@ export const seaweedFSInstance = (
   }) as ReturnType<typeof placement> | null,
   revision: 1,
   lifecycle: 'Active',
+  deletionRequestedAtUtc: null as string | null,
   deletionDeadlineUtc: null as string | null,
   gitOps: null as Record<string, unknown> | null,
   ...changes,
@@ -46,6 +47,7 @@ export const seaweedFSBucket = (
   secretId: `${id}-secret`,
   revision: 1,
   lifecycle: 'Active',
+  deletionRequestedAtUtc: null as string | null,
   deletionDeadlineUtc: null as string | null,
   ...changes,
 })

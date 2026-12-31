@@ -7,6 +7,7 @@ using MongoDB.Driver;
 using Pole.Features.Postgres.Contracts;
 using Pole.Database;
 using Pole.Features.Events.Abstractions;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
@@ -41,6 +42,7 @@ public sealed class SeaweedFSRetentionJob(
     FenceRegisteredResource fence,
     IQuotaUsageRelease quotaRelease,
     StoreOutboxWrites outbox,
+    IGitLifecycleCleanupProofRecorder cleanupProofs,
     AppendTenantAuditRecord appendAuditRecord,
     TimeProvider clock,
     IOptions<SeaweedFSSettings> settings,
@@ -147,17 +149,15 @@ public sealed class SeaweedFSRetentionJob(
                 var replaced = await services.ReplaceAtRevisionAsync(tx.Session, service, replacement, token);
                 if (replaced.ModifiedCount != 1)
                     return tx.Abort(new SeaweedFSRetentionConflict());
+                await cleanupProofs.RecordDeletionStepAsync(service, replacement, tx.Session, token);
                 var children = await buckets.Find(tx.Session, SeaweedFSFilters.Buckets(service.TenantId, service.Id))
                     .ToListAsync(token);
                 var instancePurge = (PurgingSeaweedFSLifecycle)replacement.Lifecycle;
-                var now = clock.GetUtcNow().UtcDateTime;
+                // A bucket that was deleted earlier goes too, although its own deadline can be later after an "Erase now".
                 var unpurged = children.Where(x =>
                     x.Lifecycle is not (DeletedSeaweedFSLifecycle or PurgingSeaweedFSLifecycle));
                 foreach (var bucket in unpurged)
                 {
-                    // A bucket deleted before its instance keeps its own deadline.
-                    if (bucket.Lifecycle is DeletingSeaweedFSLifecycle && !bucket.Lifecycle.IsPurgeDue(now))
-                        continue;
                     var purging = bucket.BeginPurge(instancePurge);
                     if ((await buckets.ReplaceAtRevisionAsync(tx.Session, bucket, purging, token)).ModifiedCount != 1)
                         return tx.Abort(new SeaweedFSRetentionConflict());

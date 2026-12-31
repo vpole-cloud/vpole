@@ -29,6 +29,7 @@ public static class SeaweedFSEndpoints
         group.MapGetSeaweedFSServiceDeletionEndpoint();
         group.MapDeleteSeaweedFSServiceEndpoint();
         group.MapRestoreSeaweedFSServiceEndpoint();
+        group.MapEraseSeaweedFSServiceEndpoint();
         group.MapGetSeaweedFSCredentialsEndpoint();
     }
 
@@ -38,6 +39,7 @@ public static class SeaweedFSEndpoints
         group.MapCreateSeaweedFSBucketEndpoint();
         group.MapDeleteSeaweedFSBucketEndpoint();
         group.MapRestoreSeaweedFSBucketEndpoint();
+        group.MapEraseSeaweedFSBucketEndpoint();
         group.MapRotateSeaweedFSBucketCredentialsEndpoint();
         group.MapGetSeaweedFSBucketCredentialsEndpoint();
     }
