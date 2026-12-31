@@ -123,8 +123,9 @@ order is kept: a problem that somebody must fix goes before one that may pass by
 | `WaitingForNetworkPolicy`                              | Pole's init container still held the pod, whatever kept it from ending |
 | `ContainerCreating`, `PodInitializing`                 | The image was still loading, or the container was not created yet      |
 
-Otherwise `reason` is `null`: Kubernetes gave another reason or none, there is no pod, or the cluster did not answer. A
-cluster that does not answer is therefore never shown as a fault of the function. A container that runs but does not
+Otherwise `reason` is `null`: Kubernetes gave another reason or none, there is no pod, or the cluster did not answer. It
+is also `null` when a pod is ready and only its address did not reach Pole. A problem of the cluster is therefore never
+shown as a fault of the function. A container that runs but does not
 answer has no reason either, until its startup probe stops it after about 60 seconds.
 
 `reason` only explains a failure and never changes the result. Messages of Kubernetes and names of pods and nodes are not

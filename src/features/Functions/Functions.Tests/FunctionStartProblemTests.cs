@@ -128,6 +128,21 @@ public sealed class FunctionStartProblemTests
         Assert.Null(FunctionStartProblem.Find([unready]));
     }
 
+    /// <summary>Its address did not reach Pole, for example after a restart. That is no fault of the function.</summary>
+    [Theory]
+    [InlineData("OOMKilled")]
+    [InlineData("Error")]
+    public void Ready_pod_is_not_blamed_for_an_earlier_stop(string earlier)
+    {
+        var ready = Pod(Running(), last: Stopped(earlier));
+        ready.Status.Phase = "Running";
+        ready.Status.ContainerStatuses[0].Ready = true;
+        ready.Status.Conditions = [new V1PodCondition { Type = "Ready", Status = "True" }];
+
+        Assert.Null(FunctionStartProblem.Find([ready]));
+        Assert.Null(FunctionStartProblem.Find([ready, Pod(Waiting("CrashLoopBackOff"))]));
+    }
+
     private static V1Pod Pod(V1ContainerState? state, V1ContainerState? last = null) => new()
     {
         Metadata = new V1ObjectMeta { Name = "pod" },

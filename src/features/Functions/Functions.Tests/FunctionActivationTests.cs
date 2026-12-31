@@ -324,6 +324,35 @@ public sealed class FunctionActivationTests
     }
 
     [Fact]
+    public async Task Slow_answer_about_the_reason_does_not_hold_the_failure()
+    {
+        var subject = CreateSubject();
+        subject = subject with
+        {
+            Revision = subject.Revision with
+            {
+                Spec = subject.Revision.Spec with
+                {
+                    Scaling = subject.Revision.Spec.Scaling with { ActivationTimeoutSeconds = 1 },
+                },
+            },
+        };
+        var manager = new ControlledKubernetesManager { StartProblem = "ImagePullBackOff", StartProblemHangs = true };
+        manager.CompleteScale();
+        var activator = new FunctionRevisionActivator(
+            new FunctionEndpointRegistry(TimeProvider.System),
+            new FakeActivationCoordinator(),
+            manager,
+            TimeProvider.System);
+
+        var result = await activator.EnsureActiveAsync(subject).WaitAsync(TimeSpan.FromSeconds(10));
+
+        var timedOut = Assert.IsType<FunctionActivationTimedOut>(
+            Assert.IsType<FunctionRevisionActivationError>(result.Value).Value);
+        Assert.Null(timedOut.Reason);
+    }
+
+    [Fact]
     public async Task Scale_without_an_answer_before_the_deadline_is_a_temporary_Kubernetes_error()
     {
         var subject = CreateSubject();
@@ -446,15 +475,26 @@ public sealed class FunctionActivationTests
 
         public string? StartProblem { get; init; }
 
+        public bool StartProblemHangs { get; init; }
+
         public Task<FunctionRevisionKubernetesMutationOutcome> ApplyAsync(
             FunctionRevisionInKubernetes revision,
             CancellationToken cancellationToken = default) =>
             Task.FromResult<FunctionRevisionKubernetesMutationOutcome>(
                 new FunctionRevisionKubernetesMutationCompleted());
 
-        public Task<string?> ReadStartProblemAsync(
+        public async Task<string?> ReadStartProblemAsync(
             FunctionRevisionInKubernetes revision,
-            CancellationToken cancellationToken = default) => Task.FromResult(StartProblem);
+            CancellationToken cancellationToken = default)
+        {
+            if (!StartProblemHangs)
+                return StartProblem;
+
+            // As the real one: no answer until the caller gives up is no reason.
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken)
+                .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            return null;
+        }
 
         public Task<FunctionRevisionKubernetesMutationOutcome> UpdateNetworkPolicyWaitAsync(
             FunctionRevisionInKubernetes revision,

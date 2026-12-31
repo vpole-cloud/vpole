@@ -35,22 +35,27 @@ public static class FunctionStartProblem
         "PodInitializing",
     ];
 
-    /// <returns>Null when no pod has a known reason, so that nobody has to guess.</returns>
+    /// <returns>
+    ///     Null when no pod has a known reason, so that nobody has to guess. Also null when a pod is ready: then only its
+    ///     address did not reach Pole, and an earlier stop of its container is not the cause.
+    /// </returns>
     public static string? Find(IEnumerable<V1Pod> pods)
     {
-        var found = pods.Where(pod => pod.Metadata.DeletionTimestamp is null)
-            .SelectMany(ReasonsOf)
+        var summaries = pods.Where(pod => pod.Metadata.DeletionTimestamp is null)
+            .Select(pod =>
+                (Pod: pod, Summary: KubernetesWorkloadObservation.SummarizePod(pod, currentGeneration: true)))
+            .ToArray();
+        if (summaries.Any(item => item.Summary.Ready))
+            return null;
+
+        var found = summaries.SelectMany(item => ReasonsOf(item.Pod, item.Summary.Reasons))
             .ToHashSet(StringComparer.Ordinal);
         return Reasons.FirstOrDefault(found.Contains);
     }
 
-    private static IEnumerable<string> ReasonsOf(V1Pod pod)
-    {
-        var reasons = KubernetesWorkloadObservation.SummarizePod(pod, currentGeneration: true).Reasons;
-        // Soon after the kill, the state is only CrashLoopBackOff.
-        return pod.Status?.ContainerStatuses?.Any(container =>
-            container.LastState?.Terminated?.Reason == OutOfMemory) == true
+    // Soon after the kill, the state is only CrashLoopBackOff.
+    private static IEnumerable<string> ReasonsOf(V1Pod pod, IEnumerable<string> reasons) =>
+        pod.Status?.ContainerStatuses?.Any(container => container.LastState?.Terminated?.Reason == OutOfMemory) == true
             ? reasons.Append(OutOfMemory)
             : reasons;
-    }
 }
