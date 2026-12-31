@@ -191,7 +191,7 @@ function explain(
     return {
       title: `${name} is not ready`,
       text: code
-        ? (kubernetesReason(code, { logs: resourceTypeId === 'pole/web-service' }) ??
+        ? (kubernetesReason(code, { logs: resourceTypeId !== 'pole/seaweedfs' }) ??
           `${workloadReason(code)}.`)
         : 'An instance reports a problem.',
     }

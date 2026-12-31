@@ -22,8 +22,8 @@ const logsMayTell = ['CrashLoopBackOff', 'Error']
 /** What a reason that Kubernetes reports for a pod means, for the common ones. */
 export function kubernetesReason(
   code: string,
-  /** Whether the resource has a page with its logs. Of the kinds that use this text, only web services do. */
-  { logs }: { logs: boolean },
+  /** Whether the pages of the resource can show its logs. */
+  { logs = true }: { logs?: boolean } = {},
 ): string | undefined {
   if (!Object.hasOwn(kubernetesReasons, code)) return undefined
   const hint = logs && logsMayTell.includes(code) ? ' Its logs may say why.' : ''

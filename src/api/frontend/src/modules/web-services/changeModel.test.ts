@@ -286,7 +286,7 @@ it.each([
     'The container stops soon after each start. Its logs may say why.',
   ],
   [
-    ['ImagePullBackOff'],
+    ['ErrImagePull', 'ImagePullBackOff'],
     'The image could not be pulled from the registry. The cluster keeps trying.',
   ],
 ])('explains %s once and without its code', (codes, text) => {

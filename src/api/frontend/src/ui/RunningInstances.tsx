@@ -17,12 +17,9 @@ import {
 export function RunningInstances({
   pods,
   explain = workloadReason,
-  logs = false,
 }: {
   pods: ObservedPods
   explain?: (code: string) => string
-  /** Whether the resource has a page with its logs. */
-  logs?: boolean
 }) {
   const observed = pods.current
   if (!observed) return <NotObserved pods={pods} />
@@ -37,7 +34,7 @@ export function RunningInstances({
         {Array.from({ length: count }, (_, index) => {
           const pod = names.at(index)
           const [error] = pod ? podErrors(pod) : []
-          const meaning = error && kubernetesReason(error, { logs })
+          const meaning = error && kubernetesReason(error)
           const [state, Icon, word] = pod?.ready
             ? (['ready', CheckIcon, 'Ready'] as const)
             : error

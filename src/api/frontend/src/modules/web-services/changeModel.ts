@@ -179,7 +179,7 @@ export function instanceProblems(observed: Observed | null) {
   )
   // The same container has one after the other, so two instances would say the same twice.
   if (codes.has('CrashLoopBackOff')) codes.delete('Error')
-  return [...codes].map((code) => kubernetesReason(code, { logs: true }) ?? instanceReason(code))
+  return [...new Set([...codes].map((code) => kubernetesReason(code) ?? instanceReason(code)))]
 }
 
 /** What the readiness check of a running instance still waits for; null when that is not the reason. */

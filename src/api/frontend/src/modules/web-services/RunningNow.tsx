@@ -86,7 +86,7 @@ export function RunningNow({
     <section className="panel" aria-label="Running now">
       <h2 className="panel__title">Running now</h2>
       {started ? (
-        <RunningInstances pods={pods} explain={instanceReason} logs />
+        <RunningInstances pods={pods} explain={instanceReason} />
       ) : (
         <p>This service does not run yet.</p>
       )}
