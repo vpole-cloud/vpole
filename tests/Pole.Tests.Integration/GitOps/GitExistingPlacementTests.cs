@@ -379,6 +379,35 @@ public sealed class GitExistingPlacementTests(
         }
     }
 
+    /// <summary>The old service is already going, so the run can only say why the new one is missing.</summary>
+    [Fact]
+    public async Task A_run_ends_with_the_reason_when_a_name_is_taken_while_a_removal_waits()
+    {
+        await Fixture.PrepareNamedCatalogAsync();
+        await AssertAppliedAsync(Group("demo"), Service("demo", null));
+        var service = await FindAsync("WebService", null);
+        var run = await ConfirmLifecycleAsync(
+            [Group("demo"), Group(Target), Service(Target, null)],
+            "moved",
+            new GitPreviewResourceChanges(GitPreviewRemovalDisposition.Retain));
+        Assert.True(run.State is GitRunWaitingCleanup, Describe(run));
+        await TakeGroupNameAsync();
+        await ConfirmPlacementRemovalAsync(service.ResourceId);
+        await Services.GetRequiredService<FinalizeWebServiceDeletion>()(Data.TenantId, service.ResourceId);
+
+        run = await ContinueAsync(run);
+
+        Assert.True(run.State is GitRunFinished { Completion: GitRunCompletion.Blocked }, Describe(run));
+        Assert.Contains(run.Diagnostics, item => item.Code == nameof(DeclarationAdoptionRequired));
+    }
+
+    /// <summary>Somebody creates a group with the name that the plan wants to create.</summary>
+    private async Task TakeGroupNameAsync()
+    {
+        var group = await DbContext.ResourceGroups.Find(item => item.TenantId == Data.TenantId).FirstAsync();
+        await DbContext.ResourceGroups.InsertOneAsync(group with { Id = NewId(), Name = Target });
+    }
+
     private static GitPreviewReplacement Replacement(params GitResourceIdentity[] resources) => new(
         [.. resources.Select(item => new GitReplacementSelection(item, item.Kind, item.Name))]);
 

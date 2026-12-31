@@ -382,9 +382,14 @@ public sealed class MongoGitLifecycleGuard(
 
         var state = await states.Find(session, GitRepositoryFilters.ActiveState(run.Stamp))
             .SingleAsync(cancellationToken);
-        var expectedInventory = effects.Length == 0
-            ? lifecycle.Plan.Source.InventoryRevision
-            : effects.Max(item => item.InventoryRevision);
+        // A refusal changes the inventory too. It is no effect of the plan, so nothing else here uses it.
+        var expectedInventory = effects.Select(item => item.InventoryRevision)
+            .Concat(
+                stored.Where(item => item.Fence == authority.Fence)
+                    .Select(item => item.RefusedInventoryRevision)
+                    .OfType<long>())
+            .DefaultIfEmpty(lifecycle.Plan.Source.InventoryRevision)
+            .Max();
         if (state.InventoryRevision != expectedInventory)
             return null;
 

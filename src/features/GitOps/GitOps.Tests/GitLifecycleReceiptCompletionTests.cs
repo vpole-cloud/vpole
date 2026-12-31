@@ -113,7 +113,8 @@ public sealed class GitLifecycleReceiptCompletionTests
             null,
             false,
             1,
-            new GitLifecycleEffect(1, operation.Id, GitLifecycleStep.Detach, null, 2, [], identity));
+            new GitLifecycleEffect(1, operation.Id, GitLifecycleStep.Detach, null, 2, [], identity),
+            null);
         return (plan, receipt);
     }
 }

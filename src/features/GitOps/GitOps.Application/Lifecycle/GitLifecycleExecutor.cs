@@ -589,7 +589,8 @@ public sealed class GitLifecycleExecutor(
                 postcondition,
                 state.InventoryRevision,
                 GitLifecyclePreviewReferences.Merge(related),
-                operation.Resource));
+                operation.Resource),
+            null);
         await receipts.InsertOneAsync(session, receipt, cancellationToken: ct);
     }
 

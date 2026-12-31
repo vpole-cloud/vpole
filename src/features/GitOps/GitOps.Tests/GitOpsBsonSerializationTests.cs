@@ -51,7 +51,8 @@ public sealed class GitOpsBsonSerializationTests
                 null,
                 false,
                 1,
-                null));
+                null,
+                3));
         RoundTrip(
             new GitAcceptedReference(
                 "reference",

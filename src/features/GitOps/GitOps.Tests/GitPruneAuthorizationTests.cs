@@ -128,7 +128,8 @@ public sealed class GitPruneAuthorizationTests
             null,
             false,
             1,
-            new GitLifecycleEffect(1, operation.Id, step, operation.Expected, 1, [], operation.Resource));
+            new GitLifecycleEffect(1, operation.Id, step, operation.Expected, 1, [], operation.Resource),
+            null);
 
         Assert.False(GitLifecycleReceiptCompletion.IsComplete(operation, [Receipt(GitLifecycleStep.BeginRemoval)]));
         Assert.True(GitLifecycleReceiptCompletion.IsComplete(operation, [Receipt(GitLifecycleStep.Retain)]));

@@ -80,5 +80,6 @@ public sealed class GitLifecycleRemovalGraphTests
         null,
         true,
         1,
-        new GitLifecycleEffect(1, resource.ResourceId, step, null, 1, [], resource));
+        new GitLifecycleEffect(1, resource.ResourceId, step, null, 1, [], resource),
+        null);
 }

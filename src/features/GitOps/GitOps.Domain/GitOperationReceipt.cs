@@ -6,6 +6,10 @@ using Pole.Multitenancy.Primitives;
 
 namespace Pole.Features.GitOps.Domain;
 
+/// <param name="RefusedInventoryRevision">
+///     The inventory revision that a refusal left. A refused creation still records its resource in the inventory, so that the
+///     reason is shown there. Without this value the rest of the run would take its own change for a foreign one.
+/// </param>
 public sealed record GitOperationReceipt(
     [property: BsonId] string Id,
     string TenantId,
@@ -20,5 +24,6 @@ public sealed record GitOperationReceipt(
     string? Blocker,
     bool Changed,
     long PlanRevision,
-    GitLifecycleEffect? Lifecycle
+    GitLifecycleEffect? Lifecycle,
+    [property: BsonDefaultValue(null)] long? RefusedInventoryRevision
 ) : ITenantOwned;
