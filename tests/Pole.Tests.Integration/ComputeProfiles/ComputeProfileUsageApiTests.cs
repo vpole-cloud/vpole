@@ -3,17 +3,13 @@
 
 using System.Net;
 using System.Text.Json;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.ComputeProfiles.Application.Endpoints;
 using Pole.Features.ComputeProfiles.Domain;
-using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Tests.Integration.Http;
 using Pole.Tests.Integration.Infrastructure;
-using Pole.Workloads;
 using Xunit;
 
 namespace Pole.Tests.Integration.ComputeProfiles;
@@ -28,19 +24,12 @@ public sealed class ComputeProfileUsageApiTests(
     private const string OtherProfileId = "507f1f77bcf86cd7994390a2";
     private const string FirstTenant = "507f1f77bcf86cd7994390b1";
     private const string SecondTenant = "507f1f77bcf86cd7994390b2";
-    private static readonly string KeptRedis = ObjectId.GenerateNewId().ToString();
 
     public override async Task InitializeAsync()
     {
         await base.InitializeAsync();
         await Fixture.Database.GetCollection<ComputeProfile>("ComputeProfiles")
             .InsertOneAsync(ComputeProfileTestData.CreateProfile(TestData.DefaultDeploymentTargetId, id: ProfileId));
-    }
-
-    protected override void ConfigureTestServices(IServiceCollection services)
-    {
-        services.RemoveAll<IDeletedResourceFinder>();
-        services.AddSingleton<IDeletedResourceFinder>(new KeptRedisFinder());
     }
 
     [Fact]
@@ -52,7 +41,7 @@ public sealed class ComputeProfileUsageApiTests(
             // The same resource on another target is still one resource.
             Placement(FirstTenant, "pole/web-service", spread),
             Placement(FirstTenant, "pole/postgresql", ObjectId.GenerateNewId().ToString()),
-            Placement(SecondTenant, "pole/redis", KeptRedis),
+            Placement(SecondTenant, "pole/redis", ObjectId.GenerateNewId().ToString()),
             Placement(
                 SecondTenant,
                 "pole/web-service",
@@ -72,7 +61,7 @@ public sealed class ComputeProfileUsageApiTests(
             ["deletedResources", "resources", "tenants"],
             body.EnumerateObject().Select(property => property.Name).Order());
         Assert.Equal(
-            new ComputeProfileUsageDto(Resources: 4, Tenants: 2, DeletedResources: 2),
+            new ComputeProfileUsageDto(Resources: 4, Tenants: 2, DeletedResources: 1),
             body.Deserialize<ComputeProfileUsageDto>(JsonSerializerOptions.Web));
     }
 
@@ -128,14 +117,4 @@ public sealed class ComputeProfileUsageApiTests(
             ["Compute"] = new BsonDocument { ["ComputeProfileId"] = ObjectId.Parse(profileId) },
         },
     };
-
-    private sealed class KeptRedisFinder : IDeletedResourceFinder
-    {
-        public ResourceTypeId ResourceType { get; } = ResourceTypeId.Create("pole/redis");
-
-        public Task<IReadOnlyCollection<string>> FindAsync(
-            IReadOnlyCollection<string> resourceIds,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyCollection<string>>([.. resourceIds.Where(id => id == KeptRedis)]);
-    }
 }

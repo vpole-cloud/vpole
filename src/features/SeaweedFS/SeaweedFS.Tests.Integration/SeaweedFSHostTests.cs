@@ -174,19 +174,22 @@ public sealed class SeaweedFSHostTests(
         Assert.Equal((bucket.Id, 3L, SeaweedFSLifecycleState.Active), (listed.Id, listed.Revision, listed.Lifecycle));
 
         // Tags and three bucket changes each advanced the instance revision.
+        var usage = await ComputeUsageAsync(instance[Route.Length..]);
         using var deleted = await SeaweedFSTestCase.DeleteAsync(client, "seaweedfs-main");
         Assert.Equal(HttpStatusCode.Accepted, deleted.StatusCode);
         using var closed = await client.GetAsync(instance);
         var deleting = await ReadInstanceAsync(closed);
         Assert.Equal((SeaweedFSLifecycleState.Deleting, 7L), (deleting.Lifecycle, deleting.Revision));
-        // Its placement still uses the compute profile, and only its owner knows that it is deleted.
-        Assert.Equal([deleting.Id], await FindDeletedAsync(deleting.Id));
+        // It is kept for a while and still uses its compute profile.
+        Assert.Equal(
+            usage with { DeletedResources = usage.DeletedResources + 1 },
+            await ComputeUsageAsync(deleting.Id));
         using var restored = await SeaweedFSTestCase.RestoreAsync(client, "seaweedfs-main");
         Assert.Equal(HttpStatusCode.Accepted, restored.StatusCode);
         using var read = await client.GetAsync(instance);
         var current = await ReadInstanceAsync(read);
         Assert.Equal((SeaweedFSLifecycleState.Active, 8L), (current.Lifecycle, current.Revision));
-        Assert.Empty(await FindDeletedAsync(deleting.Id));
+        Assert.Equal(usage, await ComputeUsageAsync(deleting.Id));
         Assert.Equal(["blue"], current.Tags);
         using var list = await client.GetAsync(Route + "?search=seaweed&pageSize=5");
         Assert.Single((await SeaweedFSTestCase.ReadAsync<ListSeaweedFSOutcome>(list, HttpStatusCode.OK)).Items);
@@ -264,13 +267,13 @@ public sealed class SeaweedFSHostTests(
         return request;
     }
 
-    private async Task<IReadOnlyCollection<string>> FindDeletedAsync(string serviceId)
+    private async Task<ComputeProfileUsage> ComputeUsageAsync(string serviceId)
     {
-        using var scope = Case.Host.Services.CreateScope();
-        var finder = Assert.Single(
-            scope.ServiceProvider.GetServices<IDeletedResourceFinder>(),
-            finder => finder.ResourceType == SeaweedFSResourceDeployment.ResourceType);
-        return await finder.FindAsync([serviceId, ObjectId.GenerateNewId().ToString()]);
+        var deployment = await Case.Collection<ResourceDeployment>("ResourceDeployments")
+            .Find(item => item.ResourceId == serviceId)
+            .FirstAsync();
+        return await Case.Service<CountComputeProfileUsage>()(
+            deployment.ResolvedPlacement.Compute.ComputeProfileId);
     }
 
     private static Task<SeaweedFSServiceDto> ReadInstanceAsync(HttpResponseMessage response) =>
