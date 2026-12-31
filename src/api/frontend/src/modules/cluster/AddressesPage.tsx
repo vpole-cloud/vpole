@@ -252,7 +252,6 @@ function AddressesForm({ cluster }: { cluster: Cluster }) {
               </Field>
             )}
           </div>
-          {conflict('pods')}
           <Button
             variant="link"
             onClick={() => changePods({ source: draft.source === 'Pod' ? 'Cidr' : 'Pod' })}
@@ -261,6 +260,7 @@ function AddressesForm({ cluster }: { cluster: Cluster }) {
               ? 'Use an address range (CIDR) instead'
               : 'Use the labels of the pods instead'}
           </Button>
+          {conflict('pods')}
         </section>
       </fieldset>
       <div className="row-actions">
