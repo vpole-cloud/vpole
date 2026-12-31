@@ -946,6 +946,41 @@ it('names the connections that a restore could not bring back', async () => {
   expect(text()).not.toContain('It is restored without')
 })
 
+it.each([
+  ['a running service', 1, kept, 'DeletedStopping'],
+  ['a service that never ran', 0, kept, 'DeletedStopping'],
+  [
+    'an erasure that waits for the next check',
+    1,
+    { ...kept, deletionDeadlineUtc: '2026-01-02T00:00:00Z' },
+    'DeletingStopping',
+  ],
+])('shows the stop of %s in the list and on the page', async (_, applied, lifecycle, status) => {
+  Object.assign(redis, lifecycle)
+  Object.assign(redis.placement!, {
+    status: 'Pending',
+    observedGeneration: applied,
+    desiredGeneration: 2,
+  })
+  await render()
+  expect(container.querySelector('.resource-status')?.textContent).toBe(status)
+  await click('orders')
+  expect(container.querySelector('.resource-status')?.textContent).toBe(status)
+})
+
+it.each([true, false])('asks for no endpoints of a deleted service: %s', async (gone) => {
+  if (gone) Object.assign(redis, kept)
+  await open()
+  const details = [...container.querySelectorAll('summary')].find(
+    (summary) => summary.textContent === 'Deployment details',
+  )!
+  await act(async () => details.click())
+  expect(text()).toContain('What Kubernetes reported')
+  expect(
+    fetchMock.mock.calls.some(([url]) => String(url).includes('/resource-connections/endpoints')),
+  ).toBe(!gone)
+})
+
 it('says that Redis can still run until the cluster has confirmed the stop', async () => {
   Object.assign(redis, kept)
   Object.assign(redis.placement!, { status: 'Pending', desiredGeneration: 2 })

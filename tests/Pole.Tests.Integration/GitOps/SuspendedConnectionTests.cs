@@ -429,7 +429,6 @@ public sealed class SuspendedConnectionTests(
             endpoint: s3
           """);
 
-    /// <summary>A web service that is connected to the instance of the user.</summary>
     private async Task<(WebService Source, WebService Destination)> ConnectedServicesAsync(
         string destinationGroup = "objects")
     {

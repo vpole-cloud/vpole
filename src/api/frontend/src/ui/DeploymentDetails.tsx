@@ -10,6 +10,7 @@ import { useAppServices } from '../shell/AppContext'
 import type { ResourcePlacement } from '../types'
 import { deploymentStatus, isUnsettled } from '../modules/operations/deploymentStatus'
 import type { ObservedPods } from '../modules/operations/useObservedPods'
+import { isDeleted } from './deletion/retention'
 import { Facts, type Fact } from './Facts'
 import { ResourceEndpoints } from './ResourceEndpoints'
 import { ObservedPodDetails } from './ResourceHealth'
@@ -17,7 +18,7 @@ import { ObservedPodDetails } from './ResourceHealth'
 /** How a resource with a disk is deployed. Mount it only while it is open: it needs more reads. */
 export function DeploymentDetails({
   resourceType,
-  resource: { id, resourceGroupId, revision, placement, storageProfileId },
+  resource: { id, lifecycle, resourceGroupId, revision, placement, storageProfileId },
   what,
   operator,
   pods,
@@ -26,6 +27,7 @@ export function DeploymentDetails({
   resourceType: string
   resource: {
     id: string
+    lifecycle: string
     resourceGroupId: string
     revision: number
     placement: ResourcePlacement
@@ -101,7 +103,10 @@ export function DeploymentDetails({
         </p>
         <ObservedPodDetails pods={pods} retry />
       </section>
-      <ResourceEndpoints resourceType={resourceType} resourceId={id} live />
+      {/* The server publishes no endpoints of a deleted resource. */}
+      {!isDeleted({ lifecycle }) && (
+        <ResourceEndpoints resourceType={resourceType} resourceId={id} live />
+      )}
     </>
   )
 }

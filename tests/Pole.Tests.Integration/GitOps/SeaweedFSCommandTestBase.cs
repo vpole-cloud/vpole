@@ -136,6 +136,7 @@ public abstract class SeaweedFSCommandTestBase(
         return await WebServices.Find(item => item.Id == created.WebServiceId).SingleAsync();
     }
 
+    /// <summary>A web service that is connected to the instance of the user.</summary>
     private protected async Task<WebService> ConnectedServiceAsync()
     {
         await ApplyGroupsAsync();

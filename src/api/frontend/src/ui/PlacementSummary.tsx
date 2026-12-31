@@ -107,8 +107,9 @@ export function ResourceStatus({
         )}
       {placement ? (
         stopsWhenDeleted &&
-        lifecycle === 'Deleted' &&
-        deploymentStatus(placement).label === 'Updating' ? (
+        deleted &&
+        // It is "Creating" when the service was deleted before its first deployment ended.
+        ['Creating', 'Updating'].includes(deploymentStatus(placement).label) ? (
           <StatusBadge data-testid="deployment-status" tone="info">
             Stopping
           </StatusBadge>
