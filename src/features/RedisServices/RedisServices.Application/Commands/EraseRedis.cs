@@ -14,6 +14,7 @@ using Pole.Features.RedisServices.Application.Mongo;
 using Pole.Features.RedisServices.Application.Services;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Mediator;
 
 namespace Pole.Features.RedisServices.Application.Commands;
@@ -39,6 +40,7 @@ internal sealed class EraseRedisHandler(
     LoadRedisByName loadRedis,
     ReloadRedis reloadRedis,
     LoadResourceDeployment loadPlacement,
+    RecordResourceRetention recordRetention,
     StoreOutboxWrites storeOutboxWrites,
     IGitLifecycleCleanupProofRecorder cleanupProofs,
     RedisCommandTransaction transaction,
@@ -85,6 +87,14 @@ internal sealed class EraseRedisHandler(
                         cancellationToken: token)).ModifiedCount != 1)
                     return Changed();
                 await cleanupProofs.RecordDeletionStepAsync(current, erased, session, token);
+                await recordRetention(
+                    new RecordResourceRetentionRequest(
+                        erased.TenantId,
+                        RedisResourceDeployment.ResourceType,
+                        erased.Id,
+                        ((DeletingRedisLifecycle)erased.Lifecycle).DeletionDeadlineUtc),
+                    session,
+                    token);
                 await storeOutboxWrites(session, [OutboxWrite.Create(current.ToUpdateEvent(erased))], token);
                 return new PlacedRedis(erased, placement, RedisAudit.Entry(erased, RedisAudit.ErasureRequested));
             },

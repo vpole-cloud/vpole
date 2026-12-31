@@ -230,7 +230,16 @@ export const tenantReads = (
   const registrationsOf = (groupId: string) =>
     registered
       .filter((item) => item.resource.resourceGroupId === groupId)
-      .map((item) => registration(item.type, item.resource, item.placements[0]))
+      .map(({ type, resource, placements }) =>
+        registration(
+          type,
+          resource,
+          placements[0],
+          'deletionDeadlineUtc' in resource
+            ? (resource.deletionDeadlineUtc as string | null)
+            : null,
+        ),
+      )
   const counted = listed.groups.map((group) => ({
     ...group,
     resourceCount: registrationsOf(group.id).length,

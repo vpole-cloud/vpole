@@ -36,6 +36,7 @@ import { ServiceTelemetry } from '../telemetry/ServiceTelemetry'
 import { ServiceTelemetryForm } from '../telemetry/ServiceTelemetryForm'
 import { useDeploymentRetry } from '../operations/useDeploymentRetry'
 import { useObservedPods, type ObservedPods } from '../operations/useObservedPods'
+import { isClosing } from './closing'
 import { BucketList } from './BucketList'
 import { BucketPage } from './BucketPage'
 import { lifecycleLabel } from '../../ui/deletion/retention'
@@ -266,6 +267,11 @@ function Instance({
     : []
   const canConfigure = canEditDesiredConfiguration(can.write, gitOps) && active && Boolean(deployed)
   const failure = mutation.error instanceof Error ? mutation.error.message : null
+  const state = lifecycleLabel(instance, now)
+  const stopping = state === 'Deleted' && Boolean(deployed && isClosing(deployed.placement))
+  // The server observes the generation of the deletion when the cluster has confirmed it.
+  const unconfirmed =
+    deployed && deployed.placement.observedGeneration < deployed.placement.desiredGeneration
   const telemetry = {
     resourceType: seaweedFSType,
     resourceId: id,
@@ -293,7 +299,9 @@ function Instance({
       }
       status={
         <ResourceStatus
-          lifecycle={lifecycleLabel(instance, now)}
+          stopsWhenDeleted
+          stopping={isClosing}
+          lifecycle={state}
           placement={instance.placement}
           observed={retained ? null : deployed?.pods.current}
         />
@@ -341,6 +349,11 @@ function Instance({
             item={instance}
             busy={mutation.busy}
             comesBack="the same files, buckets, keys and address, and opens its connections again"
+            unfinished={
+              unconfirmed
+                ? 'Its S3 address is still closing. While its cluster is disabled or cannot be reached, it can stay open.'
+                : undefined
+            }
             onRestore={canRestore ? () => endRetention(restore, instance) : undefined}
             onErase={
               canErase
@@ -351,7 +364,7 @@ function Instance({
                 : undefined
             }
           />
-          {deployed && (
+          {deployed && !stopping && (
             <PlacementFailure
               placement={deployed.placement}
               newAttempt={

@@ -44,6 +44,7 @@ const mailer = webService('svc-mailer', group, {
   }),
 })
 const orders = postgresCluster('pg-orders', group, { name: 'orders' })
+const cache = { id: 'redis-cache', name: 'cache' }
 const address = `/resource-groups/${group.id}`
 const read = `/api/v1${address}`
 const scope = defaultIsolationScope(group)
@@ -126,6 +127,73 @@ for (const theme of ['light', 'dark'] as const)
         if (path.startsWith(address)) await expectSelectedSectionVisible(page)
       }
     })
+
+for (const theme of ['light', 'dark'] as const)
+  test(`a group says which resources are deleted, and that their connections wait, in the ${theme} theme`, async ({
+    page,
+    api,
+  }) => {
+    await useTheme(page, theme)
+    shop(api)
+    const closing = {
+      ...orders.placement,
+      status: 'Failed',
+      failureCode: 'SeaweedFSAccessClosing',
+      failedAttempts: 1,
+      retryable: true,
+    }
+    api.on('GET', `${read}/resources`, (request) => ({
+      body: pageOf(request, [
+        registration('pole/postgresql', orders, closing, '2099-01-06T10:00:00Z'),
+        registration('pole/redis', cache, orders.placement, '2026-01-01T00:00:00Z'),
+        registration('pole/web-service', checkout, checkout.placement),
+      ]),
+    }))
+    api.on('GET', `${read}/connections`, (request) => ({
+      body: pageOf(request, [connection(checkout, 'Suspended')]),
+    }))
+    await page.goto(address)
+    const main = page.getByRole('main')
+    await expect(main.getByRole('link', { name: /^orders/ })).toHaveAccessibleName(/Deleted/)
+    await expect(main.getByRole('link', { name: /^cache/ })).toHaveAccessibleName(
+      /Deleted, its data is being erased/,
+    )
+    await expect(main).toContainText('All connections are suspended')
+    await expect(main.getByRole('region', { name: 'Needs attention' })).toHaveCount(0)
+    for (const viewport of [desktop, mobile]) {
+      await page.setViewportSize(viewport)
+      await expectFitsViewport(page)
+      await expectReadableText(main)
+    }
+    await page.goto(`${address}/resources`)
+    await expect(main.getByTestId(`resource-row-${orders.id}`)).toContainText('Deleted')
+    await expectFitsViewport(page)
+    await expectReadableText(main)
+
+    // After five attempts this is more than a wait.
+    api.on('GET', `${read}/resources`, (request) => ({
+      body: pageOf(request, [
+        registration(
+          'pole/seaweedfs',
+          orders,
+          { ...closing, failedAttempts: 5 },
+          '2099-01-06T10:00:00Z',
+        ),
+      ]),
+    }))
+    for (const [path, text] of [
+      [`${address}/resources`, 'Deleted, not stopped'],
+      [address, 'orders is deleted, but its S3 address is still open'],
+    ] as const) {
+      await page.goto(path)
+      await expect(main).toContainText(text)
+      for (const viewport of [desktop, mobile]) {
+        await page.setViewportSize(viewport)
+        await expectFitsViewport(page)
+        await expectReadableText(main)
+      }
+    }
+  })
 
 test('a group opens from the list with the keyboard, and its map leads to a resource', async ({
   page,

@@ -20522,7 +20522,8 @@
           "owningPluginId",
           "createdAtUtc",
           "updatedAtUtc",
-          "deployment"
+          "deployment",
+          "keptUntilUtc"
         ],
         "type": "object",
         "properties": {
@@ -20561,6 +20562,10 @@
                 "$ref": "#/components/schemas/ResourceDeploymentStateDto"
               }
             ]
+          },
+          "keptUntilUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
           }
         }
       },

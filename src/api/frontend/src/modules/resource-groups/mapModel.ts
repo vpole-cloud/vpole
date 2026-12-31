@@ -20,6 +20,8 @@ export interface GroupItem {
   href: string | null
   /** Null when the state could not be read. */
   status: Pick<DeploymentStatus, 'label' | 'tone'> | null
+  /** Its owner deleted it and still keeps its data. */
+  deleted?: boolean
   /** The name of its group, when it is another one. Its state is not read. */
   otherGroup?: string
 }

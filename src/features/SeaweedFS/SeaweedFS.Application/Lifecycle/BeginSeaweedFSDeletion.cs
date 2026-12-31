@@ -41,6 +41,7 @@ internal sealed class MongoBeginSeaweedFSDeletion(
     IMongoCollection<SeaweedFSService> services,
     FenceRegisteredResource fenceRegisteredResource,
     CascadeConnectionsForResourceDeletion cascadeConnections,
+    RecordResourceRetention recordRetention,
     StoreOutboxWrites storeOutboxWrites,
     IGitOwnership git
 )
@@ -60,6 +61,7 @@ internal sealed class MongoBeginSeaweedFSDeletion(
                 cancellationToken))
             return new SeaweedFSGitOwnedConfiguration(current.Id);
 
+        var keptUntil = ((DeletingSeaweedFSLifecycle)replacement.Lifecycle).DeletionDeadlineUtc;
         // A new connection writes the registration too, so none appears between the cascade and the commit.
         if (await fenceRegisteredResource(
                 new FenceRegisteredResourceRequest(
@@ -76,7 +78,7 @@ internal sealed class MongoBeginSeaweedFSDeletion(
                     SeaweedFSResourceDeployment.ResourceType,
                     current.Id,
                     reviewedConnections,
-                    ((DeletingSeaweedFSLifecycle)replacement.Lifecycle).DeletionDeadlineUtc),
+                    keptUntil),
                 session,
                 cancellationToken) is ResourceConnectionCascadeConflict)
             return new SeaweedFSUpdateConflict(current.Id);
@@ -85,6 +87,14 @@ internal sealed class MongoBeginSeaweedFSDeletion(
         if (replaced.ModifiedCount != 1)
             return new SeaweedFSUpdateConflict(current.Id);
 
+        await recordRetention(
+            new RecordResourceRetentionRequest(
+                current.TenantId,
+                SeaweedFSResourceDeployment.ResourceType,
+                current.Id,
+                keptUntil),
+            session,
+            cancellationToken);
         await storeOutboxWrites(
             session,
             [SeaweedFSInstanceChanges.Changed(replacement, SeaweedFSChangeOperations.Deleted, null)],

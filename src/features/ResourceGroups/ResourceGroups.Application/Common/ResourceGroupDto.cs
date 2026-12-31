@@ -27,6 +27,9 @@ public sealed record ResourceGroupDto(
 ///     How far the configuration of this resource reached its cluster. Null when it has no deployment or several,
 ///     and when the caller may not read deployments in this group.
 /// </param>
+/// <param name="KeptUntilUtc">
+///     Set for a deleted resource: until when its data is kept. After this time vPole is erasing the data.
+/// </param>
 public sealed record ResourceRegistrationDto(
     string RegistrationId,
     string ResourceId,
@@ -36,5 +39,6 @@ public sealed record ResourceRegistrationDto(
     string? OwningPluginId,
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc,
-    ResourceDeploymentStateDto? Deployment
+    ResourceDeploymentStateDto? Deployment,
+    DateTime? KeptUntilUtc
 );

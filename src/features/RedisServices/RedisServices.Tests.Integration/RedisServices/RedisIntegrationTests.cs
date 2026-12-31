@@ -653,6 +653,9 @@ public sealed class RedisIntegrationTests(
         var createResult = await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name));
         var created = createResult.AssertSuccess();
 
+        const string updated = "pole.redis/v1/redis-service-updated";
+        var before = await DbContext.CountOutboxMessagesAsync(updated);
+
         var deleteResult = await Mediator.Send(RedisTestData.DeleteRedis());
 
         var response = deleteResult.AssertSuccess();
@@ -665,6 +668,8 @@ public sealed class RedisIntegrationTests(
             await DbContext.CountOutboxMessagesAsync(
                 "pole.resource-deployments/v1/resource-deployment-deletion-requested"));
         Assert.Equal(0L, await DbContext.CountOutboxMessagesAsync("pole.redis/v1/redis-service-deleted"));
+        // Open pages and the search hear of it even while the placement waits for its namespace.
+        Assert.Equal(before + 1, await DbContext.CountOutboxMessagesAsync(updated));
     }
 
     [Fact]

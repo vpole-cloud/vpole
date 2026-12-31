@@ -37,6 +37,8 @@ export interface ResourceRegistration {
   updatedAtUtc: string
   /** Null without a deployment or with several, and for a reader who may not see deployments of the group. */
   deployment: ResourceDeploymentState | null
+  /** Until when the data of a deleted resource is kept. After this time vPole is erasing it. */
+  keptUntilUtc: string | null
 }
 
 /** How far the configuration of a resource reached its cluster. */

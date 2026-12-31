@@ -373,6 +373,38 @@ it('shows no state of the pods for an instance that waits for its deletion', asy
   expect(container.textContent).not.toMatch(/Starting|pods are ready|S3 address/)
 })
 
+it.each([
+  ['SeaweedFSAccessClosing', 1, 'DeletedStopping', false],
+  // An attempt that runs has no code.
+  [null, 9, 'DeletedStopping', false],
+  ['TargetUnavailable', 9, 'DeletedRetrying', true],
+  // Deleted before its first deployment ended.
+  [null, 0, 'DeletedStopping', false, 0],
+])(
+  'tells a closing S3 address from a failure: %s after %i attempts',
+  async (failureCode, failedAttempts, status, failed, observedGeneration = 1) => {
+    instanceOverride = {
+      placement: {
+        ...deployed,
+        status: failureCode ? 'Failed' : 'Reconciling',
+        failureCode,
+        failedAttempts,
+        retryable: true,
+        observedGeneration,
+        desiredGeneration: 2,
+      },
+      lifecycle: 'Deleting',
+      deletionRequestedAtUtc: deletedAt,
+      deletionDeadlineUtc: new Date(Date.now() + 60_000).toISOString(),
+    }
+    await render('Owner', '/seaweedfs/instance')
+    expect(container.querySelector('.resource-status')?.textContent).toBe(status)
+    expect(container.textContent!.includes('The last attempt failed')).toBe(failed)
+    expect(container.textContent).toContain('Its S3 address is still closing.')
+    expect(container.textContent).not.toContain('Nobody can reach it')
+  },
+)
+
 it('links the PostgreSQL cluster with the metadata also when the reader may not see it', async () => {
   instanceOverride = {
     placement: deployed,

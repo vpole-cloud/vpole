@@ -38,5 +38,6 @@ public static class ResourceGroupExtensions
         registration.OwningPluginId,
         registration.CreatedAtUtc,
         registration.UpdatedAtUtc,
-        deployment);
+        deployment,
+        registration.KeptUntilUtc);
 }

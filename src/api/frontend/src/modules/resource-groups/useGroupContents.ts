@@ -101,6 +101,7 @@ export function useGroupContents(groupId: string, section: string) {
   const items: GroupItem[] = registered.map((resource) => ({
     ...describe(resource.resourceTypeId, resource.resourceId, resource.displayName),
     status: states.statusOf(resource),
+    deleted: Boolean(resource.keptUntilUtc),
   }))
   const own = new Set(items.map((item) => item.key))
   const elsewhere = new Map<string, GroupItem>()
@@ -162,6 +163,9 @@ export function useGroupContents(groupId: string, section: string) {
     resources,
     connections,
     states,
+    suspendedConnections: (connections.resource?.items ?? []).filter(
+      ({ status }) => status === 'Suspended',
+    ).length,
     connectionTotal: connections.resource?.totalCount ?? 0,
     /** Resources that run, with those of other groups that they are connected to. */
     onMap,
@@ -183,7 +187,7 @@ const openAction = (item?: GroupItem) =>
 function explain(
   name: string,
   status: DeploymentStatus,
-  { deployment, resourceTypeId }: ResourceRegistration,
+  { deployment, keptUntilUtc, resourceTypeId }: ResourceRegistration,
   pods: readonly ObservedWorkloadPod[],
 ) {
   if (status.label === 'Not ready') {
@@ -199,11 +203,26 @@ function explain(
   const next = deployment?.retryNotBeforeUtc
     ? `tries again at ${shortTime(deployment.retryNotBeforeUtc)}`
     : 'keeps trying'
+  // An attempt that runs has no code.
+  const code = deployment?.failureCode ?? 'SeaweedFSAccessClosing'
+  if (
+    keptUntilUtc &&
+    resourceTypeId === 'pole/seaweedfs' &&
+    deployment?.desiredOperation === 'Apply' &&
+    status.kind === 'retrying' &&
+    code === 'SeaweedFSAccessClosing'
+  )
+    return {
+      title: `${name} is deleted, but its S3 address is still open`,
+      text: `Its gateway has not stopped yet, so applications may still reach its data. vPole ${next}.`,
+    }
   return {
     title:
       deployment?.desiredOperation === 'Delete'
         ? `${name} could not be deleted`
-        : `The last change of ${name} was not deployed`,
+        : keptUntilUtc
+          ? `${name} is deleted, but it could not be stopped`
+          : `The last change of ${name} was not deployed`,
     text: `Reason: ${deployment?.failureCode ?? 'not known'}. vPole ${status.kind === 'retrying' ? next : 'does not try again by itself'}.`,
   }
 }

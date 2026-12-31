@@ -4,6 +4,7 @@
 using MongoDB.Driver;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
+using Pole.Features.Outbox.Contracts;
 using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.RedisServices.Application.Declarations;
 using Pole.Features.RedisServices.Application.Mongo;
@@ -45,9 +46,11 @@ public delegate Task<BeginRedisDeletionOutcome> BeginRedisDeletion(
 internal sealed class MongoBeginRedisDeletion(
     FenceRegisteredResource fenceRegisteredResource,
     CascadeConnectionsForResourceDeletion cascadeConnections,
+    RecordResourceRetention recordRetention,
     IMongoCollection<Redis> redisServices,
     IGitOwnership git,
-    EnsureConsumerSecretBindingRemoval ensureBindingsRemovable
+    EnsureConsumerSecretBindingRemoval ensureBindingsRemovable,
+    StoreOutboxWrites storeOutboxWrites
 )
 {
     public async Task<BeginRedisDeletionOutcome> InvokeAsync(
@@ -78,6 +81,7 @@ internal sealed class MongoBeginRedisDeletion(
         if (bindings is ConsumerSecretBindingDeletionChanged)
             return new RedisDeletionConflict(current.Id);
 
+        var keptUntil = ((DeletingRedisLifecycle)replacement.Lifecycle).DeletionDeadlineUtc;
         var registration = await fenceRegisteredResource(
             new FenceRegisteredResourceRequest(
                 TenantId: current.TenantId,
@@ -93,7 +97,7 @@ internal sealed class MongoBeginRedisDeletion(
                 ResourceType: RedisResourceDeployment.ResourceType,
                 ResourceId: current.Id,
                 ReviewedConnections: request.ReviewedConnections,
-                RestorableUntilUtc: ((DeletingRedisLifecycle)replacement.Lifecycle).DeletionDeadlineUtc),
+                RestorableUntilUtc: keptUntil),
             session: session,
             cancellationToken: cancellationToken);
         var cascadeConflict = cascade switch
@@ -109,6 +113,19 @@ internal sealed class MongoBeginRedisDeletion(
             RedisFilters.AtPlanningVersion(current),
             replacement,
             cancellationToken: cancellationToken);
-        return replace.ModifiedCount == 1 ? new RedisDeletionStarted() : new RedisDeletionConflict(current.Id);
+        if (replace.ModifiedCount != 1)
+            return new RedisDeletionConflict(current.Id);
+
+        await recordRetention(
+            new RecordResourceRetentionRequest(
+                current.TenantId,
+                RedisResourceDeployment.ResourceType,
+                current.Id,
+                keptUntil),
+            session,
+            cancellationToken);
+        // A placement that still waits for its namespace publishes nothing on a stop.
+        await storeOutboxWrites(session, [OutboxWrite.Create(current.ToUpdateEvent(replacement))], cancellationToken);
+        return new RedisDeletionStarted();
     }
 }
