@@ -430,11 +430,11 @@ public sealed partial class FunctionCallDuringScaleDownTests(
                 spec,
                 [],
                 DateTimeOffset.UtcNow);
-            // The coordinators of all tests live in one silo.
+            // The coordinators of all tests live in one silo, and an app has one rate limit.
             var revision = created.Revision with
             {
                 Id = Guid.NewGuid().ToString("N")[..24],
-                FunctionAppId = "507f1f77bcf86cd799439011",
+                FunctionAppId = Guid.NewGuid().ToString("N")[..24],
                 Status = new ActiveFunctionRevisionStatus(DateTimeOffset.UtcNow),
             };
             var app = created.FunctionApp with

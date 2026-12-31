@@ -122,11 +122,11 @@ public sealed partial class FunctionCallDuringScaleDownTests
         var onServer = function.PendingCalls.GetSnapshot($"{app.TenantId}/{app.Id}/{revision.Id}");
         Assert.Equal((calls, bytes), (onServer.Requests, onServer.Bytes));
 
-        // The coordinator hears about the end of a refused call after the caller has the answer.
+        // The coordinator hears about a call later than this server, and about its end after the caller has the answer.
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var key = new FunctionRevisionCoordinationKey(app.TenantId, app.Id, revision.Id);
         var everywhere = (await silo.Client.GetSnapshotAsync(key, timeout.Token)).Admissions;
-        while (everywhere.Requests > calls)
+        while (everywhere.Requests != calls)
         {
             await Task.Delay(20, timeout.Token);
             everywhere = (await silo.Client.GetSnapshotAsync(key, timeout.Token)).Admissions;
