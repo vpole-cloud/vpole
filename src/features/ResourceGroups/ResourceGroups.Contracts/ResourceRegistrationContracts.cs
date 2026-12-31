@@ -12,6 +12,10 @@ public sealed record ResourceRegistrationDescriptor(
     string DisplayName
 );
 
+/// <param name="KeptUntilUtc">
+///     Until when the data of the deleted resource is kept, or null. Only the reads set it: a deletion must not change
+///     what an approved plan compares.
+/// </param>
 public sealed record RegisteredResource(
     string RegistrationId,
     string TenantId,
@@ -21,7 +25,8 @@ public sealed record RegisteredResource(
     string DisplayName,
     string? OwningPluginId,
     DateTime CreatedAtUtc,
-    DateTime UpdatedAtUtc
+    DateTime UpdatedAtUtc,
+    DateTime? KeptUntilUtc = null
 );
 
 public sealed record ResourceRegistrationResourceGroupNotFound(

@@ -130,7 +130,6 @@ public sealed class ResourceDeploymentBoundaryArchitectureTests
             typeof(IResourceDeploymentAdapter), typeof(IResourceDeploymentObserver),
             typeof(IResourceDeploymentDiagnosticsProvider),
             typeof(IResourceDeploymentObservationChangeSource), typeof(IResourceDeploymentBoundObserver),
-            typeof(IDeletedResourceFinder),
         ];
         Assert.Equal(providerStrategies.OrderBy(type => type.FullName), interfaces.OrderBy(type => type.FullName));
     }
