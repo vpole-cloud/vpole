@@ -6,6 +6,7 @@ using System.Collections.Immutable;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using k8s.Models;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -352,6 +353,44 @@ public sealed class FunctionInvocationDispatcherTests(
         Assert.Equal(Now.AddSeconds(1), persisted.NextAttemptAtUtc);
         Assert.Empty(agent.ReservedEndpoints);
         Assert.Single(admission.ReleaseRequests);
+    }
+
+    [Fact]
+    public async Task Run_that_could_not_start_the_function_keeps_the_reason()
+    {
+        var subject = CreateSubject();
+        var invocation = CreateInvocation(subject);
+        await InsertAsync(subject, invocation);
+
+        await CreateDispatcher(
+                new RecordingAgentClient(),
+                endpoints: [],
+                activator: new FailingActivator(new FunctionActivationTimedOut("Too late.", "ErrImagePull")))
+            .RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(
+            new FunctionInvocationError("activation_failed", "Too late.", Retryable: true, "ErrImagePull"),
+            (await LoadAsync(invocation)).Error);
+    }
+
+    /// <summary>The console trusts the reason, so the container must not be able to choose it.</summary>
+    [Fact]
+    public async Task Container_can_choose_the_code_and_the_message_but_not_the_reason()
+    {
+        var subject = CreateSubject();
+        var invocation = CreateInvocation(subject);
+        await InsertAsync(subject, invocation);
+        // The answer goes through the JSON of the protocol, as it does from a real container.
+        var failure = JsonSerializer.Deserialize<FunctionAttemptFailure>(
+            """{"code":"activation_failed","message":"My words.","origin":"user","reason":"ErrImagePull"}""",
+            PoleFunctionProtocolJson.CreateOptions())!;
+
+        await CreateDispatcher(CreateFailingAgent(Now.AddSeconds(2), failure: failure))
+            .RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(
+            new FunctionInvocationError("activation_failed", "My words.", Retryable: true, Reason: null),
+            (await LoadAsync(invocation)).Error);
     }
 
     [Theory]
@@ -1403,7 +1442,10 @@ public sealed class FunctionInvocationDispatcherTests(
                                 Retryable: true))),
     };
 
-    private static RecordingAgentClient CreateFailingAgent(DateTimeOffset completedAtUtc, Action? run = null) => new()
+    private static RecordingAgentClient CreateFailingAgent(
+        DateTimeOffset completedAtUtc,
+        Action? run = null,
+        FunctionAttemptFailure? failure = null) => new()
     {
         ObserveHandler = (endpoint, attemptId) =>
         {
@@ -1420,7 +1462,7 @@ public sealed class FunctionInvocationDispatcherTests(
                             completedAtUtc,
                             FunctionAttemptOutcome.RetryableFailure,
                             Result: null,
-                            Failure: new FunctionAttemptFailure(
+                            Failure: failure ?? new FunctionAttemptFailure(
                                 "dependency_busy",
                                 "Try again.",
                                 FunctionFailureOrigin.User))),

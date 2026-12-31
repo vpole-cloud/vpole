@@ -22,7 +22,7 @@ const releasesOf = `/api/v1/function-apps/${id}/revisions`
 const starting = { type: 'provisioning', startFailures: null } as const
 const failed = {
   type: 'failed',
-  failure: { code: 'readiness', message: 'The container answered nothing.' },
+  failure: { code: 'readiness', message: 'The container answered nothing.', reason: null },
 } as const
 const release = (number: number, status?: Release['status']) =>
   functionRelease(id, number, Object.values(shopHandlers), status, { image: { tag: '1.4.0' } })

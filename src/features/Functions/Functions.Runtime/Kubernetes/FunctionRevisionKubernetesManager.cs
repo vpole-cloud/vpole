@@ -55,8 +55,11 @@ public interface IFunctionRevisionKubernetesManager
         FunctionRevisionInKubernetes revision,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Only for the message of a failed start, so false also when there is no answer.</summary>
-    Task<bool> IsWaitingForNetworkPolicyAsync(
+    /// <summary>
+    ///     Why no instance is ready, as one of <see cref="FunctionStartProblem.Reasons" />. It only explains a failed
+    ///     start, so it is null also when Kubernetes does not answer.
+    /// </summary>
+    Task<string?> ReadStartProblemAsync(
         FunctionRevisionInKubernetes revision,
         CancellationToken cancellationToken = default);
 }
@@ -433,7 +436,7 @@ public sealed class FunctionRevisionKubernetesManager(
         }
     }
 
-    public async Task<bool> IsWaitingForNetworkPolicyAsync(
+    public async Task<string?> ReadStartProblemAsync(
         FunctionRevisionInKubernetes revision,
         CancellationToken cancellationToken = default)
     {
@@ -441,18 +444,18 @@ public sealed class FunctionRevisionKubernetesManager(
         {
             var clientResult = await ResolveKubernetesAsync(revision.Placement.DeploymentTargetId, cancellationToken);
             if (clientResult is not IKubernetes kubernetes)
-                return false;
+                return null;
             var pods = await kubernetes.CoreV1.ListNamespacedPodAsync(
                 revision.Namespace,
                 labelSelector: revision.PodSelector,
                 limit: KubernetesWorkloadObservation.MaximumPods,
                 cancellationToken: cancellationToken);
-            return pods.Items?.Any(NetworkPolicyWait.Holds) == true;
+            return FunctionStartProblem.Find(pods.Items ?? []);
         }
         catch (Exception)
         {
-            // The answer only adds a sentence to the message of a failure, so it must never replace that failure.
-            return false;
+            // The answer only explains a failure, so it must never replace that failure.
+            return null;
         }
     }
 

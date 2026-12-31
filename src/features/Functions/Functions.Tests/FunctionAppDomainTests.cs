@@ -246,10 +246,10 @@ public sealed class FunctionAppDomainTests
         var draining = active.Drain(replacedAt);
         Assert.Equal(replacedAt, Assert.IsType<DrainingFunctionRevisionStatus>(draining.Status).DrainingSinceUtc);
         Assert.IsType<RetiredFunctionRevisionStatus>(draining.Retire().Status);
-        var failed = created.Revision.Fail(new FunctionRevisionFailure("startup", "failed"));
+        var failed = created.Revision.Fail(new FunctionRevisionFailure("startup", "failed", Reason: null));
         Assert.IsType<FailedFunctionRevisionStatus>(failed.Status);
         Assert.IsType<FailedFunctionRevisionStatus>(
-            ready.Fail(new FunctionRevisionFailure("promotion", "failed")).Status);
+            ready.Fail(new FunctionRevisionFailure("promotion", "failed", Reason: null)).Status);
         Assert.Throws<InvalidOperationException>(() => active.Activate());
     }
 
@@ -257,7 +257,7 @@ public sealed class FunctionAppDomainTests
     public void Third_failed_check_in_a_row_fails_a_starting_revision()
     {
         var start = DateTimeOffset.Parse("2026-07-17T10:00:00Z");
-        var failure = new FunctionRevisionFailure("kubernetes-apply", "Kubernetes answered HTTP 503.");
+        var failure = new FunctionRevisionFailure("kubernetes-apply", "Kubernetes answered HTTP 503.", Reason: null);
         var revision = FunctionRevision.CreateProvisioning(
             "507f1f77bcf86cd799439012",
             "tenant-1",

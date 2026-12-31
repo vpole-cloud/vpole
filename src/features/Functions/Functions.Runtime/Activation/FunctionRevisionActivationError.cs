@@ -13,8 +13,11 @@ public sealed record FunctionActivationCoordinatorUnavailable(
     string Message
 );
 
+/// <param name="Message">Says only that the time is over.</param>
+/// <param name="Reason">One of <see cref="FunctionStartProblem.Reasons" />, or null when Kubernetes gave none of them.</param>
 public sealed record FunctionActivationTimedOut(
-    string Message
+    string Message,
+    string? Reason = null
 );
 
 public sealed record FunctionActivationScaleRejected(
@@ -36,4 +39,7 @@ public static class FunctionRevisionActivationErrorExtensions
         FunctionActivationTimedOut timedOut => timedOut.Message,
         FunctionActivationScaleRejected rejected => rejected.Error.Message(),
     };
+
+    public static string? Reason(this FunctionRevisionActivationError error) =>
+        error is FunctionActivationTimedOut timedOut ? timedOut.Reason : null;
 }

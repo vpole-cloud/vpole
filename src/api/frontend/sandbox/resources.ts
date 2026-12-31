@@ -515,8 +515,10 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
       {
         type: 'failed',
         failure: {
-          code: 'readiness',
-          message: 'The container answered with status 500 for 60 seconds.',
+          code: 'activation',
+          message:
+            'Function revision did not become ready before the activation deadline (30 seconds).',
+          reason: 'CrashLoopBackOff',
         },
       },
       { createdAtUtc: agoUtc(220) },
@@ -548,6 +550,7 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
             failure: {
               code: 'agent-metadata',
               message: 'The container does not define the handler "payment-event".',
+              reason: null,
             },
           },
           { createdAtUtc: agoUtc(3) },
@@ -580,8 +583,10 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
           {
             type: 'failed',
             failure: {
-              code: 'start-retries-exhausted',
-              message: 'The container exited before it answered. Exit code 1.',
+              code: 'activation',
+              message:
+                'Function revision did not become ready before the activation deadline (30 seconds).',
+              reason: 'ImagePullBackOff',
             },
           },
           {

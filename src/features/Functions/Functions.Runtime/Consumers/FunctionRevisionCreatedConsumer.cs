@@ -119,7 +119,8 @@ public sealed class FunctionRevisionCreatedConsumer(
             pending.RevisionId,
             new FunctionRevisionFailure(
                 "resource-deployment",
-                $"The resource deployment failed and cannot be retried ({message.FailureCode})."),
+                $"The resource deployment failed and cannot be retried ({message.FailureCode}).",
+                Reason: null),
             onlyProvisioning: false,
             cancellationToken);
     }
@@ -200,7 +201,8 @@ public sealed class FunctionRevisionCreatedConsumer(
                 revision.Id,
                 new FunctionRevisionFailure(
                     "placement-mismatch",
-                    "The resource deployment does not match the placement of the Function App."),
+                    "The resource deployment does not match the placement of the Function App.",
+                    Reason: null),
                 onlyProvisioning: false,
                 cancellationToken);
             return;
@@ -217,7 +219,7 @@ public sealed class FunctionRevisionCreatedConsumer(
                 {
                     await DeferAsync(
                         kubernetesRevision,
-                        new FunctionRevisionFailure("kubernetes-apply", applyFailure.Message()),
+                        new FunctionRevisionFailure("kubernetes-apply", applyFailure.Message(), Reason: null),
                         retriesAgain,
                         cancellationToken);
                     return;
@@ -230,7 +232,7 @@ public sealed class FunctionRevisionCreatedConsumer(
                     applyFailure.Message());
                 await FailAndStopAsync(
                     kubernetesRevision,
-                    new FunctionRevisionFailure("kubernetes-apply", applyFailure.Message()),
+                    new FunctionRevisionFailure("kubernetes-apply", applyFailure.Message(), Reason: null),
                     afterReady: false,
                     cancellationToken);
                 return;
@@ -244,7 +246,8 @@ public sealed class FunctionRevisionCreatedConsumer(
                 kubernetesRevision,
                 new FunctionRevisionFailure(
                     "runtime-auth-unconfigured",
-                    "Function runtime authentication is not configured."),
+                    "Function runtime authentication is not configured.",
+                    Reason: null),
                 afterReady: revision.Status is ReadyFunctionRevisionStatus,
                 cancellationToken);
             return;
@@ -256,12 +259,12 @@ public sealed class FunctionRevisionCreatedConsumer(
             FunctionRevisionProvisioningCompleted => Task.CompletedTask,
             FunctionRevisionProvisioningDeferred deferred => DeferAsync(
                 kubernetesRevision,
-                new FunctionRevisionFailure(deferred.Code, deferred.Reason),
+                new FunctionRevisionFailure(deferred.Code, deferred.Reason, Reason: null),
                 retriesAgain,
                 cancellationToken),
             FunctionRevisionProvisioningFailed failed => FailAndStopAsync(
                 kubernetesRevision,
-                new FunctionRevisionFailure(failed.Code, failed.Message),
+                new FunctionRevisionFailure(failed.Code, failed.Message, failed.Reason),
                 failed.AfterReady,
                 cancellationToken),
         });

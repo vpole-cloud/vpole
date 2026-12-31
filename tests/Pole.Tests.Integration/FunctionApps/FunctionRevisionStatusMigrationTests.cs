@@ -27,7 +27,7 @@ public sealed class FunctionRevisionStatusMigrationTests(
         var provisioning = CreateRevision();
         var active = provisioning.MarkReady(readyAtUtc).Activate();
         var failed = (provisioning with { Id = ObjectId.GenerateNewId().ToString() }).Fail(
-            new FunctionRevisionFailure("startup", "failed"));
+            new FunctionRevisionFailure("startup", "failed", Reason: null));
         var revisions = Fixture.Database.GetCollection<BsonDocument>("FunctionRevisions");
         await revisions.InsertManyAsync(
         [

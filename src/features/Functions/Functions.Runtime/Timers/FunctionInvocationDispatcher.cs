@@ -296,9 +296,12 @@ public sealed class FunctionInvocationDispatcher(
                     if (activation is FunctionRevisionActivationError activationFailure)
                     {
                         var error = FunctionInvocationError.Create(
-                            "activation_failed",
-                            activationFailure.Message(),
-                            retryable: true);
+                                "activation_failed",
+                                activationFailure.Message(),
+                                retryable: true) with
+                            {
+                                Reason = activationFailure.Reason(),
+                            };
                         if (activationFailure is FunctionActivationTimedOut)
                             await DeferUnansweredAsync(invocation, revision, error, cancellationToken);
                         else

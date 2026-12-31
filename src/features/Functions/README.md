@@ -416,7 +416,8 @@ keys; the runtime waits for those projections and retains previous references un
   an earlier peak.
 - On most clusters a new pod first
   [waits for its network policy](../../../docs/deployment-targets.md#the-start-of-a-pod), about 6 to 9 seconds on K3s. The
-  activation timeout includes this wait. When the timeout ends during it, the error of the revision says so.
+  activation timeout includes this wait. When the timeout ends during it, the
+  [reason of the failure](docs/revision-lifecycle.md#why-no-instance-became-ready) is `WaitingForNetworkPolicy`.
 - Suspend/resume has no public API.
 - An active revision serves while its `ResourceDeployment` is applied, verified or updated, and stops
   when that deployment has failed. During each automatic retry of a failed deployment it serves again.
@@ -441,3 +442,6 @@ SDK and requests promotion. Port forwarding changes only the test transport and 
 Pod UID used by Agent authorization. Secret owner reads and baseline readiness are fixture
 capabilities; lifecycle callbacks apply Domain transitions in memory. Mongo tests separately cover
 durable lifecycle, ownership, quota and outbox transactions.
+
+`FunctionStartProblemKubernetesTests` starts two revisions that cannot become ready, one with an image that the registry of
+the lab does not have and one whose program ends at once, and reads the reason from the real pods.

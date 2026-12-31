@@ -172,7 +172,8 @@ public sealed record FunctionRevision(
             ? Fail(
                 new FunctionRevisionFailure(
                     StartRetriesExhausted,
-                    $"The revision could not start in {count} checks in a row. Last error: {failure.Message}"))
+                    $"The revision could not start in {count} checks in a row. Last error: {failure.Message}",
+                    Reason: null))
             : this with
             {
                 Status = new ProvisioningFunctionRevisionStatus
@@ -367,9 +368,16 @@ public sealed record FunctionRetryPolicy(
     ImmutableList<int> BackoffSeconds
 );
 
+/// <param name="Code">The step that failed.</param>
+/// <param name="Message">What happened. The container of the function can write a part of it.</param>
+/// <param name="Reason">
+///     Why no instance became ready, in the words of Kubernetes, for example <c>ImagePullBackOff</c>. Null when it is not
+///     known. Only vPole sets it.
+/// </param>
 public sealed record FunctionRevisionFailure(
     string Code,
-    string Message
+    string Message,
+    string? Reason
 );
 
 public sealed record FunctionRouteBinding(

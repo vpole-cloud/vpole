@@ -61,6 +61,8 @@ export interface FunctionHandler {
 export interface ReleaseFailure {
   code: string
   message: string
+  /** Why no instance became ready, in the words of Kubernetes. Only vPole sets it. */
+  reason: string | null
 }
 
 export type ReleaseStatus =
@@ -171,8 +173,8 @@ export interface FunctionRun {
   attemptStartedAtUtc: string | null
   completedAtUtc: string | null
   nextAttemptAtUtc: string | null
-  /** Both texts can come from the code of the tenant, so they are only text. */
-  error: { code: string; message: string } | null
+  /** The code and the message can come from the code of the tenant, so they are only text. The reason cannot. */
+  error: ReleaseFailure | null
   /** Who started this run by hand. Null for a planned run. */
   startedBy: { userId: string; email: string | null } | null
 }

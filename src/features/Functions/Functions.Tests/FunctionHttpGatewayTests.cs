@@ -244,6 +244,25 @@ public sealed class FunctionHttpGatewayTests
         Assert.Equal(coldEndpoint, Assert.Single(fixture.Agent.ExecutedEndpoints));
     }
 
+    /// <summary>Anybody can call a function, so the answer never says why it did not start.</summary>
+    [Fact]
+    public async Task Caller_never_sees_why_the_function_did_not_start()
+    {
+        var fixture = new GatewayFixture(
+            registrySnapshot: GatewayFixture.Snapshot([]),
+            activationError: new FunctionActivationTimedOut("The deadline passed.", "ImagePullBackOff"));
+
+        var context = fixture.CreateContext();
+        await fixture.Gateway.InvokeAsync(context, "orders", "items/42");
+
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, context.Response.StatusCode);
+        var body = await ReadBodyAsync(context);
+        Assert.Contains("The Function revision could not be activated.", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("deadline", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("reason", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("ImagePull", body, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Warm_request_forces_activation_fence_after_expired_scale_barrier_recovery()
     {
@@ -852,6 +871,7 @@ public sealed class FunctionHttpGatewayTests
         public GatewayFixture(
             FunctionEndpointSnapshot? registrySnapshot = null,
             FunctionEndpointSnapshot? activationSnapshot = null,
+            FunctionRevisionActivationError? activationError = null,
             RecordingAgentClient? agent = null,
             IFunctionPendingAdmissionLimiter? admission = null,
             FunctionGatewayOptions? options = null,
@@ -866,7 +886,7 @@ public sealed class FunctionHttpGatewayTests
             var resolved = CreateResolvedRoute();
             Resolver = new RecordingRouteResolver(resolved);
             Registry = new StubEndpointRegistry(registrySnapshot ?? Snapshot([DefaultEndpoint]));
-            Activator = new RecordingActivator(activationSnapshot ?? Snapshot([DefaultEndpoint]));
+            Activator = new RecordingActivator(activationSnapshot ?? Snapshot([DefaultEndpoint]), activationError);
             Agent = agent ?? new RecordingAgentClient();
             Meter = new RecordingMeterWriter();
             AdmissionCoordinator = admissionCoordinator ?? new FakeAdmissionCoordinator();
@@ -1048,7 +1068,8 @@ public sealed class FunctionHttpGatewayTests
     }
 
     private sealed class RecordingActivator(
-        FunctionEndpointSnapshot snapshot
+        FunctionEndpointSnapshot snapshot,
+        FunctionRevisionActivationError? error
     ) : IFunctionRevisionActivator
     {
         public int Calls { get; private set; }
@@ -1061,7 +1082,7 @@ public sealed class FunctionHttpGatewayTests
         {
             Calls++;
             LastForceScaleFence = forceScaleFence;
-            return Task.FromResult<FunctionRevisionActivationOutcome>(snapshot);
+            return Task.FromResult<FunctionRevisionActivationOutcome>(error is { } failure ? failure : snapshot);
         }
     }
 

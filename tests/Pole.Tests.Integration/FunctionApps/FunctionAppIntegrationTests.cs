@@ -47,7 +47,7 @@ public sealed class FunctionAppIntegrationTests(
             Data.TenantId,
             created.FunctionAppId,
             created.RevisionId,
-            new FunctionRevisionFailure("image-pull", "Image unavailable"))).RequireLifecycleSuccess();
+            new FunctionRevisionFailure("image-pull", "Image unavailable", Reason: null))).RequireLifecycleSuccess();
         var app = await DbContext.FunctionApps.Find(item => item.Id == created.FunctionAppId).SingleAsync();
         Assert.Null(app.ActiveRevisionId);
         Assert.Null(app.PendingRevisionId);
@@ -451,7 +451,7 @@ public sealed class FunctionAppIntegrationTests(
             Data.TenantId,
             created.FunctionAppId,
             candidate.RevisionId!,
-            new FunctionRevisionFailure("image-pull", "Image could not be pulled."));
+            new FunctionRevisionFailure("image-pull", "Image could not be pulled.", Reason: null));
 
         failed.RequireLifecycleSuccess();
         var app = await DbContext.FunctionApps.Find(value => value.Id == created.FunctionAppId).SingleAsync();
@@ -463,10 +463,11 @@ public sealed class FunctionAppIntegrationTests(
         var failedStatus = Assert.IsType<FailedFunctionRevisionStatus>(revision.Status);
         Assert.Equal("image-pull", failedStatus.Failure.Code);
         (await fail(
-            Data.TenantId,
-            created.FunctionAppId,
-            candidate.RevisionId!,
-            new FunctionRevisionFailure("image-pull", "Image could not be pulled."))).RequireLifecycleSuccess();
+                Data.TenantId,
+                created.FunctionAppId,
+                candidate.RevisionId!,
+                new FunctionRevisionFailure("image-pull", "Image could not be pulled.", Reason: null)))
+            .RequireLifecycleSuccess();
     }
 
     [Fact]

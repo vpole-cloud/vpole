@@ -194,7 +194,7 @@ it('counts the failed checks of a release that starts', () => {
       startFailures: {
         count: 2,
         lastFailedAtUtc: '2026-12-29T03:00:00Z',
-        lastFailure: { code: 'readiness', message: 'No answer.' },
+        lastFailure: { code: 'readiness', message: 'No answer.', reason: null },
       },
     }),
   ).toMatchObject({ label: 'Retrying', detail: 'Check 2 of 3 failed. vPole tries again.' })

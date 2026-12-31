@@ -15373,7 +15373,7 @@
         }
       },
       "FunctionInvocationError": {
-        "required": ["code", "message", "retryable"],
+        "required": ["code", "message", "retryable", "reason"],
         "type": "object",
         "properties": {
           "code": {
@@ -15384,6 +15384,9 @@
           },
           "retryable": {
             "type": "boolean"
+          },
+          "reason": {
+            "type": ["null", "string"]
           }
         }
       },
@@ -15530,7 +15533,7 @@
         }
       },
       "FunctionRevisionFailure": {
-        "required": ["code", "message"],
+        "required": ["code", "message", "reason"],
         "type": "object",
         "properties": {
           "code": {
@@ -15538,6 +15541,9 @@
           },
           "message": {
             "type": "string"
+          },
+          "reason": {
+            "type": ["null", "string"]
           }
         }
       },

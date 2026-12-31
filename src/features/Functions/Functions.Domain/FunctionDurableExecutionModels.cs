@@ -245,10 +245,15 @@ public static class FunctionInvocationStateExtensions
     public static bool IsNonTerminal(this FunctionInvocationState state) => !state.IsTerminal();
 }
 
+/// <param name="Code">What failed. The container of the function can choose it.</param>
+/// <param name="Message">What happened. The container of the function can write it.</param>
+/// <param name="Retryable">Whether another attempt can succeed.</param>
+/// <param name="Reason">Why no instance became ready for the run, as in <see cref="FunctionRevisionFailure" />.</param>
 public sealed record FunctionInvocationError(
     string Code,
     string Message,
-    bool Retryable
+    bool Retryable,
+    string? Reason
 )
 {
     public static FunctionInvocationError Create(
@@ -257,7 +262,8 @@ public sealed record FunctionInvocationError(
         bool retryable) => new(
         FunctionDurableModelGuard.NotBlank(code, nameof(code)),
         FunctionDurableModelGuard.NotBlank(message, nameof(message)),
-        retryable);
+        retryable,
+        Reason: null);
 }
 
 /// <summary>The person who started an invocation. The schedule starts the others.</summary>

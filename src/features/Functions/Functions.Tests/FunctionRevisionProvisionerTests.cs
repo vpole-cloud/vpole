@@ -163,6 +163,25 @@ public sealed class FunctionRevisionProvisionerTests
         Assert.Null(lifecycle.MarkedReadyRevisionId);
     }
 
+    [Fact]
+    public async Task Reason_of_a_start_that_took_too_long_is_kept()
+    {
+        var subject = CreateSubject();
+        var lifecycle = new RecordingLifecycle();
+        var provisioner = new FunctionRevisionProvisioner(
+            new FailingActivator(new FunctionActivationTimedOut("Too late.", "ErrImagePull")),
+            new MetadataClient(Metadata(subject, "pod-1")),
+            lifecycle.MarkReadyAsync,
+            lifecycle.PromoteAsync,
+            NullLogger<FunctionRevisionProvisioner>.Instance);
+
+        var outcome = await provisioner.ProvisionAsync(subject, CancellationToken.None);
+
+        Assert.Equal(
+            new FunctionRevisionProvisioningFailed("activation", "Too late.", Reason: "ErrImagePull"),
+            outcome.Value);
+    }
+
     private static FunctionAgentMetadataResponse Metadata(FunctionRevisionInKubernetes subject, string instanceId) =>
         new(
             PoleFunctionProtocol.Version,

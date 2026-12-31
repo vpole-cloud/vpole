@@ -24,7 +24,7 @@ const run = (state: FunctionRun['state'], values: Partial<FunctionRun> = {}): Fu
   startedBy: null,
   ...values,
 })
-const failed = { code: 'timeout', message: 'No answer.' }
+const failed = { code: 'timeout', message: 'No answer.', reason: null }
 
 it.each([
   [run('Pending'), 'Waiting', ''],
@@ -56,7 +56,11 @@ it('tells a retry that a person asked for from an automatic one', () => {
   const value = run('RetryScheduled', {
     attemptNumber: 3,
     nextAttemptAtUtc: at,
-    error: { code: 'manual_retry', message: 'The invocation was queued for a manual retry.' },
+    error: {
+      code: 'manual_retry',
+      message: 'The invocation was queued for a manual retry.',
+      reason: null,
+    },
   })
   expect(runResult(value, 3)).toMatchObject({
     label: 'Retry requested',
@@ -69,13 +73,23 @@ it('tells a retry that a person asked for from an automatic one', () => {
 })
 
 it('keeps the message of the code, also when it uses a code of the server', () => {
-  const skipped = { code: 'timer_concurrency_forbid', message: 'Out of stock.' }
+  const skipped = { code: 'timer_concurrency_forbid', message: 'Out of stock.', reason: null }
   expect(runMessage(run('Skipped', { error: skipped }))).toMatch(/one run at a time/)
   expect(runMessage(run('Failed', { error: skipped }))).toBe('Out of stock.')
 })
 
+it('says why the function did not start for a run, and trusts only the reason', () => {
+  const error = { code: 'activation_failed', message: 'Too late.', reason: 'ErrImagePull' }
+  for (const state of ['Pending', 'RetryScheduled', 'Failed'] as const)
+    expect(runMessage(run(state, { error }))).toMatch(
+      /^The function did not start\. The image could not be pulled/,
+    )
+  // The code of the tenant can use the same code, but it cannot give a reason.
+  expect(runMessage(run('Failed', { error: { ...error, reason: null } }))).toBe('Too late.')
+})
+
 it('says in its own words that no instance took a run, but not for the same code of the tenant', () => {
-  const error = { code: 'capacity_exhausted', message: 'No Function Agent instance.' }
+  const error = { code: 'capacity_exhausted', message: 'No Function Agent instance.', reason: null }
   const own = 'No instance of the function could take this run.'
   expect(runMessage(run('Pending', { error }))).toBe(`${own} vPole tries again.`)
   expect(runMessage(run('Pending', { attemptNumber: 2, error }))).toBe(`${own} vPole tries again.`)

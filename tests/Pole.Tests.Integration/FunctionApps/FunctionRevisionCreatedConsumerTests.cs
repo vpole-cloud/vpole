@@ -657,7 +657,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         await consumer.HandleAsync(CreatedEvent(created));
 
         var waiting = await AssertWaitingAsync(created, checks: 1);
-        Assert.Equal(new FunctionRevisionFailure("kubernetes-apply", reason), waiting.LastFailure);
+        Assert.Equal(new FunctionRevisionFailure("kubernetes-apply", reason, Reason: null), waiting.LastFailure);
         Assert.Equal(created.RevisionId, (await AppAsync(created)).PendingRevisionId);
 
         baselineFails = false;
@@ -877,7 +877,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
 
         var outcome = await Services.GetRequiredService<RecordFunctionRevisionStartFailure>()(
             read,
-            new FunctionRevisionFailure("kubernetes-apply", "Kubernetes answered HTTP 503."));
+            new FunctionRevisionFailure("kubernetes-apply", "Kubernetes answered HTTP 503.", Reason: null));
 
         Assert.IsType<FunctionRevisionStartSuperseded>(outcome.Value);
         await AssertWaitingAsync(created, FunctionRevision.StartChecks - 1);
@@ -906,6 +906,55 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         await AssertFailedAsync(created, alreadyReady ? "promotion" : "agent-metadata");
         Assert.Equal([0], manager.BootstrapScaleRequests);
         Assert.IsType<FailedFunctionRevisionStatus>(statusWhenScaled);
+    }
+
+    [Fact]
+    public async Task Reason_is_read_from_the_pods_before_the_failed_revision_is_stopped()
+    {
+        var created = await CreateAsync("missing-image");
+        await ChangeDeploymentAsync(created, Applied);
+        var running = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
+        await StartingConsumer(running).HandleAppliedAsync(AppliedEvent(created));
+        var route = await RouteAsync(created);
+        await UpdateAsync(created, RevisionRequest() with { Scaling = new FunctionScalingPolicy(0, 5, 4, 8, 60, 1) });
+        var pendingId = Assert.IsType<string>((await AppAsync(created)).PendingRevisionId);
+        var deployment = await DbContext.ResourceDeployments
+            .Find(item => item.Id == created.Placement.DeploymentId)
+            .SingleAsync();
+        await ChangeDeploymentAsync(created, Applied);
+        var steps = new List<string>();
+        var coordinator = new FakeCluster();
+        var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted())
+        {
+            Cluster = new FakeCluster(),
+            OnReadStartProblem = () =>
+            {
+                steps.Add("reason");
+                return "ImagePullBackOff";
+            },
+            OnScale = () =>
+            {
+                steps.Add("stop");
+                return Task.CompletedTask;
+            },
+        };
+
+        // The coordinator has no endpoints, so no instance ever becomes ready.
+        await Consumer(manager, AgentProvisioner(manager, () => Task.CompletedTask, fails: false, coordinator))
+            .HandleAppliedAsync(AppliedEvent(created) with { Generation = deployment.DesiredGeneration });
+
+        Assert.Equal(["reason", "stop"], steps);
+        var revision = await DbContext.FunctionRevisions.Find(item => item.Id == pendingId).SingleAsync();
+        Assert.Equal(
+            new FunctionRevisionFailure(
+                "activation",
+                "Function revision did not become ready before the activation deadline (1 seconds).",
+                "ImagePullBackOff"),
+            Assert.IsType<FailedFunctionRevisionStatus>(revision.Status).Failure);
+        var app = await AppAsync(created);
+        Assert.Equal((FunctionAppStatus.Ready, created.RevisionId), (app.Status, app.ActiveRevisionId));
+        Assert.IsType<ActiveFunctionRevisionStatus>((await RevisionAsync(created)).Status);
+        Assert.Equivalent(route, await RouteAsync(created), strict: true);
     }
 
     [Theory]
@@ -1195,7 +1244,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         new FunctionRevisionStartFailures(
             checks,
             DateTimeOffset.UtcNow.AddMinutes(-5),
-            new FunctionRevisionFailure("kubernetes-apply", "Kubernetes answered HTTP 503.")));
+            new FunctionRevisionFailure("kubernetes-apply", "Kubernetes answered HTTP 503.", Reason: null)));
 
     /// <summary>Moves the last failure back instead of waiting for the next periodic verification.</summary>
     private async Task PassTimeUntilNextCheckAsync(string revisionId)
@@ -1218,8 +1267,9 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         .Find(item => item.FunctionAppId == created.FunctionAppId)
         .SingleAsync();
 
-    private async Task UpdateAsync(CreateFunctionAppResponse created) => (await Mediator.Send(
-        Data.Change((await AppAsync(created)).Name, RevisionRequest(), ["changed"]))).RequireSuccess();
+    private async Task UpdateAsync(CreateFunctionAppResponse created, FunctionAppSpec? spec = null) =>
+        (await Mediator.Send(Data.Change((await AppAsync(created)).Name, spec ?? RevisionRequest(), ["changed"])))
+        .RequireSuccess();
 
     private async Task<CreateFunctionAppResponse> CreateAsync(string name, FunctionAppSpec? spec = null)
     {
@@ -1440,6 +1490,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         public Func<Task>? OnScale { get; init; }
         public FakeCluster? Cluster { get; init; }
         public List<int> BootstrapScaleRequests { get; } = [];
+        public Func<string>? OnReadStartProblem { get; init; }
 
         public async Task<FunctionRevisionKubernetesMutationOutcome> ApplyAsync(
             FunctionRevisionInKubernetes revision,
@@ -1451,9 +1502,9 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             return ApplyResult;
         }
 
-        public Task<bool> IsWaitingForNetworkPolicyAsync(
+        public Task<string?> ReadStartProblemAsync(
             FunctionRevisionInKubernetes revision,
-            CancellationToken cancellationToken = default) => Task.FromResult(false);
+            CancellationToken cancellationToken = default) => Task.FromResult(OnReadStartProblem?.Invoke());
 
         public Task<FunctionRevisionKubernetesMutationOutcome> UpdateNetworkPolicyWaitAsync(
             FunctionRevisionInKubernetes revision,
@@ -1503,9 +1554,9 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             FunctionRevisionInKubernetes revision,
             CancellationToken cancellationToken = default) => inner.ApplyAsync(revision, cancellationToken);
 
-        public Task<bool> IsWaitingForNetworkPolicyAsync(
+        public Task<string?> ReadStartProblemAsync(
             FunctionRevisionInKubernetes revision,
-            CancellationToken cancellationToken = default) => Task.FromResult(false);
+            CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
 
         public Task<FunctionRevisionKubernetesMutationOutcome> UpdateNetworkPolicyWaitAsync(
             FunctionRevisionInKubernetes revision,

@@ -459,7 +459,11 @@ export function functionConnectionsOf(
             ...newest,
             status: {
               type: 'failed',
-              failure: { code: 'readiness', message: 'The container answered nothing.' },
+              failure: {
+                code: 'readiness',
+                message: 'The container answered nothing.',
+                reason: null,
+              },
             },
           },
           ...older,

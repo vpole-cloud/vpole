@@ -155,17 +155,29 @@ public sealed class FunctionNetworkPolicyWaitTests
     public async Task Only_a_held_pod_of_this_revision_is_waiting()
     {
         var api = CreateApi(Active, Pending);
-        Assert.False(await Manager(api).IsWaitingForNetworkPolicyAsync(InKubernetes(Active)));
+        Assert.Null(await Manager(api).ReadStartProblemAsync(InKubernetes(Active)));
 
         api.Seed(HeldPod(Pending));
-        Assert.False(await Manager(api).IsWaitingForNetworkPolicyAsync(InKubernetes(Active)));
-        Assert.True(await Manager(api).IsWaitingForNetworkPolicyAsync(InKubernetes(Pending)));
+        Assert.Null(await Manager(api).ReadStartProblemAsync(InKubernetes(Active)));
+        Assert.Equal(
+            KubernetesWorkloadObservation.WaitingForNetworkPolicy,
+            await Manager(api).ReadStartProblemAsync(InKubernetes(Pending)));
+    }
 
+    /// <summary>A cluster that does not answer is no fault of the function, and it never replaces the failure.</summary>
+    [Fact]
+    public async Task Without_an_answer_there_is_no_reason()
+    {
+        var api = CreateApi(Active, Pending);
+        api.Seed(HeldPod(Pending));
+
+        using var expired = new CancellationTokenSource();
+        await expired.CancelAsync();
+        Assert.Null(await Manager(api).ReadStartProblemAsync(InKubernetes(Pending), expired.Token));
+        Assert.Null(
+            await Manager(api, clients: new BrokenClientProvider()).ReadStartProblemAsync(InKubernetes(Pending)));
         api.Fail(request => request.Is("list", "pods"), HttpStatusCode.Forbidden);
-        Assert.False(await Manager(api).IsWaitingForNetworkPolicyAsync(InKubernetes(Pending)));
-        Assert.False(
-            await Manager(api, clients: new BrokenClientProvider())
-                .IsWaitingForNetworkPolicyAsync(InKubernetes(Pending)));
+        Assert.Null(await Manager(api).ReadStartProblemAsync(InKubernetes(Pending)));
     }
 
     private static V1Pod HeldPod(FunctionRevision revision) => new()

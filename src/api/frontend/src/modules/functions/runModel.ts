@@ -3,6 +3,7 @@
 
 import { ApiError } from '../../api/transport'
 import type { StatusTone } from '../../ui/components'
+import { startReason } from './startReasons'
 import { clockAt, duration } from './times'
 import type { FunctionRelease, FunctionRun, TimerTrigger } from './types'
 
@@ -95,6 +96,8 @@ export function runMessage(run: FunctionRun) {
   const { state, error } = run
   // The server keeps this note until the new attempt ends. It is no reason.
   if (!error || (isUnfinished({ state }) && error.code === 'manual_retry')) return undefined
+  const reason = startReason(error.reason)
+  if (reason) return `The function did not start. ${reason}`
   if (state === 'Skipped' && error.code === 'timer_concurrency_forbid')
     return 'The previous run was still going, and the timer allows one run at a time.'
   if (error.code === 'capacity_exhausted' && neverStarted(run))

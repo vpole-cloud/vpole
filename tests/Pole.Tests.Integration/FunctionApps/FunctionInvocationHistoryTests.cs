@@ -114,6 +114,21 @@ public sealed class FunctionInvocationHistoryTests(
         Assert.InRange(explained["executionStats"]["totalDocsExamined"].ToInt32(), 20, 40);
     }
 
+    [Theory]
+    [InlineData("ImagePullBackOff")]
+    [InlineData(null)]
+    public async Task Run_says_why_the_function_did_not_start(string? reason)
+    {
+        var app = await CreateAppAsync("cleanup");
+        var failed = Failed(app, minutesAgo: 5);
+        await Invocations.InsertOneAsync(failed with { Error = failed.Error! with { Reason = reason } });
+
+        var listed = Assert.Single((await Client.GetFromJsonAsync<JsonElement[]>(Uri(app, "?take=200")))!);
+
+        // A missing property would leave the console without an answer, so null is sent too.
+        Assert.Equal(reason, listed.GetProperty("error").GetProperty("reason").GetString());
+    }
+
     [Fact]
     public async Task Accepted_retry_names_the_next_attempt_and_leaves_the_filter()
     {

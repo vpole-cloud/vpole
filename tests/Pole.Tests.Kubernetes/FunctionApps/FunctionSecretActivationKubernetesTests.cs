@@ -53,8 +53,16 @@ public sealed class FunctionSecretActivationKubernetesTests(
             new SelectedKubernetesLab(fixture.State, Target),
             fixture.Identity,
             ct);
-        var subject = CreateSubject(image);
-        await CreateCellPoliciesAsync(subject, ct);
+        var subject = FunctionKubernetesTestData.CreateSubject(
+            NamespaceName,
+            new FunctionImage(image.RegistryHost, image.Repository, image.Tag, null, null),
+            new FunctionConfiguration(
+                ImmutableDictionary<string, string>.Empty,
+                ImmutableDictionary<string, FunctionSecretReference>.Empty.Add(
+                    "STAGE_FIVE_SECRET",
+                    new FunctionSecretReference("507f1f77bcf86cd799439051", "password"))),
+            activationTimeoutSeconds: 120);
+        await FunctionKubernetesTestData.CreateCellPoliciesAsync(Kubernetes, subject, ct);
         var secret = SecretFactory.Create(
             "507f1f77bcf86cd799439051",
             subject.App.TenantId,
@@ -332,69 +340,6 @@ public sealed class FunctionSecretActivationKubernetesTests(
         Assert.Equal(200, response.StatusCode);
         Assert.NotNull(response.Body);
         Assert.Equal("configured", Encoding.UTF8.GetString(response.Body));
-    }
-
-    /// <summary>
-    ///     The policies that every runtime cell has before its first workload. The pod of a function waits for them, so it
-    ///     never starts without them.
-    /// </summary>
-    private async Task CreateCellPoliciesAsync(FunctionRevisionInKubernetes subject, CancellationToken ct)
-    {
-        var cell = RuntimeCellFactory.Create(
-            "507f1f77bcf86cd799439053",
-            subject.App.ResourceGroupId,
-            subject.Placement.IsolationScopeId,
-            TestPlatformDefaults.DeploymentTargetId,
-            NamespaceName,
-            RuntimeCellFactory.DefaultOptions);
-        foreach (var policy in RuntimeCellNetworkPolicyManifestBuilder.Build(cell))
-            await Kubernetes.NetworkingV1.CreateNamespacedNetworkPolicyAsync(
-                policy,
-                NamespaceName,
-                cancellationToken: ct);
-    }
-
-    private FunctionRevisionInKubernetes CreateSubject(FunctionSdkTestImage image)
-    {
-        var input = new FunctionRevisionSpecInput(
-            new FunctionImage(image.RegistryHost, image.Repository, image.Tag, null, null),
-            PoleFunctionProtocol.Version,
-            new FunctionConfiguration(
-                ImmutableDictionary<string, string>.Empty,
-                ImmutableDictionary<string, FunctionSecretReference>.Empty.Add(
-                    "STAGE_FIVE_SECRET",
-                    new FunctionSecretReference("507f1f77bcf86cd799439051", "password"))),
-            new FunctionResources(new FunctionResourceValues(100, 256), new FunctionResourceValues(500, 512)),
-            new FunctionScalingPolicy(1, 1, 1, 10, 60, 120),
-            [
-                new FunctionHandlerSpec(
-                    "hello",
-                    10,
-                    new HttpFunctionTriggerSpec("", "hello", ["GET"], FunctionExposure.Internal)),
-            ],
-            InternetAccess: false);
-        var created = FunctionAppFactory.Create(
-            "tenant-live",
-            "507f1f77bcf86cd799439043",
-            new FunctionPlacementIdentity(
-                "507f1f77bcf86cd799439041",
-                "507f1f77bcf86cd799439042",
-                TestPlatformDefaults.DeploymentTargetId),
-            "function-live",
-            "function-live",
-            input,
-            [],
-            DateTimeOffset.UtcNow);
-        return new FunctionRevisionInKubernetes(
-            created.FunctionApp,
-            created.Revision,
-            new FunctionResourcePlacement(
-                created.FunctionApp.Placement.ResourceDeploymentId,
-                created.FunctionApp.Placement.RuntimeCellId,
-                TestPlatformDefaults.DeploymentTargetId,
-                NamespaceName,
-                "507f1f77bcf86cd799439044",
-                KubernetesComputeTestData.ContractCompute(TestPlatformDefaults.DeploymentTargetId)));
     }
 
     private static ResourceDeploymentRuntimePlacementDto RuntimePlacement(FunctionRevisionInKubernetes subject) => new(

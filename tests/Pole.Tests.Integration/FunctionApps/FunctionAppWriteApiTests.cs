@@ -335,7 +335,7 @@ public sealed class FunctionAppWriteApiTests(
             app.TenantId,
             app.Id,
             app.PendingRevisionId!,
-            new FunctionRevisionFailure("image-pull", "Image unavailable"))).RequireLifecycleSuccess();
+            new FunctionRevisionFailure("image-pull", "Image unavailable", Reason: null))).RequireLifecycleSuccess();
     }
 
     private async Task PromotePendingAsync(string id)

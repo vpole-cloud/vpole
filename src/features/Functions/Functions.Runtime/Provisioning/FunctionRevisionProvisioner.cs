@@ -28,10 +28,12 @@ public sealed record FunctionRevisionProvisioningDeferred(
 /// <param name="Code">The failure code.</param>
 /// <param name="Message">Why the revision failed.</param>
 /// <param name="AfterReady">Whether the revision was already ready, so that only its promotion failed.</param>
+/// <param name="Reason">What Kubernetes saw, as in <see cref="FunctionRevisionFailure" />.</param>
 public sealed record FunctionRevisionProvisioningFailed(
     string Code,
     string Message,
-    bool AfterReady = false
+    bool AfterReady = false,
+    string? Reason = null
 );
 
 public union FunctionRevisionProvisioningOutcome(
@@ -79,7 +81,10 @@ public sealed class FunctionRevisionProvisioner(
         {
             if (activationFailure.Value is FunctionActivationScaleRejected { Error: var error } && error.IsTemporary())
                 return new FunctionRevisionProvisioningDeferred("activation", error.Message());
-            return new FunctionRevisionProvisioningFailed("activation", activationFailure.Message());
+            return new FunctionRevisionProvisioningFailed(
+                "activation",
+                activationFailure.Message(),
+                Reason: activationFailure.Reason());
         }
 
         var snapshot = (FunctionEndpointSnapshot)activation.Value;

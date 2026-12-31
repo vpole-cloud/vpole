@@ -56,7 +56,7 @@ const active = { type: 'active', readyAtUtc: '2026-11-01T09:00:00Z' } as const
 const starting = { type: 'provisioning', startFailures: null } as const
 const failed = {
   type: 'failed',
-  failure: { code: 'readiness', message: 'The container answered nothing.' },
+  failure: { code: 'readiness', message: 'The container answered nothing.', reason: null },
 } as const
 const release = (
   number: number,
