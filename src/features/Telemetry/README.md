@@ -64,7 +64,7 @@ declares it once, with the constants of its manifests:
 
 | Kind               | Containers with logs                       | Metrics endpoints, all at `/metrics`                                                     | OTLP |
 | ------------------ | ------------------------------------------ | ---------------------------------------------------------------------------------------- | ---- |
-| `WebService`       | Every container; its name is the service's | Port `metrics` with the port and path of the service's setting, or none                  | Yes  |
+| `WebService`       | Every container of the user                | Port `metrics` with the port and path of the service's setting, or none                  | Yes  |
 | `FunctionApp`      | `function-agent`                           | None                                                                                     | Yes  |
 | `PostgresCluster`  | `postgres`                                 | `metrics` 9187                                                                           | No   |
 | `RedisService`     | `redis`                                    | `metrics` 9121 of the container `metrics`                                                | No   |
@@ -73,6 +73,9 @@ declares it once, with the constants of its manifests:
 - The signals that a type can send follow from its sources: every type has logs and metrics, and traces need OTLP. A
   binding may still select a signal that the type cannot send, because a group default covers different types.
 - CPU and memory are not declared. The kubelet reports them for every container.
+- The container of a web service has the name of the service, so its type cannot name it. The agent therefore reads every
+  container except `NetworkPolicyWait.WorkloadContainer`, the only one that vPole adds. Another container that vPole adds to
+  these pods needs the same exception in the [agent](../../../infrastructure/telemetry-collector/templates/agent-config.yaml).
 - Labels alone do not select the right containers. The PostgreSQL metadata cluster of a replicated SeaweedFS carries the
   identity labels of the SeaweedFS service, but it is an internal part: neither its logs nor its metrics port 9187 are
   declared. The Redis exporter's logs, the backup sidecar and the setup jobs of PostgreSQL, and the repair job of a

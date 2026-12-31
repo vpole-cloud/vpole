@@ -222,16 +222,19 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             ct);
         var podsOfA = new List<V1Pod>();
         for (var index = 0; index < nodes.Length; index++)
-            podsOfA.Add(
-                await CreatePodAsync(
-                    cellA,
-                    Pod(
-                        $"a-{index}",
-                        a,
-                        "workload.py",
-                        nodes[index],
-                        Environment($"a-{index}", a, receiver, claimedByA, index == 0 ? sink : null)),
-                    ct));
+        {
+            var pod = Pod(
+                $"a-{index}",
+                a,
+                "workload.py",
+                nodes[index],
+                Environment($"a-{index}", a, receiver, claimedByA, index == 0 ? sink : null));
+            // A service sends the logs of all its containers, but not of the one that vPole adds.
+            pod.Spec.InitContainers =
+                [InitContainer(NetworkPolicyWait.WorkloadContainer, "by_vpole"), InitContainer("setup", "by_user")];
+            podsOfA.Add(await CreatePodAsync(cellA, pod, ct));
+        }
+
         var overGrpc = Pod(
             "a-grpc",
             aOverGrpc,
@@ -327,7 +330,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         var uidsOfA = podsOfA.Concat(withoutProof).Select(pod => pod.Metadata.Uid).ToHashSet(StringComparer.Ordinal);
         string[] sentOverOtlp = ["logs/forged", "metrics/forged", "traces/forged"];
         string[] gathered =
-            ["logs/stdout", "metrics/scraped", "metrics/container.cpu.time", "metrics/container.memory.working_set"];
+            ["logs/stdout", "logs/by_user", "metrics/scraped", "metrics/container.cpu.time", "metrics/container.memory.working_set"];
         await WaitForAsync(
             Fact.EverySignalArrived,
             state => podsOfA.All(pod => sentOverOtlp.All(kind => state.Count("a", pod.Metadata.Uid, kind) >= 20)) &&
@@ -436,6 +439,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         Record(Fact.EarliestMillisecondsAfterStart, final.Earliest.Values.Min());
         Record(Fact.LatestFirstMillisecondsAfterStart, final.Earliest.Values.Max());
 
+        Assert.DoesNotContain(final.Groups, group => group.Name == "by_vpole");
         Assert.All(final.Groups, group => Assert.Empty(group.Claimed));
         Assert.All(final.Groups, group => Assert.DoesNotContain("target_info", group.Name, StringComparison.Ordinal));
         Assert.All(final.Groups, group => Assert.Null(group.Identity["vpole.namespace.tenant.id"]));
@@ -668,6 +672,16 @@ public sealed partial class TelemetryCollectorKubernetesTests(
                 },
             ],
         },
+    };
+
+    /// <summary>Writes one line and ends.</summary>
+    private static V1Container InitContainer(string name, string line) => new()
+    {
+        Name = name,
+        Image = ScriptImage,
+        Command = ["echo", line],
+        SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: true),
+        Resources = Resources("10m", "16Mi", "64Mi"),
     };
 
     /// <summary>Takes OTLP over HTTP on the loopback address and sends it over gRPC, as most SDKs do.</summary>
@@ -1030,6 +1044,9 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         Record(Fact.OpenedLogFiles, opened.Count);
         Assert.NotEmpty(opened);
         Assert.All(opened, path => Assert.StartsWith($"/var/log/pods/{CellPrefix}-t-", path, StringComparison.Ordinal));
+        Assert.All(
+            opened,
+            path => Assert.DoesNotContain($"/{NetworkPolicyWait.WorkloadContainer}/", path, StringComparison.Ordinal));
     }
 
     private async Task AssertNothingRestartedAsync(string namespaceName, CancellationToken ct)

@@ -6,6 +6,9 @@ receivers:
   file_log:
     # A runtime cell is named <prefix>-t-<8 characters of the tenant>-is-<24 characters of the scope>.
     include: ["/var/log/pods/{{ .Values.namespacePrefix }}-t-????????-is-????????????????????????_*_*/*/*.log"]
+    # The container that vPole adds to pods of tenants, NetworkPolicyWait.WorkloadContainer. The type of a web service takes
+    # the logs of every container, so its files are left out here, for the pods of all types.
+    exclude: ["/var/log/pods/*/vpole-wait-for-the-network-policy/*.log"]
     # Pods that start while the agent restarts must not lose their first lines.
     start_at: beginning
     include_file_path: true
