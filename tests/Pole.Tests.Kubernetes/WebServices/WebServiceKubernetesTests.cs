@@ -344,18 +344,15 @@ public sealed class WebServiceKubernetesTests(
     }
 
     private WebServiceInKubernetes Worker(WebService webService, ProbeSpec probes) => ToKubernetes(
-            webService with
-            {
-                Exposure = WebServiceExposure.Create(WebServiceExposureMode.Private),
-                Spec = webService.Spec with
-                {
-                    Probes = probes,
-                    Config = webService.Spec.Config with { PortMappings = [] },
-                },
-            }) with
+        webService with
         {
-            IngressConfiguration = null,
-        };
+            Exposure = WebServiceExposure.Create(WebServiceExposureMode.Private),
+            Spec = webService.Spec with
+            {
+                Probes = probes,
+                Config = webService.Spec.Config with { PortMappings = [] },
+            },
+        });
 
     private static WebServiceInKubernetes WithMetrics(WebServiceInKubernetes manifest, WebServiceMetrics metrics) =>
         manifest with
@@ -365,8 +362,9 @@ public sealed class WebServiceKubernetesTests(
 
     private async Task WaitForRestartAsync(string except)
     {
+        // The pod can start on a node that has to pull the image first.
         var elapsed = Stopwatch.StartNew();
-        while (elapsed.Elapsed < TimeSpan.FromSeconds(120))
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(180))
         {
             var pods = await Kubernetes.CoreV1.ListNamespacedPodAsync(NamespaceName);
             if (pods.Items.Any(pod => pod.Metadata.Uid != except &&
@@ -425,11 +423,13 @@ public sealed class WebServiceKubernetesTests(
 
     private WebServiceInKubernetes ToKubernetes(WebService webService) => webService.ToKubernetes(
         NamespaceName,
-        ResourceDeploymentIngressConfiguration.Create(
-            "traefik",
-            "pole-lab",
-            Target.PublicBaseDomain,
-            [BuildIngressHost()]),
+        webService.Exposure.Mode is WebServiceExposureMode.Private
+            ? null
+            : ResourceDeploymentIngressConfiguration.Create(
+                "traefik",
+                "pole-lab",
+                Target.PublicBaseDomain,
+                [BuildIngressHost()]),
         KubernetesComputeTestData.ContractCompute("507f1f77bcf86cd799439020"),
         fixedReplicas: 1,
         new WorkloadIdentityLabels(
