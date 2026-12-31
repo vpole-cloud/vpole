@@ -27,7 +27,8 @@ public sealed class FunctionFinishedRevisionCleanupTests
 
     private static readonly FunctionRevision Failed = Revision(
         2,
-        new FailedFunctionRevisionStatus(new FunctionRevisionFailure("image-pull", "Image could not be pulled.")));
+        new FailedFunctionRevisionStatus(
+            new FunctionRevisionFailure("image-pull", "Image could not be pulled.", Reason: null)));
 
     private static readonly FunctionRevision Draining = Revision(3, new DrainingFunctionRevisionStatus(Now, Now));
     private static readonly FunctionRevision Active = Revision(4, new ActiveFunctionRevisionStatus(Now));

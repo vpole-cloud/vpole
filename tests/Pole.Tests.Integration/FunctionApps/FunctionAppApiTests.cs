@@ -87,6 +87,12 @@ public sealed class FunctionAppApiTests(
 
         await FailAsync(updated.RevisionId);
         await AssertVersionAsync(2);
+        var releases = await Client.GetFromJsonAsync<JsonElement>($"{app}/revisions");
+        var failure = releases.EnumerateArray()
+            .Single(item => item.GetProperty("id").GetString() == updated.RevisionId)
+            .GetProperty("status")
+            .GetProperty("failure");
+        Assert.Equal("ErrImagePull", failure.GetProperty("reason").GetString());
 
         async Task AssertVersionAsync(int revision)
         {
@@ -116,7 +122,7 @@ public sealed class FunctionAppApiTests(
                 Data.TenantId,
                 created.FunctionAppId,
                 revisionId,
-                new FunctionRevisionFailure("image-pull", "Image unavailable"))).RequireLifecycleSuccess();
+                new FunctionRevisionFailure("activation", "Too late.", "ErrImagePull"))).RequireLifecycleSuccess();
         }
     }
 

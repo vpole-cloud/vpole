@@ -229,7 +229,7 @@ test('a question without a live release names none', async ({ page, api }) => {
   const { address, state } = shopJobs(api)
   const broken = functionRelease(id, 4, live.spec.handlers, {
     type: 'failed',
-    failure: { code: 'readiness', message: 'The container answered nothing.' },
+    failure: { code: 'readiness', message: 'The container answered nothing.', reason: null },
   })
   api.on('POST', command, () => {
     state.releases = [broken]
@@ -339,7 +339,7 @@ test('a function that Git manages can run its timer, and one without a live rele
 
   const failed = functionRelease(id, 1, [report()], {
     type: 'failed',
-    failure: { code: 'readiness', message: 'No answer.' },
+    failure: { code: 'readiness', message: 'No answer.', reason: null },
   })
   state.app = functionApp(id, group, [failed], { name: 'shop-jobs' })
   state.releases = [failed]

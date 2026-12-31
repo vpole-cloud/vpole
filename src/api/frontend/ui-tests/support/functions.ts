@@ -318,13 +318,13 @@ export const startedRun = (
 /** The runs of the mockup: every result, and one failed run of a release that was replaced. */
 export const shopRuns = (release: Release, replaced: Release) => {
   const { stock, report } = shopHandlers
-  const failure = { code: 'connection', message: 'Could not connect to checkout-db.' }
+  const failure = { code: 'connection', message: 'Could not connect to checkout-db.', reason: null }
   return [
     functionRun('run-running', release, stock, 0, 'Running'),
     functionRun('run-stock-ok', release, stock, 60, 'Succeeded'),
     functionRun('run-retrying', release, report, 0, 'RetryScheduled', {
       attemptNumber: 2,
-      error: { code: 'timeout', message: 'The supplier did not answer in 30 s.' },
+      error: { code: 'timeout', message: 'The supplier did not answer in 30 s.', reason: null },
     }),
     functionRun('run-failed', release, report, 1440, 'Failed', {
       attemptNumber: 3,
@@ -334,6 +334,7 @@ export const shopRuns = (release: Release, replaced: Release) => {
       error: {
         code: 'timer_concurrency_forbid',
         message: 'The previous Timer invocation is still active.',
+        reason: null,
       },
     }),
     functionRun('run-late', release, report, 2880, 'Succeeded', { missedOccurrenceCount: 2 }),

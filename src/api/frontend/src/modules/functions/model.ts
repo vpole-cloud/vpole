@@ -3,6 +3,7 @@
 
 import { ApiError } from '../../api/transport'
 import type { StatusTone } from '../../ui/components'
+import { startReason } from './startReasons'
 import type {
   FunctionApp,
   FunctionAppStatus,
@@ -55,8 +56,8 @@ const failures: Record<string, string> = {
   'resource-deployment': 'The deployment of the function failed.',
   'start-retries-exhausted': 'vPole tried to start the release several times.',
 }
-export const failureText = ({ code }: ReleaseFailure) =>
-  Object.hasOwn(failures, code) ? failures[code] : undefined
+export const failureText = ({ code, reason }: ReleaseFailure) =>
+  startReason(reason) ?? (Object.hasOwn(failures, code) ? failures[code] : undefined)
 
 /** The newest release when it failed. The status of the function does not say it while an older one is live. */
 export function failedRelease(releases: readonly FunctionRelease[] | null) {

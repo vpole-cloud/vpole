@@ -553,9 +553,9 @@ public sealed class FunctionCallDuringScaleDownTests(
             }
         }
 
-        public Task<bool> IsWaitingForNetworkPolicyAsync(
+        public Task<string?> ReadStartProblemAsync(
             FunctionRevisionInKubernetes revision,
-            CancellationToken cancellationToken = default) => Task.FromResult(false);
+            CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
 
         public Task<FunctionRevisionKubernetesMutationOutcome> ApplyAsync(
             FunctionRevisionInKubernetes revision,

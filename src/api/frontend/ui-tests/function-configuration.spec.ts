@@ -32,7 +32,7 @@ const live = functionRelease(id, 4, Object.values(shopHandlers), undefined, { co
 const starting = { type: 'provisioning', startFailures: null } as const
 const failed = {
   type: 'failed',
-  failure: { code: 'readiness', message: 'The container answered nothing.' },
+  failure: { code: 'readiness', message: 'The container answered nothing.', reason: null },
 } as const
 
 const appOf = (releases: Release[], changes: Parameters<typeof functionApp>[3] = {}) => ({
@@ -319,6 +319,21 @@ test('after a failed release the page says whose settings it shows, and can go b
   expect(spec.handlers.map(({ name }) => name).sort()).toEqual(
     live.spec.handlers.map(({ name }) => name).sort(),
   )
+})
+
+test('Configuration says once why the release of the settings did not start', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const failure = { ...failed.failure, code: 'activation', reason: 'ErrImagePull' }
+  shopJobs(api, [
+    functionRelease(id, 5, Object.values(shopHandlers), { ...failed, failure }, { configuration }),
+    live,
+  ])
+  await page.goto(settingsPage)
+  await expect(page.getByText('These are the settings of release 5.')).toBeVisible()
+  await expect(page.getByText('The image could not be pulled from its registry.')).toHaveCount(1)
 })
 
 test('a failed release can be tried again without a change, and a refusal says why it was not', async ({

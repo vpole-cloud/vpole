@@ -289,9 +289,9 @@ public sealed class FunctionActivationTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Start_that_takes_too_long_names_the_wait_for_the_network_policy(bool waits)
+    [InlineData("ImagePullBackOff")]
+    [InlineData(null)]
+    public async Task Start_that_takes_too_long_keeps_its_message_and_adds_a_known_reason(string? reason)
     {
         var subject = CreateSubject();
         subject = subject with
@@ -304,7 +304,7 @@ public sealed class FunctionActivationTests
                 },
             },
         };
-        var manager = new ControlledKubernetesManager { WaitsForNetworkPolicy = waits };
+        var manager = new ControlledKubernetesManager { StartProblem = reason };
         manager.CompleteScale();
         var activator = new FunctionRevisionActivator(
             new FunctionEndpointRegistry(TimeProvider.System),
@@ -316,10 +316,40 @@ public sealed class FunctionActivationTests
 
         var timedOut = Assert.IsType<FunctionActivationTimedOut>(
             Assert.IsType<FunctionRevisionActivationError>(result.Value).Value);
-        Assert.StartsWith(
-            "Function revision did not become ready before the activation deadline (1 seconds).",
-            timedOut.Message);
-        Assert.Equal(waits, timedOut.Message.Contains("waiting for its network rules", StringComparison.Ordinal));
+        Assert.Equal(
+            new FunctionActivationTimedOut(
+                "Function revision did not become ready before the activation deadline (1 seconds).",
+                reason),
+            timedOut);
+    }
+
+    [Fact]
+    public async Task Slow_answer_about_the_reason_does_not_hold_the_failure()
+    {
+        var subject = CreateSubject();
+        subject = subject with
+        {
+            Revision = subject.Revision with
+            {
+                Spec = subject.Revision.Spec with
+                {
+                    Scaling = subject.Revision.Spec.Scaling with { ActivationTimeoutSeconds = 1 },
+                },
+            },
+        };
+        var manager = new ControlledKubernetesManager { StartProblem = "ImagePullBackOff", StartProblemHangs = true };
+        manager.CompleteScale();
+        var activator = new FunctionRevisionActivator(
+            new FunctionEndpointRegistry(TimeProvider.System),
+            new FakeActivationCoordinator(),
+            manager,
+            TimeProvider.System);
+
+        var result = await activator.EnsureActiveAsync(subject).WaitAsync(TimeSpan.FromSeconds(10));
+
+        var timedOut = Assert.IsType<FunctionActivationTimedOut>(
+            Assert.IsType<FunctionRevisionActivationError>(result.Value).Value);
+        Assert.Null(timedOut.Reason);
     }
 
     [Fact]
@@ -443,7 +473,9 @@ public sealed class FunctionActivationTests
 
         public long? LastGeneration { get; private set; }
 
-        public bool WaitsForNetworkPolicy { get; init; }
+        public string? StartProblem { get; init; }
+
+        public bool StartProblemHangs { get; init; }
 
         public Task<FunctionRevisionKubernetesMutationOutcome> ApplyAsync(
             FunctionRevisionInKubernetes revision,
@@ -451,9 +483,18 @@ public sealed class FunctionActivationTests
             Task.FromResult<FunctionRevisionKubernetesMutationOutcome>(
                 new FunctionRevisionKubernetesMutationCompleted());
 
-        public Task<bool> IsWaitingForNetworkPolicyAsync(
+        public async Task<string?> ReadStartProblemAsync(
             FunctionRevisionInKubernetes revision,
-            CancellationToken cancellationToken = default) => Task.FromResult(WaitsForNetworkPolicy);
+            CancellationToken cancellationToken = default)
+        {
+            if (!StartProblemHangs)
+                return StartProblem;
+
+            // As the real one: no answer until the caller gives up is no reason.
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken)
+                .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            return null;
+        }
 
         public Task<FunctionRevisionKubernetesMutationOutcome> UpdateNetworkPolicyWaitAsync(
             FunctionRevisionInKubernetes revision,

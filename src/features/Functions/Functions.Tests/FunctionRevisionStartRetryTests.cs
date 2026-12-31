@@ -52,7 +52,7 @@ public sealed class FunctionRevisionStartRetryTests
         Assert.True(await harness.Consumed.Any<FunctionRevisionCreatedEvent>(message => message.Exception is null));
         Assert.Equal(4, start.Attempts);
         Assert.Equal(
-            [new FunctionRevisionFailure("kubernetes-apply", "Kubernetes answered HTTP 503.")],
+            [new FunctionRevisionFailure("kubernetes-apply", "Kubernetes answered HTTP 503.", Reason: null)],
             start.StoredChecks);
         Assert.Empty(harness.Published.Select<Fault<FunctionRevisionCreatedEvent>>());
     }
@@ -186,9 +186,9 @@ public sealed class FunctionRevisionStartRetryTests
                 "507f1f77bcf86cd799439044",
                 DeploymentPlacements.Compute));
 
-        public Task<bool> IsWaitingForNetworkPolicyAsync(
+        public Task<string?> ReadStartProblemAsync(
             FunctionRevisionInKubernetes revision,
-            CancellationToken cancellationToken = default) => Task.FromResult(false);
+            CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
 
         public Task<FunctionRevisionKubernetesMutationOutcome> UpdateNetworkPolicyWaitAsync(
             FunctionRevisionInKubernetes revision,

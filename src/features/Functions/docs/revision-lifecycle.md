@@ -22,7 +22,7 @@ App status summarizes the user-visible operation (`Provisioning`, `Ready`, `Upda
 | `active`       | `readyAtUtc`                     | New traffic is pinned to this revision                    |
 | `draining`     | `readyAtUtc`, `drainingSinceUtc` | No new traffic is assigned; durable work may still finish |
 | `retired`      | `readyAtUtc`                     | Revision is at zero and has no durable work               |
-| `failed`       | failure code and message         | Provisioning or pre-promotion validation failed           |
+| `failed`       | failure code, message and reason | Provisioning or pre-promotion validation failed           |
 
 The explicit hierarchy prevents invalid combinations such as a provisioning revision with a ready
 timestamp or a failed revision without failure details. API JSON uses the `type` discriminator on
@@ -101,6 +101,36 @@ revision keeps its pods until the [cleanup of finished revisions](#draining-and-
 about five minutes, or longer while the app's `ResourceDeployment` is not applied.
 A permanent failure of the resource deployment, or a placement mismatch, only stores `failed`: Pole does not
 scale that revision down, because the deployment gives it no valid placement to act on.
+
+### Why no instance became ready
+
+When the activation timeout ends, Pole reads the pods of the revision once, for at most one second, and keeps what
+Kubernetes says as the `reason` of the failure. This happens before the revision is stopped, because its pods are gone
+after that. A timer run that could not start the function has the same `reason` in its `error`.
+
+Only the reasons below are published, in the words of Kubernetes. If the pods give several of them, the first one in this
+order is kept: a problem that somebody must fix goes before one that may pass by itself.
+
+| Reason                                                 | Meaning                                                                |
+| ------------------------------------------------------ | ---------------------------------------------------------------------- |
+| `ImageRunsAsRoot`, `ImageUserNotNumeric`               | The user of the image is root, or Kubernetes cannot tell               |
+| `InvalidImageName`, `ErrImagePull`, `ImagePullBackOff` | The image could not be pulled                                          |
+| `CreateContainerConfigError`                           | The settings of the container are not complete                         |
+| `CreateContainerError`, `RunContainerError`            | The container could not be created or started                          |
+| `OOMKilled`                                            | The container was stopped at its memory limit                          |
+| `CrashLoopBackOff`, `Error`, `Completed`               | The container stopped before it was ready                              |
+| `Unschedulable`                                        | No node had room for the pod                                           |
+| `WaitingForNetworkPolicy`                              | Pole's init container still held the pod, whatever kept it from ending |
+| `ContainerCreating`, `PodInitializing`                 | The image was still loading, or the container was not created yet      |
+
+Otherwise `reason` is `null`: Kubernetes gave another reason or none, there is no pod, or the cluster did not answer. It
+is also `null` when a pod is ready and only its address did not reach Pole. A problem of the cluster is therefore never
+shown as a fault of the function. A container that runs but does not
+answer has no reason either, until its startup probe stops it after about 60 seconds.
+
+`reason` only explains a failure and never changes the result. Messages of Kubernetes and names of pods and nodes are not
+published. The container of a function can choose the code and the message of a failed run, but not the reason. The public
+gateway answers its callers with a fixed text, because anybody can call it.
 
 ### Temporary errors
 

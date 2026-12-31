@@ -114,7 +114,7 @@ public sealed class FunctionAppReadTests(
                     now);
                 return index + 1 == activeNumber
                     ? revision.MarkReady(now).Activate()
-                    : revision.Fail(new FunctionRevisionFailure("activation", "It did not start."));
+                    : revision.Fail(new FunctionRevisionFailure("activation", "It did not start.", Reason: null));
             })
             .ToArray();
         await Fixture.Database.GetCollection<FunctionRevision>("FunctionRevisions").InsertManyAsync(revisions);

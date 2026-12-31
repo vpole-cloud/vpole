@@ -19,7 +19,7 @@ const post = '/api/v1/function-apps'
 const id = 'fn-reports'
 const failed = {
   type: 'failed',
-  failure: { code: 'readiness', message: 'The container answered nothing.' },
+  failure: { code: 'readiness', message: 'The container answered nothing.', reason: null },
 } as const
 
 /** A tenant with one group. The function of the reads exists once the server created it. */

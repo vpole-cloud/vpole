@@ -85,7 +85,7 @@ it('names a failure only while the newest release has it', () => {
     ({ revisionNumber, status }) as FunctionRelease
   const failed = release(5, {
     type: 'failed',
-    failure: { code: 'readiness', message: 'No answer.' },
+    failure: { code: 'readiness', message: 'No answer.', reason: null },
   })
   const live = release(6, { type: 'active', readyAtUtc: '2026-12-29T10:00:00Z' })
   expect(failedRelease([failed])).toMatchObject({ number: 5 })

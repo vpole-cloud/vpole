@@ -116,7 +116,7 @@ public abstract partial class DeclarativePipelineTestBase
             app.TenantId,
             app.Id,
             app.PendingRevisionId!,
-            new FunctionRevisionFailure("TestRuntimeFailure", "Runtime failure"));
+            new FunctionRevisionFailure("TestRuntimeFailure", "Runtime failure", Reason: null));
         Assert.IsType<FunctionRevisionLifecycleCompleted>(failed.Value);
     }
 }

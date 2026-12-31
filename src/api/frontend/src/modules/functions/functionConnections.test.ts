@@ -70,7 +70,10 @@ const release = (
   },
 })
 const starting: ReleaseStatus = { type: 'provisioning', startFailures: null }
-const failed: ReleaseStatus = { type: 'failed', failure: { code: 'readiness', message: '' } }
+const failed: ReleaseStatus = {
+  type: 'failed',
+  failure: { code: 'readiness', message: '', reason: null },
+}
 
 it('shows the variables from secrets, and those that are exactly the host', () => {
   const reads = {

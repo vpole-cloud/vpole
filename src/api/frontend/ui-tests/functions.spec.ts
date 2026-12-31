@@ -27,7 +27,15 @@ const live = functionRelease(id, 4, Object.values(shopHandlers))
 const broken = (number: number, message = 'The container answered nothing.') =>
   functionRelease(id, number, [httpHandler('create-order')], {
     type: 'failed',
-    failure: { code: 'readiness', message },
+    failure: { code: 'readiness', message, reason: null },
+  })
+const deadline =
+  'Function revision did not become ready before the activation deadline (30 seconds).'
+/** A release that did not start in time, with what Kubernetes said about it. */
+const notStarted = (number: number, reason: string | null) =>
+  functionRelease(id, number, [httpHandler('create-order')], {
+    type: 'failed',
+    failure: { code: 'activation', message: deadline, reason },
   })
 const shopJobs = (
   api: FakePoleApi,
@@ -192,6 +200,56 @@ test('a failed update is explained although the function is ready', async ({ pag
   await expect(main.getByText(message)).toBeVisible()
   await expect(main.locator('a[href*="evil"]')).toHaveCount(0)
   await expect(main.getByRole('region', { name: 'Handlers' })).toContainText('sync-stock')
+})
+
+test('Overview and Deployments say why a release did not start', async ({ page, api }) => {
+  memberOf(api, alpha)
+  const { state, address } = shopJobs(api, [notStarted(5, 'ImagePullBackOff'), live])
+  await page.goto(address)
+  const main = page.getByRole('main')
+  await expect(main).toContainText(
+    'Release 5 did not start. Release 4 stays live. The image could not be pulled from its registry.',
+  )
+  await expect(main).toContainText(deadline)
+  await expect(main).not.toContainText('The release could not become live.')
+  await expect(main).not.toContainText('ImagePullBackOff')
+  await page.goto(`${address}/deployments`)
+  await expect(page.getByTestId('release-5')).toContainText('The image could not be pulled')
+  await expect(page.getByTestId('release-5')).toContainText(deadline)
+
+  // Without an answer of the cluster the page blames nothing.
+  state.releases = [notStarted(5, null), live]
+  await page.reload()
+  await expect(page.getByTestId('release-5')).toContainText('The release could not become live.')
+  await expect(page.getByTestId('release-5')).toContainText(deadline)
+})
+
+test('Runs say why the function did not start, and show the message of a container as it came', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const failed = (name: string, message: string, reason: string | null) =>
+    functionRun(name, live, shopHandlers.report, 540, 'Failed', {
+      attemptStartedAtUtc: null,
+      error: { code: 'activation_failed', message, reason },
+    })
+  const { address } = shopJobs(api, [live], {
+    runs: [
+      failed('run-stopped', deadline, 'CrashLoopBackOff'),
+      failed('run-unknown', deadline, null),
+      failed('run-tenant', 'reason: ErrImagePull', null),
+    ],
+  })
+  await page.goto(`${address}/runs`)
+  const stopped = page.getByTestId('run-run-stopped')
+  await expect(stopped).toContainText(
+    'The function did not start. The container stopped before it was ready.',
+  )
+  await expect(stopped).not.toContainText('deadline')
+  await expect(page.getByTestId('run-run-unknown')).toContainText(deadline)
+  await expect(page.getByTestId('run-run-tenant')).toContainText('reason: ErrImagePull')
+  await expect(page.getByTestId('run-run-tenant')).not.toContainText('could not be pulled')
 })
 
 test('a function whose only release failed does not look as if its handlers work', async ({
@@ -478,7 +536,7 @@ for (const theme of ['light', 'dark'] as const)
     const runs = [
       ...shopRuns(live, old),
       functionRun('run-long', live, shopHandlers.report, 5000, 'Failed', {
-        error: { code: 'x', message: text },
+        error: { code: 'x', message: text, reason: null },
       }),
     ]
     const { address } = shopJobs(api, [failed, live, old], { runs })
@@ -529,7 +587,7 @@ test('"Failed only" stays in the address, and a retried run leaves the list', as
       run.id === 'run-failed'
         ? functionRun(run.id, live, shopHandlers.report, 540, 'RetryScheduled', {
             attemptNumber: 3,
-            error: { code: 'manual_retry', message: 'Queued.' },
+            error: { code: 'manual_retry', message: 'Queued.', reason: null },
           })
         : run,
     )
@@ -617,7 +675,7 @@ test('the notice of a retry goes away when the run fails again, and the run can 
     state.runs = [
       functionRun('run-1', live, shopHandlers.report, 540, runState, {
         attemptNumber,
-        error: { code, message: `Message of ${code}.` },
+        error: { code, message: `Message of ${code}.`, reason: null },
       }),
     ]
   }
