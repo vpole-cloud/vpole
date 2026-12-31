@@ -171,15 +171,23 @@ public sealed class SuspendedConnectionTests(
         Assert.Equal((81, 9090), Ports(await ConnectionAsync()));
     }
 
+    /// <summary>A port that only suspended connections use can be renamed, and the last one can be removed.</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_connection_without_its_endpoint_is_lost_and_does_not_stop_the_restore(bool hidden)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task A_connection_without_its_endpoint_is_lost_and_does_not_stop_the_restore(
+        bool hidden,
+        bool withoutPorts)
     {
         var (source, destination) = await ConnectedServicesAsync(hidden ? "hidden" : "objects");
         var connection = await ConnectionAsync();
         await SuspendAsync(source);
-        await ChangeAsync(destination, spec => WithPort(spec, 80, "8080", "renamed"));
+        await ChangeAsync(
+            destination,
+            spec => withoutPorts
+                ? spec with { Config = spec.Config with { PortMappings = [] } }
+                : WithPort(spec, 80, "8080", "renamed"));
 
         var lost = await RestoreAsync(
             source,
