@@ -274,7 +274,14 @@ public sealed class GitLifecyclePreviewBuilder(
         if (mode == GitLifecyclePreviewMode.ExplicitSelection)
             foreach (var item in desired.Values.ToArray())
                 if (await UnmanagedAsync(item) is { } existing)
-                    return Reject(new DeclarationAdoptionRequired(), existing);
+                    return Reject(
+                        await inventory.Find(
+                                session,
+                                ManagedDeclarationFilters.Resource(source.TenantId, existing.Kind, existing.ResourceId))
+                            .AnyAsync(ct)
+                            ? new GitDeclarationOwnershipConflict()
+                            : new DeclarationAdoptionRequired(),
+                        existing);
 
         // The search for users can replace a group or a scope that another resource moves into.
         if (await MovesAsync() is { } movedLater)
@@ -379,6 +386,10 @@ public sealed class GitLifecyclePreviewBuilder(
                         owner.Materialization == GitResourceMaterialization.Created))) ||
                 (selectedItem.Action is GitLifecycleAction.Remove or GitLifecycleAction.Detach && owner is null))
                 return Reject(new GitDeclarationOwnershipConflict(), resource);
+            // The changes of a removal are recorded only for a resource with a source. Without that record the run would stop
+            // after the removal.
+            if (selectedItem.Action == GitLifecycleAction.Replace && owner is null)
+                return Reject(new DeclarationAdoptionRequired(), resource);
 
             var read = await resources.ReadAsync(source.TenantId, resource, session, ct);
             if (read is DeclarationReadBlocked blocked)
@@ -557,11 +568,13 @@ public sealed class GitLifecyclePreviewBuilder(
             GitLifecycleAction action,
             GitResourceIdentity? replacement) => selected[resource.ResourceId] = (resource, action, replacement);
 
-        // A declared resource that exists, that this source does not own and that the plan does not adopt yet.
+        // A declared resource that exists, that this source does not own and that the plan does not decide about yet. A refused
+        // creation leaves an entry of the source with another ID, and such an entry does not make the existing one its own.
         async Task<GitResourceIdentity?> UnmanagedAsync(AcceptedDeclaration item)
         {
-            if (selected.ContainsKey(item.ResourceId) ||
-                owned.Any(owner => owner.Kind == item.Kind && owner.Name == item.Name))
+            if (selected.ContainsKey(item.ResourceId) || owned.Any(owner =>
+                    owner.Materialization == GitResourceMaterialization.Created && owner.Kind == item.Kind &&
+                    owner.Name == item.Name))
                 return null;
             var id = await providers.Find(item.Kind)!.ResolveAsync(
                 new ResolveDeclaredResourceRequest(source.TenantId, item.Name),

@@ -340,7 +340,7 @@ public sealed class MongoGitLifecycleGuard(
             return false;
 
         if (owner is null)
-            return action.Action is GitLifecycleAction.Adopt or GitLifecycleAction.Replace;
+            return action.Action == GitLifecycleAction.Adopt;
 
         var written = await inventory.UpdateOneAsync(
             session,

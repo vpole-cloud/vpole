@@ -284,6 +284,21 @@ describe('the reason', () => {
     expect(blockedPlanNextStep(code, 'closed-run')).not.toContain('First')
   })
 
+  it('asks to adopt an existing resource in the same plan as the others', () => {
+    const code = 'DeclarationAdoptionRequired'
+    const sentence = blockedPlanSentence(reason({ code }))
+    expect(sentence).toContain('has to be adopted')
+    expect(sentence).toContain('If it is deleted, restore or erase it first.')
+    for (const context of ['preview', 'run', 'confirmed-run', 'paused-run'] as const) {
+      const step = blockedPlanNextStep(code, context)
+      expect(step).toContain('“Apply the branch”')
+      expect(step).toContain('with every resource that the plan names')
+      expect(step).toContain('write its current value first')
+    }
+    expect(blockedPlanNextStep(code, 'closed-run')).not.toContain('Apply the branch')
+    expect(blockedPlanNextStep(code, 'unfinished-run')).toContain('vPole tries again')
+  })
+
   it('has no next step when there is nothing to solve', () => {
     expect(blockedPlanNextStep('GitLifecycleNoChanges', 'preview')).toBeNull()
   })
