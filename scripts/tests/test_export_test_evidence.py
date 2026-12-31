@@ -473,6 +473,7 @@ secret-stack-canary</StackTrace></ErrorInfo></Output></UnitTestResult>
         fixture = "Pole.Tests.Integration.Infrastructure"
         failures = (("Class", f"{fixture}.MongoReplicaSetFixtureTests", evidence.NOT_CLEAN),
                     ("Class", f"{fixture}.SecretCanary", "System.TimeoutException"),
+                    ("Collection", "integration-tenant-2", evidence.NOT_CLEAN),
                     ("Collection", "canary-collection", "Canary.PrivateException"))
         infos = "".join(f"<RunInfo outcome='Error'><Text>[xUnit.net 00:00:04.15]     [Test {kind} Cleanup Failure ({name})] "
                         f"{exception} : password-canary</Text></RunInfo>" for kind, name, exception in failures)
@@ -482,10 +483,13 @@ secret-stack-canary</StackTrace></ErrorInfo></Output></UnitTestResult>
         report = evidence.export_evidence(self.raw, self.phases, self.output)["reports"][0]
         self.assertEqual([{"kind": "class", "name": f"{fixture}.MongoReplicaSetFixtureTests", "category": "mongo.not-clean"},
                           {"kind": "class", "name": "unlisted", "category": "timeout"},
+                          {"kind": "collection", "name": "integration-tenant-2", "category": "mongo.not-clean"},
                           {"kind": "collection", "name": "unlisted", "category": "unknown"}], report["cleanup_failures"])
         self.assertNotIn("canary", "".join(path.read_text().lower() for path in self.output.iterdir()))
-        self.assertIn(f"class {evidence.NOT_CLEAN.rsplit('.', 1)[1]}", (
-            evidence.REPOSITORY_ROOT / "tests/Pole.Tests.Integration/Infrastructure/MongoReplicaSetFixture.cs").read_text())
+        infrastructure = evidence.REPOSITORY_ROOT / "tests/Pole.Tests.Integration/Infrastructure"
+        self.assertIn(f"class {evidence.NOT_CLEAN.rsplit('.', 1)[1]}", (infrastructure / "MongoReplicaSetFixture.cs").read_text())
+        self.assertEqual(evidence.COLLECTIONS, set(re.findall(
+            r'const string \w+ = "([^"]+)"', (infrastructure / "IntegrationTestCollection.cs").read_text())))
 
     def test_running_test_with_an_impossible_start_has_no_seconds(self):
         now = int(evidence.time.time() * 1000)

@@ -57,15 +57,7 @@ public sealed class MongoReplicaSetFixture : IAsyncLifetime
         }
         catch (Exception failure)
         {
-            try
-            {
-                await Servers.DiscardAsync(server);
-            }
-            catch (Exception stop)
-            {
-                throw new AggregateException(failure, stop);
-            }
-
+            await StopFailedServerAsync(() => Servers.DiscardAsync(server), failure);
             throw;
         }
 
@@ -89,10 +81,23 @@ public sealed class MongoReplicaSetFixture : IAsyncLifetime
             await server.InitializeAsync();
             return server;
         }
-        catch
+        catch (Exception failure)
         {
-            await server.DisposeAsync();
+            await StopFailedServerAsync(server.DisposeAsync, failure);
             throw;
+        }
+    }
+
+    /// <summary>A failed stop must not hide why the server has to stop.</summary>
+    private static async Task StopFailedServerAsync(Func<Task> stop, Exception failure)
+    {
+        try
+        {
+            await stop();
+        }
+        catch (Exception stopFailure)
+        {
+            throw new AggregateException(failure, stopFailure);
         }
     }
 

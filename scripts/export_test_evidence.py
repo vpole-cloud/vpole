@@ -86,6 +86,9 @@ TERMINATED_REASONS = {"OOMKilled", "Error", "Completed", "ContainerCannotRun", "
                       "ContainerStatusUnknown"}
 # xUnit reports a failed cleanup beside the results: every test can have passed while the run is red.
 CLEANUP_FAILURE = re.compile(r"\[Test (Class|Collection|Assembly) Cleanup Failure \(([^()\r\n]{1,512})\)\] ([A-Za-z0-9_.+]{1,256})")
+# The names in IntegrationTestCollection.
+COLLECTIONS = {"integration-tenant-1", "integration-tenant-2", "integration-tenant-3", "integration-tenant-4",
+               "integration-process-state", "integration-hangfire-logging"}
 # MongoReplicaSetFixture throws it when a class leaves its server with an open transaction or a database.
 NOT_CLEAN = "Pole.Tests.Integration.Infrastructure.MongoServerNotCleanException"
 # Shown for a value that was present but that the source does not prove.
@@ -204,7 +207,8 @@ def cleanup_failures(report):
     failures = []
     for text in report.iterfind(".//{*}RunInfos/{*}RunInfo/{*}Text"):
         for kind, name, exception in CLEANUP_FAILURE.findall(text.text or "")[:1]:
-            failures.append({"kind": kind.lower(), "name": test_class_name(name),
+            failures.append({"kind": kind.lower(),
+                             "name": listed(name, COLLECTIONS) if kind == "Collection" else test_class_name(name),
                              "category": "mongo.not-clean" if exception == NOT_CLEAN else safe_failure(exception, None)["category"]})
     return failures[:32]
 

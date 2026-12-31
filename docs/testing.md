@@ -669,7 +669,7 @@ test source declares its parts; otherwise it shows `unlisted`. No name at all me
 example because a fixture was starting.
 
 A run can also be red although every test passed, because the cleanup of a class or collection failed. The report in
-`summary.json` then has `cleanup_failures` with the class and a fixed category; `mongo.not-clean` means that the class left
+`summary.json` then has `cleanup_failures` with the class or the collection and a fixed category; `mongo.not-clean` means that the class left
 an open transaction or a database on its [server](#central-integration-isolation).
 
 ## Notes
