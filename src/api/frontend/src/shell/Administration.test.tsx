@@ -153,16 +153,37 @@ describe('the way into the area and back', () => {
 
     await show(member('Beta'))
     expect(link('← Back to Beta')!.getAttribute('href')).toBe('/')
-    await show(member('Alpha'), { userId: 'grace' })
-    expect(link('← Back to Alpha')!.getAttribute('href')).toBe('/')
     await show(member('Alpha'))
     expect(link('← Back to Alpha')!.getAttribute('href')).toBe('/databases/orders')
+    await show(member('Alpha'), { userId: 'grace' })
+    expect(link('← Back to Alpha')!.getAttribute('href')).toBe('/')
+  })
+
+  it('keeps the page in the browser only while the area is open for the same tenant', async () => {
+    const kept = () => Object.values({ ...sessionStorage, ...localStorage }).join()
+    window.history.replaceState({}, '', '/databases/orders')
+    await show(member('Alpha'))
+    expect(kept()).not.toContain('orders')
+
+    await follow('Administration')
+    expect(kept()).toContain('/databases/orders')
+    await show(member('Beta'))
+    expect(kept()).not.toContain('orders')
+
+    await show(member('Alpha'))
+    expect(kept()).toContain('/databases/orders')
+    await follow('← Back to Alpha')
+    expect(address()).toBe('/databases/orders')
+    expect(kept()).not.toContain('orders')
   })
 
   it.each(['/admin/profiles', '/gone-page', 'https://example.test/gone-page'])(
     'opens the overview instead of the stored address %s',
     async (stored) => {
-      sessionStorage.setItem('pole.tenantPage.ada.Alpha', stored)
+      sessionStorage.setItem(
+        'pole.tenantPage',
+        JSON.stringify({ owner: 'ada:Alpha', address: stored }),
+      )
       window.history.replaceState({}, '', '/admin/profiles')
       await show(member('Alpha'))
       expect(link('← Back to Alpha')!.getAttribute('href')).toBe('/')

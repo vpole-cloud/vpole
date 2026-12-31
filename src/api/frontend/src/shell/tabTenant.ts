@@ -30,15 +30,33 @@ export const storeTabTenant = (userId: string, tenantId: string) =>
 export const readDefaultTenant = () => read(local, defaultKey)
 export const storeDefaultTenant = (tenantId: string) => write(local, defaultKey, tenantId)
 
+/** A page of a tenant. The owner is the user together with the tenant, so nobody else is led to it. */
+export interface TenantPage {
+  owner: string
+  address: string
+}
+const pageKey = 'pole.tenantPage'
+
 /**
- * The last page of a tenant in this tab, to return to from the administration area. The key names the
- * user and the tenant, so nobody else and no other tenant is ever led to it.
+ * The page to return to from the administration area after a reload there. It names a resource, so the
+ * storage holds it only while the area is open for the same tenant.
  */
-const pageKey = (userId: string, tenantId: string) => `pole.tenantPage.${userId}.${tenantId}`
-export const readTenantPage = (userId: string, tenantId: string) =>
-  read(session, pageKey(userId, tenantId))
-export const storeTenantPage = (userId: string, tenantId: string, address: string) =>
-  write(session, pageKey(userId, tenantId), address)
+export function readTenantPage(): TenantPage | null {
+  try {
+    const { owner, address } = JSON.parse(read(session, pageKey))
+    return typeof owner === 'string' && typeof address === 'string' ? { owner, address } : null
+  } catch {
+    return null
+  }
+}
+export const storeTenantPage = (page: TenantPage) => write(session, pageKey, JSON.stringify(page))
+export function forgetTenantPage() {
+  try {
+    session().removeItem(pageKey)
+  } catch {
+    /* Without storage nothing was kept. */
+  }
+}
 
 /** The page to which the server returns the browser from GitHub. */
 export const gitHubReturnPath = '/integrations/connect'

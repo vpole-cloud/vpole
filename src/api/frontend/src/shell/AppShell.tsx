@@ -33,7 +33,7 @@ import { SearchPalette } from './SearchPalette'
 import { NavigationDrawer } from './NavigationDrawer'
 import { AdministrationPlace, SideNav } from './SideNav'
 import './shell.css'
-import { readTenantPage, storeTenantPage } from './tabTenant'
+import { forgetTenantPage, readTenantPage, storeTenantPage } from './tabTenant'
 import { TenantMenu } from './TenantMenu'
 import { initialTheme, showTheme, storeTheme } from './theme'
 import { UserMenu } from './UserMenu'
@@ -225,15 +225,21 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
     !needsPlatformRole &&
     (view.access !== 'tenant' || (!zeroTenantAccess && Boolean(activeTenant)))
   const showsTenantPage = permitted && view.access === 'tenant'
+  const [tenantPage, setTenantPage] = useState(readTenantPage)
+  const address = `${window.location.pathname}${window.location.search}`
+  if (showsTenantPage && (tenantPage?.owner !== scopeKey || tenantPage.address !== address))
+    setTenantPage({ owner: scopeKey, address })
   useEffect(() => {
-    if (showsTenantPage && tenantId)
-      storeTenantPage(auth.userId, tenantId, `${window.location.pathname}${window.location.search}`)
-  }, [showsTenantPage, tenantId, auth.userId, route, navigation.search])
+    // While the tenants load, nothing is known about the owner yet.
+    if (!tenantId) return
+    if (inAdministration && tenantPage?.owner === scopeKey) storeTenantPage(tenantPage)
+    else forgetTenantPage()
+  }, [inAdministration, tenantId, tenantPage, scopeKey])
   /** The remembered page of the tenant, or its overview when there is none or the console lost it. */
   const tenantPageHref = () => {
     const { origin } = window.location
     const { pathname, search } = new URL(
-      (tenantId && readTenantPage(auth.userId, tenantId)) || '/',
+      tenantPage?.owner === scopeKey ? tenantPage.address : '/',
       origin,
     )
     const viewId = viewIdOf(matchRoute(registry.views, pathname, search))

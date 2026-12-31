@@ -130,6 +130,8 @@ under `/admin/` and a group of the area. A platform administrator opens the area
 menu and returns to the same page of the tenant; without a tenant, the console starts there. The shell checks
 the role once for all views of the area: without it the page is not mounted and requests nothing, so a view
 adds no check of its own. The server checks the role again. Requests of the area name no tenant.
+The page to return to names a resource, so `sessionStorage` holds it only while the area is open for the same
+user and tenant.
 
 Actions are authorized only by the effective permissions of `GET /api/v1/tenants/{tenantId}/access`,
 read by `hooks/useTenantAccess.ts` and exposed to modules as `tenant.can(permission, { resourceGroupId })`.
