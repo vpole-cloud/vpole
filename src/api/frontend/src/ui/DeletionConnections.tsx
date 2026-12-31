@@ -72,7 +72,9 @@ function DeletionConnections({
           This also {verb} {hiddenText(hiddenCount)}.
         </p>
       )}
-      {restorable && <p>A restore opens them again.</p>}
+      {restorable && (
+        <p>A restore opens {visible.length + hiddenCount === 1 ? 'it' : 'them'} again.</p>
+      )}
     </>
   )
 }

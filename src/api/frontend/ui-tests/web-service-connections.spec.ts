@@ -454,9 +454,22 @@ test('a suspended connection says until when its resource can come back, and wha
   )
   await expect(main).not.toContainText('that is not there any more')
   await expect(page.getByRole('button', { name: 'Disconnect orders-db' })).toBeVisible()
+  const warning = (await main.locator('.ui-notice').boundingBox())!
+  const connections = (await page.getByRole('list', { name: 'Connected resources' }).boundingBox())!
+  expect(connections.y - (warning.y + warning.height)).toBeGreaterThanOrEqual(12)
   await expectFitsViewport(page)
   await page.setViewportSize(mobile)
   await expectFitsViewport(page)
+
+  // The form of another resource names both ways out, not only the removal.
+  await page.goto(`${list}/new?type=pole%2Fpostgresql&resource=${reports.id}`)
+  await expect(form(page)).toContainText(
+    'use a suspended connection. vPole refuses to change the service until its resource is restored, or until the variables are removed.',
+  )
+  await expect(form(page)).not.toContainText('that is not there any more')
+  await expect(form(page).getByRole('button', { name: 'Connect', exact: true })).toBeDisabled()
+  await form(page).getByRole('link', { name: 'Show the connections' }).click()
+  await expect(row(page, 'orders-db')).toContainText('Suspended')
 })
 
 test('the question about disconnecting ends also when the list hears of the deletion first', async ({

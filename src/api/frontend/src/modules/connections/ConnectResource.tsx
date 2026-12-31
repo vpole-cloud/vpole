@@ -24,6 +24,7 @@ import {
   sameVariables,
   secretType,
   sourceKey,
+  suspendedVariables,
   variablePrefix,
   type BoundVariable,
   type ConnectedResource,
@@ -163,6 +164,7 @@ export function ConnectResource({
           <ConnectionForm
             key={resource.id}
             {...form}
+            suspended={suspendedVariables(form.broken, form.connections)}
             onStateChange={reportState}
             resource={resource}
             onPick={pick}
@@ -190,12 +192,15 @@ function ConnectionForm({
   resource: { type, id, name: givenName },
   connection,
   broken,
+  suspended,
   active,
   onStateChange,
   onDone,
   onCancel,
   onPick,
 }: Omit<ConnectResourceProps, 'connections'> & {
+  /** Those of `broken` whose resource can still be restored. */
+  suspended: readonly BoundVariable[]
   resource: PickedResource
   onPick: (resource: PickedResource) => void
   connection: ConnectedResource | undefined
@@ -349,6 +354,7 @@ function ConnectionForm({
   const accessProblem = accesses.some(({ accessName }) => !isResourceName(accessName))
 
   const reason = discovery.resource?.topology.reasonCode
+  const gone = broken.filter((variable) => !suspended.includes(variable))
   const obstacle = broken.length
     ? 'broken'
     : isSecret
@@ -716,13 +722,26 @@ function ConnectionForm({
           )}
         </dl>
         {obstacle === 'broken' ? (
-          <Notice tone="warning">
-            {broken.map((variable) => variable.name).join(', ')}{' '}
-            {broken.length === 1 ? 'names' : 'name'} something that is suspended or not there any
-            more, and vPole refuses to change the {source.noun} until{' '}
-            {broken.length === 1 ? 'it is' : 'they are'} removed.{' '}
-            <a href={listHref}>Remove {broken.length === 1 ? 'it' : 'them'} first</a>
-          </Notice>
+          <>
+            {gone.length > 0 && (
+              <Notice tone="warning">
+                {gone.map((variable) => variable.name).join(', ')}{' '}
+                {gone.length === 1 ? 'names' : 'name'} something that is not there any more, and
+                vPole refuses to change the {source.noun} until{' '}
+                {gone.length === 1 ? 'it is' : 'they are'} removed.{' '}
+                <a href={listHref}>Remove {gone.length === 1 ? 'it' : 'them'} first</a>
+              </Notice>
+            )}
+            {suspended.length > 0 && (
+              <Notice tone="warning">
+                {suspended.map((variable) => variable.name).join(', ')}{' '}
+                {suspended.length === 1 ? 'uses' : 'use'} a suspended connection. vPole refuses to
+                change the {source.noun} until its resource is restored, or until{' '}
+                {suspended.length === 1 ? 'the variable is' : 'the variables are'} removed.{' '}
+                <a href={listHref}>Show the connections</a>
+              </Notice>
+            )}
+          </>
         ) : (
           obstacle && <Notice tone="warning">{obstacle}</Notice>
         )}

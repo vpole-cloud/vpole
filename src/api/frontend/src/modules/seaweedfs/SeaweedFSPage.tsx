@@ -16,6 +16,7 @@ import type { ResourcePlacement } from '../../types'
 import { Button, EmptyState, Notice } from '../../ui/components'
 import { EraseQuestion } from '../../ui/deletion/KeptResource'
 import { LostConnectionsNotice } from '../../ui/DeletionConnections'
+import { useLostConnections } from '../../ui/useLostConnections'
 import { DeploymentDetails } from '../../ui/DeploymentDetails'
 import { Disclosure } from '../../ui/Disclosure'
 import { Facts, type Fact } from '../../ui/Facts'
@@ -190,7 +191,7 @@ function Instance({
   const [deleting, setDeleting] = useState(false)
   /** The version that the question about an erasure is about. */
   const [erasing, setErasing] = useState<SeaweedFSInstance | null>(null)
-  const [lost, setLost] = useState<LostConnections | null>(null)
+  const { lost, remember, forget } = useLostConnections(instance)
   const [configured, setConfigured] = useState(section === 'configuration')
   const [bucketDirty, setBucketDirty] = useState(false)
   const addingBucket = section === 'buckets' && item === newBucket
@@ -232,7 +233,7 @@ function Instance({
         (signal) => command({ ...api, token: origin.credential() }, version, signal),
         async (notRestored) => {
           setErasing(null)
-          setLost(notRestored)
+          remember(notRestored, version.revision)
           await afterWrite()
         },
       )
@@ -334,9 +335,7 @@ function Instance({
           {lifecycle === 'Prepared' && (
             <Notice>Configuration is pending. No workload is running yet.</Notice>
           )}
-          {active && lost && lost.visible.length + lost.hiddenCount > 0 && (
-            <LostConnectionsNotice lost={lost} onHide={() => setLost(null)} />
-          )}
+          {lost && <LostConnectionsNotice lost={lost} onHide={forget} />}
           <WaitingForDeletion
             what="instance"
             item={instance}

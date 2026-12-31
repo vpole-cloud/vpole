@@ -732,6 +732,10 @@ const follow = (label: string) =>
       .find((item) => item.textContent === label && !item.closest('[hidden]'))!
       .click(),
   )
+const reread = () =>
+  act(async () => {
+    await querySession.client.refetchQueries({ type: 'active' })
+  })
 const openDeletion = async () => {
   await act(async () => button('More actions')!.click())
   await act(async () =>
@@ -872,6 +876,37 @@ it.each([
   },
 )
 
+it('forgets what a restore lost when the instance is deleted again', async () => {
+  const deleting = {
+    lifecycle: 'Deleting',
+    deletionRequestedAtUtc: deletedAt,
+    deletionDeadlineUtc: '2099-01-01T00:00:00Z',
+  }
+  instanceOverride = deleting
+  command = () => {
+    instanceOverride = { revision: 2 }
+    return json({
+      id: 'instance',
+      placement: null,
+      lostConnections: { visible: [], hiddenCount: 1 },
+    })
+  }
+  await render('Owner')
+  await click('Restore instance')
+  const notice = 'It is restored without 1 connection in groups you cannot see'
+  expect(container.textContent).toContain(notice)
+  await reread()
+  expect(container.textContent).toContain(notice)
+
+  // Somebody else deletes it and restores it.
+  instanceOverride = { ...deleting, revision: 3 }
+  await reread()
+  instanceOverride = { revision: 4 }
+  await reread()
+  expect(button('More actions')).toBeDefined()
+  expect(container.textContent).not.toContain('It is restored without')
+})
+
 it('says at once that the time to restore is over after an erasure', async () => {
   const deleting = { lifecycle: 'Deleting', deletionRequestedAtUtc: deletedAt }
   instanceOverride = { ...deleting, deletionDeadlineUtc: '2099-01-01T00:00:00Z' }
@@ -1000,6 +1035,15 @@ it('says that a prepared instance cannot be restored after its deletion', async 
   await openDeletion()
   expect(dialogText()).toContain('It is removed at once and cannot be restored.')
   expect(dialogText()).toContain('It has no connections.')
+})
+
+it('says that the connections of a prepared instance are removed for good', async () => {
+  instanceOverride = { lifecycle: 'Prepared' }
+  deletion = { confirmation: 'first', visible: [], hiddenCount: 2 }
+  await render('Owner')
+  await openDeletion()
+  expect(dialogText()).toContain('This also removes 2 connections in groups you cannot see.')
+  expect(dialogText()).not.toContain('A restore opens them again.')
 })
 
 it.each(['Deleting', 'Purging'])(
