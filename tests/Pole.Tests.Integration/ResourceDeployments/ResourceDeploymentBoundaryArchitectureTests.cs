@@ -92,6 +92,7 @@ public sealed class ResourceDeploymentBoundaryArchitectureTests
             typeof(MongoLoadCurrentResourceDeploymentCompute),
             typeof(MongoEnsureProfileUnreferenced),
             typeof(MongoEnsureProfileTargetsUnreferenced),
+            typeof(MongoCountComputeProfileUsage),
             typeof(MongoEnsureNoUnfinishedResourceGroupDeployments),
             typeof(MongoEnsureNoUnfinishedIsolationScopeDeployments),
             typeof(MongoGetResourceDeploymentFinalizationReadiness),
@@ -129,6 +130,7 @@ public sealed class ResourceDeploymentBoundaryArchitectureTests
             typeof(IResourceDeploymentAdapter), typeof(IResourceDeploymentObserver),
             typeof(IResourceDeploymentDiagnosticsProvider),
             typeof(IResourceDeploymentObservationChangeSource), typeof(IResourceDeploymentBoundObserver),
+            typeof(IDeletedResourceFinder),
         ];
         Assert.Equal(providerStrategies.OrderBy(type => type.FullName), interfaces.OrderBy(type => type.FullName));
     }
