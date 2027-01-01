@@ -33,11 +33,11 @@ public sealed class PostgresDomainTests
     public void BeginDeletion_IsIdempotent_AndFencesUpdates()
     {
         var cluster = Create();
-        var deleting = cluster.BeginDeletion(DateTime.UtcNow);
+        var deleting = cluster.BeginDeletion(DateTime.UtcNow, TimeSpan.FromDays(7));
 
         Assert.Equal(2, deleting.Revision);
         Assert.IsType<DeletingPostgresClusterLifecycle>(deleting.Lifecycle);
-        Assert.Same(deleting, deleting.BeginDeletion(DateTime.UtcNow.AddMinutes(1)));
+        Assert.Same(deleting, deleting.BeginDeletion(DateTime.UtcNow.AddMinutes(1), TimeSpan.FromDays(7)));
         Assert.Throws<InvalidOperationException>(() => deleting.UpdateDesiredState(
             2,
             20,

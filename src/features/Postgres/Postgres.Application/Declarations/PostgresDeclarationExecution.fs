@@ -121,8 +121,12 @@ type PostgresDeclarationExecution
             rejected operation PostgresDeclarationError.BootstrapValuesTooLarge
         // The schema of the declaration already refuses such a replication mode, and only a removal has the others.
         | PostgresCommandError.SynchronousHaRequired _
+        | PostgresCommandError.KeptByManagedDatabases _
         | PostgresCommandError.ConnectionsNotConfirmed _
-        | PostgresCommandError.DeletionPlacementMissing _ ->
+        | PostgresCommandError.DeletionPlacementMissing _
+        // Only a user can ask for these.
+        | PostgresCommandError.RestoreUnavailable _
+        | PostgresCommandError.EraseUnavailable _ ->
             rejected operation PostgresDeclarationError.UnexpectedOperation
 
     let send (operation: GitOperation) (ct: CancellationToken) =

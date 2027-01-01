@@ -12,7 +12,7 @@ namespace Pole.Features.ResourceDeployments.Application.Kubernetes;
 internal static class ResourcePolicyMetadata
 {
     public const string TargetConfigurationRevisionAnnotation = PoleMetadataKeys.Prefix + "target-config-revision";
-    public const string PolicyPurposeLabel = PoleMetadataKeys.Prefix + "policy-purpose";
+    public const string PolicyPurposeLabel = PoleMetadataKeys.PolicyPurpose;
 
     public static V1ObjectMeta Create(ResourcePolicyIdentity identity, string purpose) => new()
     {

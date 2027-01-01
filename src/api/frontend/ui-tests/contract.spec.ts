@@ -153,6 +153,8 @@ test('an F# option object rejects properties the server does not send', () => {
       replicationMode: 'Asynchronous',
     },
     placement: placement('pg', { defaultIsolationScopeId: 'group-default' }),
+    deletionRequestedAtUtc: null,
+    deletionDeadlineUtc: null,
     gitOps,
   })
   const check = (gitOps: unknown) =>

@@ -68,6 +68,18 @@ public sealed class PostgresReadScopeContractTests(
             PostgresPermissions.Delete,
             TenantRole.Member),
         new GuardedAction(
+            "restore",
+            "POST",
+            $"{Route}/{_names[resourceId]}/restore",
+            PostgresPermissions.Write,
+            TenantRole.Member),
+        new GuardedAction(
+            "erase",
+            "POST",
+            $"{Route}/{_names[resourceId]}/erase",
+            PostgresPermissions.Delete,
+            TenantRole.Member),
+        new GuardedAction(
             "read connection string",
             "GET",
             $"{Route}/{resourceId}/connection-string",

@@ -17,9 +17,10 @@ type PostgresManagedDatabaseGuard(claims: IMongoCollection<PostgresManagedDataba
             return not (isNull (box claim))
         }
 
-    /// The IDs of the resources whose managed databases live on the cluster, without duplicates.
+    /// The resources whose managed databases live on the cluster, without duplicates. A deleted one stays among them
+    /// until its erasure, because a restore needs its database.
     member _.LiveOwnersAsync(tenantId, clusterId, session: IClientSessionHandle, ct: CancellationToken) =
         task {
             let! live = claims.Find(session, PostgresDatabaseFilters.liveForCluster tenantId clusterId).ToListAsync(ct)
-            return live |> Seq.map _.Owner.ResourceId |> Seq.distinct |> Seq.sort |> Seq.toArray
+            return live |> Seq.map _.Owner |> Seq.distinct |> Seq.sortBy _.ResourceId |> Seq.toArray
         }

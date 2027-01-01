@@ -90,7 +90,7 @@ module private UpdatePostgresClusterPasswordWorkflow =
                             PasswordState(PostgresClusterPasswordNotFound request.ClusterId)
                         )
                     )
-            | Some cluster when (cluster.Lifecycle :? DeletingPostgresClusterLifecycle) ->
+            | Some cluster when cluster.IsDeleted ->
                 return
                     Completed(
                         UpdatePostgresClusterPasswordRejected(

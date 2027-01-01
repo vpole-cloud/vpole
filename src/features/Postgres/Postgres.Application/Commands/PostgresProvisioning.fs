@@ -14,6 +14,7 @@ open Pole.Features.Postgres.Application.Creation
 open Pole.Features.Postgres.Application.Credentials
 open Pole.Features.Postgres.Domain
 open Pole.Features.ResourceDeployments.Contracts
+open Pole.Features.ResourceGroups.Contracts
 open Pole.Features.Secrets.Contracts
 
 type PostgresPreparation =
@@ -29,6 +30,19 @@ type PostgresActivation =
       ExpectedComputeProfileId: string
       Compute: ResourceDeploymentComputeConfiguration }
 
+type PostgresApplyTarget =
+    { Placement: ResourceDeploymentPlanningItem
+      ComputeProfileId: string
+      /// None keeps the compute configuration of the placement.
+      ReplacementCompute: ResourceDeploymentComputeConfiguration option }
+
+[<RequireQualifiedAccess>]
+module PostgresApplyTarget =
+    let keep (placement: ResourceDeploymentPlanningItem) =
+        { Placement = placement
+          ComputeProfileId = placement.Compute.ComputeProfileId
+          ReplacementCompute = None }
+
 /// The writes of the commands. Each runs in the transaction of its command.
 type PostgresProvisioning
     (
@@ -36,6 +50,7 @@ type PostgresProvisioning
         bootstrap: PostgresBootstrapInitializer,
         applyPlacements: RequestResourceDeploymentSetApply,
         persistUpdated: PersistUpdatedPostgresCluster,
+        recordRetention: RecordResourceRetention,
         git: IGitOwnership
     ) =
 
@@ -99,8 +114,60 @@ type PostgresProvisioning
                                     preparation.StorageProfileName
                                     preparation.Placement.Compute.DisplayName)
                         )
-                      Changed = true })
+                      Changed = true
+                      LostConnections = None })
                 |> Result.mapError PostgresCommandError.Creation
+        }
+
+    /// The placement is reconciled to this revision. The runtime follows the lifecycle: an active cluster runs, a deleted
+    /// one stops.
+    let applyPlacement (cluster: PostgresCluster) (target: PostgresApplyTarget) (session: IClientSessionHandle) ct =
+        task {
+            let! applied =
+                applyPlacements.Invoke(
+                    ResourceDeploymentSetApplyRequest(
+                        cluster.TenantId,
+                        PostgresResourceDeployment.ResourceType,
+                        cluster.Id,
+                        cluster.Revision,
+                        [| ResourceDeploymentSetApplyItem(
+                               target.Placement.DeploymentId,
+                               target.Placement.Revision,
+                               ComputeProfileReference(target.ComputeProfileId),
+                               PreserveIngress(),
+                               Option.toObj target.ReplacementCompute,
+                               FixedReplicas = Nullable cluster.Spec.Instances
+                           ) |]
+                    ),
+                    session,
+                    ct
+                )
+
+            return
+                match applied.Value with
+                | :? ResourceDeploymentMutationError as error -> Error(PostgresCommandError.Placement error)
+                | :? MutatedResourceDeployments as mutated -> Ok(Seq.exactlyOne mutated.Placements)
+                | _ -> invalidOp "Unsupported PostgreSQL placement apply outcome."
+        }
+
+    let store current next target session ct =
+        task {
+            match! applyPlacement next target session ct with
+            | Error error -> return Error error
+            | Ok placement ->
+                let! persisted = persistUpdated.Invoke({ Current = current; Replacement = next }, session, ct)
+
+                return
+                    match persisted with
+                    | PostgresError conflict ->
+                        Error(PostgresCommandError.Conflict(conflict.ClusterId, conflict.Reason))
+                    | PostgresSuccess() ->
+                        Ok
+                            { Cluster = next
+                              Placement = placement
+                              AuditEntry = None
+                              Changed = true
+                              LostConnections = None }
         }
 
     /// The cluster exists and may be referred to, but nothing runs until ActivateAsync.
@@ -136,43 +203,47 @@ type PostgresProvisioning
             match next with
             | Error error -> return Error error
             | Ok next ->
-                let! applied =
-                    applyPlacements.Invoke(
-                        ResourceDeploymentSetApplyRequest(
+                return!
+                    store
+                        current
+                        next
+                        { Placement = activation.Placement
+                          ComputeProfileId = activation.ExpectedComputeProfileId
+                          ReplacementCompute = Some activation.Compute }
+                        session
+                        ct
+        }
+
+    /// The placement of a deleted cluster stops it. Every request has a higher generation than the ones before it.
+    member _.StopAsync(deleted: PostgresCluster, target: PostgresApplyTarget, session: IClientSessionHandle, ct: CancellationToken) =
+        applyPlacement deleted target session ct
+
+    /// A deleted cluster is active again, and its placement starts it with the kept volumes and password.
+    member _.RestoreAsync
+        (
+            current: PostgresCluster,
+            target: PostgresApplyTarget,
+            nowUtc: DateTime,
+            session: IClientSessionHandle,
+            ct: CancellationToken
+        ) =
+        task {
+            match! store current (current.Restore nowUtc) target session ct with
+            | Error error -> return Error error
+            | Ok restored ->
+                do!
+                    recordRetention.Invoke(
+                        RecordResourceRetentionRequest(
                             current.TenantId,
                             PostgresResourceDeployment.ResourceType,
                             current.Id,
-                            next.Revision,
-                            [| ResourceDeploymentSetApplyItem(
-                                   activation.Placement.DeploymentId,
-                                   activation.Placement.Revision,
-                                   ComputeProfileReference(activation.ExpectedComputeProfileId),
-                                   PreserveIngress(),
-                                   activation.Compute,
-                                   FixedReplicas = Nullable next.Spec.Instances
-                               ) |]
+                            Nullable()
                         ),
                         session,
                         ct
                     )
 
-                match applied.Value with
-                | :? ResourceDeploymentMutationError as error -> return Error(PostgresCommandError.Placement error)
-                | :? MutatedResourceDeployments as mutated ->
-                    let! persisted =
-                        persistUpdated.Invoke({ Current = current; Replacement = next }, session, ct)
-
-                    return
-                        match persisted with
-                        | PostgresError conflict ->
-                            Error(PostgresCommandError.Conflict(conflict.ClusterId, conflict.Reason))
-                        | PostgresSuccess() ->
-                            Ok
-                                { Cluster = next
-                                  Placement = Seq.exactlyOne mutated.Placements
-                                  AuditEntry = None
-                                  Changed = true }
-                | _ -> return invalidOp "Unsupported PostgreSQL placement apply outcome."
+                return Ok restored
         }
 
     /// The cluster already is what the command asks for. Only the owner may say so of a cluster of Git.
@@ -193,7 +264,8 @@ type PostgresProvisioning
                         { Cluster = current
                           Placement = placement
                           AuditEntry = None
-                          Changed = false }
+                          Changed = false
+                          LostConnections = None }
                 else
                     Error(
                         PostgresCommandError.Conflict(current.Id, PostgresMutationConflictReason.GitOwnedConfiguration)

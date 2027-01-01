@@ -10,7 +10,9 @@ using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.GitOps.Primitives;
+using Pole.Features.Postgres.Application.Commands;
 using Pole.Features.Postgres.Application.Common;
+using Pole.Features.Postgres.Application.Lifecycle;
 using Pole.Features.Postgres.Domain;
 using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Domain;
@@ -90,6 +92,23 @@ public abstract partial class DeclarativePipelineTestBase
         Assert.True(advanced);
         repository.BeforeAccess = null;
         return (await sources.RunAsync(owner.TenantId, owner.Id, scheduled.RunId, default))!;
+    }
+
+    /// <summary>A user ends the time to restore a deleted cluster, and the removal of its data starts.</summary>
+    private protected async Task ErasePostgresAsync(string name)
+    {
+        Assert.True(
+            (await Services.SendAsUserAsync(Data, new ErasePostgres(Data.TenantId, name, null)))
+            .IsPostgresCommandSaved);
+        await StartPostgresErasureAsync();
+    }
+
+    /// <summary>The retention job starts the removal of every cluster whose time to restore has ended.</summary>
+    private protected async Task StartPostgresErasureAsync()
+    {
+        using var scope = Services.CreateScope();
+        await ActivatorUtilities.CreateInstance<PostgresRetentionJob>(scope.ServiceProvider)
+            .ProcessAsync(CancellationToken.None);
     }
 
     private protected async Task PrepareLifecycleRuntimePlacementAsync(string resourceId)

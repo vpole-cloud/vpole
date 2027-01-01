@@ -72,7 +72,7 @@ public sealed class PostgresQuotaAdmissionTests(
 
     /// <summary>Every instance has its own disk, so both numbers change the usage.</summary>
     [Fact]
-    public async Task Storage_follows_the_size_and_the_number_of_instances_until_the_deletion()
+    public async Task Storage_follows_the_size_and_the_number_of_instances_also_after_the_deletion()
     {
         await SeedStorageLimitAsync(60);
         var group = await DbContext.InsertResourceGroupAsync(PostgresTestData.SeedResourceGroup());
@@ -90,8 +90,9 @@ public sealed class PostgresQuotaAdmissionTests(
 
         _ = (await ChangeAsync(id, 3, instances: 1)).AssertSaved();
         Assert.Equal(20, await StorageAsync());
+        // The volumes stay until the erasure, so they are still charged.
         _ = await DeleteAsync(id);
-        Assert.Equal(0, await StorageAsync());
+        Assert.Equal(20, await StorageAsync());
 
         async Task AssertRefusedAsync(MediatorResult<PostgresCommandOutcome> result, long requested)
         {

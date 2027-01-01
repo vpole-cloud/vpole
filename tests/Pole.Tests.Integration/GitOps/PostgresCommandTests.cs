@@ -9,15 +9,24 @@ using Pole.Features.Backups.Domain;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Events.Abstractions;
+using Pole.Features.GitOps.Application.Lifecycle;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
+using Pole.Features.GitOps.Domain;
+using Pole.Features.GitOps.Primitives;
 using Pole.Features.Outbox.Domain;
 using Pole.Features.Postgres.Application.Clusters;
 using Pole.Features.Postgres.Application.Commands;
 using Pole.Features.Postgres.Application.Common;
+using Pole.Features.Postgres.Application.Declarations;
 using Pole.Features.Postgres.Application.Lifecycle;
+using Pole.Features.Postgres.Application.ManagedDatabases;
 using Pole.Features.Postgres.Domain;
+using Pole.Features.Quotas.Contracts;
 using Pole.Features.Quotas.Domain;
+using Pole.Features.Quotas.Primitives;
+using Pole.Features.ResourceConnections.Application.Commands;
+using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.ResourceDeployments.Domain;
@@ -176,9 +185,10 @@ public sealed class PostgresCommandTests(
         }
 
         Saved(await SendAsync(Deletion(connected ? await ConfirmationAsync(cluster) : null)));
-        if (connected)
-            await CleanUpConnectionsAsync(Requested);
-        Assert.Equal(0, await Connections.CountDocumentsAsync(FilterDefinition<ResourceConnection>.Empty));
+        // The run also removed the connection that the repository declared. The other one waits for a restore.
+        var connections = await Connections.Find(FilterDefinition<ResourceConnection>.Empty).ToListAsync();
+        Assert.Equal(connected ? ["manual"] : [], connections.Select(item => item.Name));
+        Assert.All(connections, item => Assert.IsType<SuspendedResourceConnection>(item.Lifecycle));
 
         var (declared, requested) = (await ClusterAsync(Declared), await ClusterAsync(Requested));
         Assert.All(
@@ -186,11 +196,15 @@ public sealed class PostgresCommandTests(
             cluster => Assert.IsType<DeletingPostgresClusterLifecycle>(cluster.Lifecycle));
         Assert.Equal(declared.Revision, requested.Revision);
         Assert.Equal(declared.Spec, requested.Spec);
-        Assert.Equal(ResourceDeploymentOperation.Delete, (await PlacementAsync(Declared)).DesiredOperation);
-        Assert.Equal(ResourceDeploymentOperation.Delete, (await PlacementAsync(Requested)).DesiredOperation);
+        Assert.Equal(ResourceDeploymentOperation.Apply, (await PlacementAsync(Declared)).DesiredOperation);
+        Assert.Equal(ResourceDeploymentOperation.Apply, (await PlacementAsync(Requested)).DesiredOperation);
         await ForgetStartAsync();
         Assert.Equal(await HistoryAsync(declared.Id), await HistoryAsync(requested.Id));
-        Assert.All(await UsageAsync(), item => Assert.Equal(0, item.Value));
+        // Both clusters keep their volumes until their erasure.
+        var volumes = new[] { declared, requested }.Sum(cluster => cluster.Spec.Instances * cluster.Spec.Storage);
+        Assert.All(
+            await UsageAsync(),
+            item => Assert.Equal(item.Key == StorageQuota.QuotaKey.Value ? volumes : 0, item.Value));
 
         var before = await CountsAsync();
         Saved(await SendAsync(Deletion()));
@@ -226,7 +240,143 @@ public sealed class PostgresCommandTests(
         Saved(await SendAsync(Deletion(both)));
         Assert.All(
             await Connections.Find(FilterDefinition<ResourceConnection>.Empty).ToListAsync(),
-            item => Assert.IsType<DeletingResourceConnection>(item.Lifecycle));
+            item => Assert.IsType<SuspendedResourceConnection>(item.Lifecycle));
+    }
+
+    /// <summary>Both ends of this connection are the deleted cluster, so one restore has to bring back both.</summary>
+    [Fact]
+    public async Task A_restore_opens_the_connections_again_and_an_erasure_deletes_them()
+    {
+        await PrepareAsync();
+        var cluster = await CreateAsync();
+        await ConnectAsync("first");
+        var original = await ConnectionAsync();
+
+        Saved(await SendAsync(Deletion(await ConfirmationAsync(cluster))));
+        var deadline = Assert.IsType<DeletingPostgresClusterLifecycle>((await ClusterAsync(Requested)).Lifecycle)
+            .DeletionDeadlineUtc;
+        var suspended = Assert.IsType<SuspendedResourceConnection>((await ConnectionAsync()).Lifecycle);
+        Assert.Equal(
+            (deadline, deadline),
+            (suspended.SourceRestorableUntilUtc, suspended.DestinationRestorableUntilUtc));
+
+        var restored = Saved(await SendAsync(new RestorePostgres(Data.TenantId, Requested, null)));
+        Assert.Equal(
+            (0, 0),
+            (restored.LostConnections.Value.Visible.Count, restored.LostConnections.Value.HiddenCount));
+        var opened = await ConnectionAsync();
+        Assert.Equal(original.Id, opened.Id);
+        Assert.Equal(
+            Assert.IsType<ActiveResourceConnection>(original.Lifecycle).Target.Snapshot,
+            Assert.IsType<ActiveResourceConnection>(opened.Lifecycle).Target.Snapshot);
+
+        Saved(await SendAsync(Deletion(await ConfirmationAsync(cluster))));
+        await EraseAsync();
+        Assert.IsType<DeletingResourceConnection>((await ConnectionAsync()).Lifecycle);
+    }
+
+    /// <summary>The lists of a group read from the registration that a resource is deleted.</summary>
+    [Fact]
+    public async Task A_deleted_cluster_has_its_deadline_in_the_group_until_it_is_restored()
+    {
+        await PrepareAsync();
+        var cluster = await CreateAsync();
+        Assert.Null(await KeptUntilAsync());
+
+        Saved(await SendAsync(Deletion()));
+        Assert.Equal(await DeadlineAsync(), await KeptUntilAsync());
+
+        // The deletion gave the memory back, so the restore needs it again.
+        var quotas = Fixture.Database.GetCollection<TenantQuotaPolicy>("TenantQuotaPolicies");
+        await quotas.InsertOneAsync(
+            QuotaDomainFactory.CreatePolicy(
+                Data.TenantId,
+                QuotaDelta.Create([new QuotaValue(RamQuota.QuotaKey, 1)]),
+                DateTime.UtcNow));
+        Assert.True(Refused(await SendAsync(new RestorePostgres(Data.TenantId, Requested, null))).IsQuota);
+        Assert.Equal(await DeadlineAsync(), await KeptUntilAsync());
+
+        await quotas.DeleteManyAsync(FilterDefinition<TenantQuotaPolicy>.Empty);
+        Saved(await SendAsync(new RestorePostgres(Data.TenantId, Requested, null)));
+        Assert.Null(await KeptUntilAsync());
+
+        Saved(await SendAsync(Deletion()));
+        Saved(await SendAsync(new ErasePostgres(Data.TenantId, Requested, null)));
+        Assert.Equal(await DeadlineAsync(), await KeptUntilAsync());
+        Assert.True(await KeptUntilAsync() <= DateTime.UtcNow);
+
+        async Task<DateTime?> KeptUntilAsync() =>
+            (await DbContext.ResourceRegistrations.Find(item => item.ResourceId == cluster.Id).SingleAsync())
+            .KeptUntilUtc;
+
+        async Task<DateTime> DeadlineAsync() => Assert
+            .IsType<DeletingPostgresClusterLifecycle>((await ClusterAsync(Requested)).Lifecycle)
+            .DeletionDeadlineUtc;
+    }
+
+    /// <summary>A deleted cluster keeps its name, so Git must not take it for a name that is free.</summary>
+    [Fact]
+    public async Task Git_does_not_create_a_cluster_with_the_name_of_a_deleted_one()
+    {
+        await PrepareAsync();
+        var cluster = await CreateAsync(Declared);
+        Saved(await SendAsync(Deletion(name: Declared)));
+        var deleted = await ClusterAsync(Declared);
+        Assert.IsType<DeletingPostgresClusterLifecycle>(deleted.Lifecycle);
+
+        var plan = await PlanAsync(new GitPreviewResourceChanges(GitPreviewRemovalDisposition.Retain), Declaration());
+        var rejected = Assert.IsType<GitPreviewRejected>(plan);
+        Assert.Equal(new GitResourceIdentity("PostgresCluster", Declared, cluster.Id), rejected.Resource);
+        Assert.Contains(
+            nameof(PostgresDeclarationError.ResourceDeleting),
+            Describe(rejected),
+            StringComparison.Ordinal);
+        await AssertBlockedAsync(await Apply(Declaration()), nameof(PostgresDeclarationError.ResourceDeleting));
+
+        Assert.Equal(
+            deleted.Revision,
+            (await PostgresResources.Find(item => item.TenantId == Data.TenantId).SingleAsync()).Revision);
+        Saved(await SendAsync(new RestorePostgres(Data.TenantId, Declared, null)));
+    }
+
+    /// <summary>A deleted cluster keeps its placement, so only its owner can say that nothing may start at it.</summary>
+    [Fact]
+    public async Task A_deleted_cluster_starts_no_new_connection_and_an_open_one_does_not_stop_its_erasure()
+    {
+        await PrepareAsync();
+        await ApplyDeclarationAsync();
+        var cluster = await CreateAsync();
+        await ConnectAsync("first", Declared);
+        var open = await ConnectionAsync();
+        Saved(await SendAsync(Deletion(await ConfirmationAsync(cluster))));
+
+        Assert.IsType<ConnectionPlacementDeleting>(
+            Assert.IsType<ResourceConnectionCommandError>(
+                    (await Services.SendAsUserAsync(
+                        Data,
+                        new CreateResourceConnection(
+                            Data.TenantId,
+                            "late",
+                            new ResourceReference("PostgresCluster", Requested),
+                            new ResourceReference("PostgresCluster", Declared),
+                            "postgres"))).Value)
+                .Value);
+
+        await Connections.ReplaceOneAsync(item => item.Id == open.Id, open);
+        await EraseAsync();
+        Assert.IsType<PurgingPostgresClusterLifecycle>((await ClusterAsync(Requested)).Lifecycle);
+        Assert.IsType<DeletingResourceConnection>((await ConnectionAsync()).Lifecycle);
+    }
+
+    private Task<ResourceConnection> ConnectionAsync() =>
+        Connections.Find(FilterDefinition<ResourceConnection>.Empty).SingleAsync();
+
+    private async Task EraseAsync()
+    {
+        Saved(await SendAsync(new ErasePostgres(Data.TenantId, Requested, null)));
+        using var scope = Services.CreateScope();
+        await ActivatorUtilities.CreateInstance<PostgresRetentionJob>(scope.ServiceProvider)
+            .ProcessAsync(CancellationToken.None);
     }
 
     /// <summary>The whole way from the deletion to the event that Backups receives. The copies stay.</summary>
@@ -239,6 +389,8 @@ public sealed class PostgresCommandTests(
         Saved(await SendAsync(Deletion()));
         Assert.IsType<ActiveBackupPolicy>((await PolicyAsync()).Lifecycle);
 
+        await EraseAsync();
+        Assert.IsType<ActiveBackupPolicy>((await PolicyAsync()).Lifecycle);
         await FinishDeletionAsync(cluster);
         var message = Assert.Single(
             await DbContext.OutboxMessages.Find(FilterDefinition<OutboxMessage>.Empty).ToListAsync(),
@@ -267,18 +419,31 @@ public sealed class PostgresCommandTests(
         await PrepareAsync();
         var cluster = await CreateAsync();
         Saved(await SendAsync(Change(instances: 3, mode: PostgresReplicationMode.SynchronousHa)));
-        await ManagedDatabaseClaim.CreateAsync(Services, Fixture, Data, cluster.Id);
+        var owner = await ManagedDatabaseClaim.CreateAsync(Services, Fixture, Data, cluster.Id);
         var needed = PostgresCommandError.NewConflict(
             cluster.Id,
             PostgresMutationConflictReason.ManagedDatabaseDependency);
         var before = await CountsAsync();
         var usage = await UsageAsync();
 
-        Assert.Equal(needed, Refused(await SendAsync(Deletion())));
+        var kept = Owners(Refused(await SendAsync(Deletion())));
+        Assert.Equal((owner, "consumer"), (Assert.Single(kept.Visible).ResourceId, kept.Visible[0].Name));
+        Assert.Equal(0, kept.HiddenCount);
+        var ofTheClusterOnly = Owners(
+            Refused(
+                await SendAsync(
+                    Deletion(),
+                    groups: new ResourceGroupRoles([new(cluster.ResourceGroupId, TenantRole.Admin)]))));
+        Assert.Empty(ofTheClusterOnly.Visible);
+        Assert.Equal(1, ofTheClusterOnly.HiddenCount);
         Assert.Equal(needed, Refused(await SendAsync(Change(mode: PostgresReplicationMode.Asynchronous))));
 
         Assert.Equal(before, await CountsAsync());
         Assert.Equal(usage, await UsageAsync());
+        return;
+
+        static PostgresManagedDatabaseOwners Owners(PostgresCommandError error) =>
+            Assert.IsType<PostgresCommandError.KeptByManagedDatabases>(error).owners;
     }
 
     /// <summary>The reconciler moves the revision of a placement by itself, and that must not refuse a user.</summary>
@@ -287,9 +452,12 @@ public sealed class PostgresCommandTests(
     {
         await PrepareAsync();
         var cluster = await CreateAsync();
-        var raced = 0;
+        var (raced, next) = (0, true);
         AfterPlacementRead = () =>
         {
+            if (!next)
+                return Task.CompletedTask;
+            next = false;
             raced++;
             return DbContext.ResourceDeployments.UpdateOneAsync(
                 item => item.ResourceId == cluster.Id,
@@ -297,6 +465,7 @@ public sealed class PostgresCommandTests(
         };
 
         Saved(await SendAsync(Change(instances: 2)));
+        next = true;
         Saved(await SendAsync(Deletion()));
 
         Assert.Equal(2, raced);
@@ -547,11 +716,11 @@ public sealed class PostgresCommandTests(
           """);
 
     /// <summary>A user connects the cluster to itself: the smallest connection that its deletion must remove.</summary>
-    private Task ConnectAsync(string name) => Services.ConnectAsync(
+    private Task ConnectAsync(string name, string destination = Requested) => Services.ConnectAsync(
         Data,
         name,
         new ResourceReference("PostgresCluster", Requested),
-        new ResourceReference("PostgresCluster", Requested),
+        new ResourceReference("PostgresCluster", destination),
         "postgres");
 
     private async Task<string> ConfirmationAsync(PostgresCluster cluster)

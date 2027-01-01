@@ -29,6 +29,7 @@
         <ProjectReference Include="..\Postgres.Events\Postgres.Events.fsproj"/>
         <ProjectReference Include="..\..\..\api\Pole.Platform.Hosting\Pole.Platform.Hosting.csproj"/>
         <ProjectReference Include="..\..\..\api\Pole.Testing\Pole.Testing.csproj"/>
+        <ProjectReference Include="../../../../tests/Pole.Testing.Kubernetes/Pole.Testing.Kubernetes.csproj"/>
         <ProjectReference Include="..\..\ComputeProfiles\ComputeProfiles.Application\ComputeProfiles.Application.csproj"/>
         <ProjectReference Include="..\..\ComputeProfiles\ComputeProfiles.Contracts\ComputeProfiles.Contracts.csproj"/>
         <ProjectReference Include="..\..\ComputeProfiles\ComputeProfiles.Domain\ComputeProfiles.Domain.csproj"/>

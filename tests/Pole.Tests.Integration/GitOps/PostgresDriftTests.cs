@@ -259,7 +259,10 @@ public sealed class PostgresDriftTests(
             Assert.IsType<PostgresOutcome<Unit, PostgresClusterUpdateConflict>.PostgresError>(update).Item.Reason);
         var delete = await Services.GetRequiredService<BeginPostgresClusterDeletion>()
             .Invoke(
-                new BeginPostgresClusterDeletionRequest(resource, resource.BeginDeletion(DateTime.UtcNow), null),
+                new BeginPostgresClusterDeletionRequest(
+                    resource,
+                    resource.BeginDeletion(DateTime.UtcNow, TimeSpan.FromDays(7)),
+                    null),
                 session,
                 default);
         Assert.Equal(

@@ -26,6 +26,8 @@ type PostgresClusterEndpoints =
             .MapGetPostgresClusterConnectionStringEndpoint()
             .MapGetPostgresClusterDeletionEndpoint()
             .MapDeletePostgresClusterEndpoint()
+            .MapRestorePostgresClusterEndpoint()
+            .MapErasePostgresClusterEndpoint()
         |> ignore
 
         endpoints

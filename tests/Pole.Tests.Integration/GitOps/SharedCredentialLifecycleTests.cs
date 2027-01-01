@@ -653,8 +653,10 @@ public sealed class SharedCredentialLifecycleTests(
         return binding.Id;
     }
 
+    /// <summary>A user ends the time to restore the cluster, and nothing of it runs any more.</summary>
     private async Task FinalizeAsync(PostgresCluster cluster)
     {
+        await ErasePostgresAsync(cluster.Name);
         var deployment = await DbContext.ResourceDeployments.Find(item => item.ResourceId == cluster.Id).SingleAsync();
         var now = deployment.UpdatedAtUtc.AddSeconds(1);
         var claim = Id();

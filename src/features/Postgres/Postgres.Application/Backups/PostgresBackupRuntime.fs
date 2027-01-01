@@ -28,7 +28,9 @@ module internal PostgresBackupRuntime =
                    || (not (isNull schedule) && not (ownsArchive schedule archive)) then
                     return ObserveBackupRuntimeOutcome(BackupNativeOwnershipConflict())
                 else
-                    let wal = if active cluster archive then condition cluster "ContinuousArchiving" else null
+                    // The operator keeps the last state of a stopped cluster, which says nothing any more.
+                    let archives = active cluster archive && not (PostgresHibernation.isStoppedByPole cluster)
+                    let wal = if archives then condition cluster "ContinuousArchiving" else null
                     let health =
                         match value wal ["status"] with
                         | "True" -> "Healthy"

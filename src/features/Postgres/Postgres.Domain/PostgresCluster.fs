@@ -7,6 +7,7 @@ open System
 open MongoDB.Bson
 open MongoDB.Bson.Serialization.Attributes
 open Pole.Multitenancy.Primitives
+open Pole.Workloads
 
 type PostgresClusterSpec =
     { Instances: int
@@ -19,16 +20,29 @@ type PostgresClusterSpec =
 
 [<AbstractClass>]
 [<BsonDiscriminator(RootClass = true)>]
-[<BsonKnownTypes(typeof<ActivePostgresClusterLifecycle>, typeof<DeletingPostgresClusterLifecycle>)>]
+[<BsonKnownTypes(typeof<ActivePostgresClusterLifecycle>,
+                 typeof<DeletingPostgresClusterLifecycle>,
+                 typeof<PurgingPostgresClusterLifecycle>)>]
 type PostgresClusterLifecycle() = class end
 
 and [<BsonDiscriminator("active")>] ActivePostgresClusterLifecycle() =
     inherit PostgresClusterLifecycle()
 
-and [<BsonDiscriminator("deleting")>] DeletingPostgresClusterLifecycle(requestedAtUtc: DateTime) =
+/// Stopped, with its data kept until the deadline.
+and [<BsonDiscriminator("deleting")>] DeletingPostgresClusterLifecycle
+    (requestedAtUtc: DateTime, deletionDeadlineUtc: DateTime) =
     inherit PostgresClusterLifecycle()
 
     member _.RequestedAtUtc = requestedAtUtc
+    member _.DeletionDeadlineUtc = deletionDeadlineUtc
+
+/// The deadline has passed, and the data is being erased. The document goes when that is confirmed.
+and [<BsonDiscriminator("purging")>] PurgingPostgresClusterLifecycle
+    (requestedAtUtc: DateTime, deletionDeadlineUtc: DateTime) =
+    inherit PostgresClusterLifecycle()
+
+    member _.RequestedAtUtc = requestedAtUtc
+    member _.DeletionDeadlineUtc = deletionDeadlineUtc
 
 type PostgresCluster =
     { [<BsonId>]
@@ -110,6 +124,24 @@ type PostgresCluster =
     [<BsonIgnore>]
     member this.IsPrepared = this.Provisioning :? PreparedPostgresProvisioning
 
+    /// A user or Git deleted it, and its data is kept or being erased. Nobody can use or configure it.
+    [<BsonIgnore>]
+    member this.IsDeleted =
+        match this.Lifecycle with
+        | :? DeletingPostgresClusterLifecycle
+        | :? PurgingPostgresClusterLifecycle -> true
+        | _ -> false
+
+    /// A restore is possible only while the stored deadline has not passed.
+    member this.IsRestorable(nowUtc: DateTime) =
+        match this.Lifecycle with
+        | :? DeletingPostgresClusterLifecycle as deleting -> not (PostgresCluster.window(deleting).IsOver nowUtc)
+        | _ -> false
+
+    /// The data waits for its erasure or is being erased, and nothing can bring it back.
+    member this.IsBeingErased(nowUtc: DateTime) =
+        this.IsDeleted && not (this.IsRestorable nowUtc)
+
     member this.AdoptConfigured(bootstrap: PostgresBootstrapCredential) =
         if not (this.Lifecycle :? ActivePostgresClusterLifecycle) then
             invalidOp "Only an active PostgreSQL cluster can be adopted."
@@ -183,19 +215,44 @@ type PostgresCluster =
                     ReplicationMode = replicationMode }
             Revision = PostgresCluster.incrementRevision this.Revision }
 
-    member this.BeginDeletion(requestedAtUtc: DateTime) =
-        match this.Lifecycle with
-        | :? DeletingPostgresClusterLifecycle -> this
-        | _ ->
-            let normalizedRequestedAtUtc =
-                match requestedAtUtc.Kind with
-                | DateTimeKind.Utc -> requestedAtUtc
-                | DateTimeKind.Local -> requestedAtUtc.ToUniversalTime()
-                | _ -> DateTime.SpecifyKind(requestedAtUtc, DateTimeKind.Utc)
+    /// Keeps the data of an active cluster until the deadline. A prepared one is due for its erasure at once.
+    member this.BeginDeletion(nowUtc: DateTime, retention: TimeSpan) =
+        if this.IsDeleted then
+            this
+        else
+            // A prepared cluster never stored data, and a restore would skip its Configure step.
+            let window =
+                RetentionWindow.Start(nowUtc, (if this.IsPrepared then TimeSpan.Zero else retention))
 
-            { this with
-                Lifecycle = DeletingPostgresClusterLifecycle(normalizedRequestedAtUtc)
-                Revision = PostgresCluster.incrementRevision this.Revision }
+            this.NextRevision(DeletingPostgresClusterLifecycle(window.StartedAtUtc, window.EndsAtUtc))
+
+    member this.Restore(nowUtc: DateTime) =
+        if not (this.IsRestorable nowUtc) then
+            invalidOp "The PostgreSQL cluster cannot be restored."
+
+        this.NextRevision(ActivePostgresClusterLifecycle())
+
+    /// The deadline becomes now, and the retention job erases the data as it does at every deadline. So there is one
+    /// way to erase, and after this nobody can restore.
+    member this.EraseNow(nowUtc: DateTime) =
+        match this.Lifecycle with
+        | :? DeletingPostgresClusterLifecycle as deleting when this.IsRestorable nowUtc ->
+            this.NextRevision(DeletingPostgresClusterLifecycle(deleting.RequestedAtUtc, nowUtc))
+        | _ -> invalidOp "Only a deleted cluster that can still be restored can be erased."
+
+    member this.BeginPurge(nowUtc: DateTime) =
+        match this.Lifecycle with
+        | :? DeletingPostgresClusterLifecycle as deleting when not (this.IsRestorable nowUtc) ->
+            this.NextRevision(PurgingPostgresClusterLifecycle(deleting.RequestedAtUtc, deleting.DeletionDeadlineUtc))
+        | _ -> invalidOp "Only a deleted cluster whose deadline has passed can be erased."
+
+    member private this.NextRevision(lifecycle: PostgresClusterLifecycle) =
+        { this with
+            Lifecycle = lifecycle
+            Revision = PostgresCluster.incrementRevision this.Revision }
+
+    static member private window(deleting: DeletingPostgresClusterLifecycle) : RetentionWindow =
+        RetentionWindow(deleting.RequestedAtUtc, deleting.DeletionDeadlineUtc)
 
     static member private incrementRevision(revision: int64) =
         if revision = Int64.MaxValue then

@@ -17,7 +17,7 @@ public sealed class PostgresNameResolutionTests
 
         var result = ResourceConnectionNameResolution.ResolveUniqueResourceId(
             [cluster],
-            candidate => candidate.Lifecycle is not DeletingPostgresClusterLifecycle,
+            candidate => !candidate.IsDeleted,
             candidate => candidate.Id);
 
         Assert.Equal("postgres-1", result);
@@ -30,7 +30,7 @@ public sealed class PostgresNameResolutionTests
 
         var result = ResourceConnectionNameResolution.ResolveUniqueResourceId(
             matches,
-            candidate => candidate.Lifecycle is not DeletingPostgresClusterLifecycle,
+            candidate => !candidate.IsDeleted,
             candidate => candidate.Id);
 
         Assert.Null(result);
@@ -39,11 +39,11 @@ public sealed class PostgresNameResolutionTests
     [Fact]
     public void Deleting_cluster_name_is_not_resolved()
     {
-        var cluster = Create("postgres-1").BeginDeletion(DateTime.UtcNow);
+        var cluster = Create("postgres-1").BeginDeletion(DateTime.UtcNow, TimeSpan.FromDays(7));
 
         var result = ResourceConnectionNameResolution.ResolveUniqueResourceId(
             [cluster],
-            candidate => candidate.Lifecycle is not DeletingPostgresClusterLifecycle,
+            candidate => !candidate.IsDeleted,
             candidate => candidate.Id);
 
         Assert.Null(result);

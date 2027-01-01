@@ -26,6 +26,35 @@ public sealed class PostgresObservationTests
     [InlineData(false)]
     public async Task Provider_reads_exact_owned_target_and_requires_current_operator_condition(bool currentCondition)
     {
+        var result = await ObserveAsync(currentCondition);
+
+        Assert.Equal(currentCondition, result.Ready);
+        Assert.DoesNotContain("secret-canary", JsonSerializer.Serialize(result));
+    }
+
+    /// <summary>The operator keeps the pods of an unhealthy cluster, so only their absence shows that it has stopped.</summary>
+    [Theory]
+    [InlineData("2", false, true)]
+    [InlineData("2", true, false)]
+    [InlineData("1", false, false)]
+    public async Task Stopped_cluster_is_reached_when_no_pod_is_left(
+        string stoppedGeneration,
+        bool podRuns,
+        bool reached)
+    {
+        var result = await ObserveAsync(currentCondition: false, stoppedGeneration, podRuns);
+
+        Assert.Equal(0, result.DesiredReplicas);
+        Assert.Equal(podRuns ? 1 : 0, result.CurrentReplicas);
+        Assert.Equal(reached, result.RolloutCurrent);
+        Assert.False(result.Ready);
+    }
+
+    private static async Task<ObservedWorkload> ObserveAsync(
+        bool currentCondition,
+        string? stoppedGeneration = null,
+        bool podRuns = true)
+    {
         var cluster = PostgresCluster.Create(
             TestData.TenantId,
             "health-database",
@@ -54,6 +83,15 @@ public sealed class PostgresObservationTests
             Uid = "controller", Generation = 3, Labels = identity.ToDictionary(),
         };
         controllerMetadata.Labels["vpole.cloud/deployment-generation"] = "2";
+        if (stoppedGeneration is not null)
+        {
+            controllerMetadata.Annotations = new Dictionary<string, string>
+            {
+                ["cnpg.io/hibernation"] = "on",
+                ["lifecycle.vpole.cloud/stopped-generation"] = stoppedGeneration,
+            };
+        }
+
         var pod = new V1Pod
         {
             Metadata = new V1ObjectMeta
@@ -86,7 +124,8 @@ public sealed class PostgresObservationTests
         using var handler = new ReadHandler(request =>
         {
             if (request.RequestUri!.AbsolutePath.EndsWith("/pods", StringComparison.Ordinal))
-                return KubernetesJson.Serialize(new V1PodList { Metadata = new V1ListMeta(), Items = [pod] });
+                return KubernetesJson.Serialize(
+                    new V1PodList { Metadata = new V1ListMeta(), Items = podRuns ? [pod] : [] });
             if (request.RequestUri.AbsolutePath.EndsWith("/events", StringComparison.Ordinal))
                 return "{\"kind\":\"EventList\",\"apiVersion\":\"v1\",\"metadata\":{},\"items\":[]}";
             Assert.Contains("/postgresql.cnpg.io/v1/namespaces/owned/clusters/pg-", request.RequestUri.AbsolutePath);
@@ -99,7 +138,7 @@ public sealed class PostgresObservationTests
                     spec = new { instances = 1 },
                     status = new
                     {
-                        instances = 1, readyInstances = 1,
+                        instances = podRuns ? 1 : 0, readyInstances = podRuns ? 1 : 0,
                         conditions = new[]
                         {
                             new
@@ -157,9 +196,8 @@ public sealed class PostgresObservationTests
             },
             clients);
         var result = Assert.IsType<ObservedWorkload>(await observer.ObserveAsync(snapshot));
-        Assert.Equal(currentCondition, result.Ready);
         Assert.Equal(1, clients.Reads);
-        Assert.DoesNotContain("secret-canary", JsonSerializer.Serialize(result));
+        return result;
     }
 
     private sealed class ExactClient(

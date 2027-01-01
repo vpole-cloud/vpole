@@ -47,7 +47,7 @@ type MongoLoadPostgresConnectionEndpoints(clusters: IMongoCollection<PostgresClu
                     ResourceConnectionNameResolution.ResolveUniqueResourceId(
                         matches,
                         Func<PostgresCluster, bool>(fun resource ->
-                            not (resource.Lifecycle :? DeletingPostgresClusterLifecycle)),
+                            not resource.IsDeleted),
                         Func<PostgresCluster, string>(fun resource -> resource.Id)
                     )
             }
@@ -72,7 +72,7 @@ type MongoLoadPostgresConnectionEndpoints(clusters: IMongoCollection<PostgresClu
 
                 if isNull (box resource) then
                     return LoadResourceConnectionEndpointsOutcome(ResourceConnectionDestinationMissing())
-                elif resource.Lifecycle :? DeletingPostgresClusterLifecycle then
+                elif resource.IsDeleted then
                     return LoadResourceConnectionEndpointsOutcome(ResourceConnectionDestinationDeleting())
                 else
                     return LoadResourceConnectionEndpointsOutcome(endpoints resource)
@@ -90,7 +90,7 @@ type MongoLoadPostgresConnectionEndpoints(clusters: IMongoCollection<PostgresClu
                         clusters.Find(PostgresFilters.byIds tenantId resourceIds).ToListAsync(cancellationToken)
 
                     for resource in resources do
-                        if not (resource.Lifecycle :? DeletingPostgresClusterLifecycle) then
+                        if not resource.IsDeleted then
                             found.Add(resource.Id, endpoints resource)
 
                 return found :> IReadOnlyDictionary<string, ResourceConnectionEndpointsFound>

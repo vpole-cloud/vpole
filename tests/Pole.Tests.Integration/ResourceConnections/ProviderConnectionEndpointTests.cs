@@ -181,7 +181,7 @@ public sealed class ProviderConnectionEndpointTests(
         await collection.ReplaceOneAsync(
             session,
             item => item.Id == postgres.Id,
-            postgres.BeginDeletion(DateTime.UtcNow));
+            postgres.BeginDeletion(DateTime.UtcNow, TimeSpan.FromDays(7)));
         Assert.IsType<ResourceConnectionDestinationDeleting>(
             (await lookup.LoadAsync(
                 new LoadResourceConnectionDestinationRequest(TenantId: postgres.TenantId, ResourceId: postgres.Id),

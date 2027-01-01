@@ -13,6 +13,7 @@ open Pole.Features.Postgres.Application.ManagedDatabases
 open Pole.Features.Postgres.Domain
 open Pole.Features.GitOps.Contracts
 open Pole.Features.GitOps.Primitives
+open Pole.Features.Outbox.Contracts
 open Pole.Features.Postgres.Application.Clusters
 open Pole.Features.Postgres.Application.Common
 open Pole.Features.ResourceGroups.Contracts
@@ -42,7 +43,9 @@ type MongoBeginPostgresClusterDeletion
         cascadeConnections: CascadeConnectionsForResourceDeletion,
         git: IGitOwnership,
         ensureBindingsRemovable: EnsureConsumerSecretBindingRemoval,
-        databaseGuard: PostgresManagedDatabaseGuard
+        databaseGuard: PostgresManagedDatabaseGuard,
+        recordRetention: RecordResourceRetention,
+        storeOutboxWrites: StoreOutboxWrites
     ) =
     let revisionConflict clusterId : PostgresOutcome<unit, PostgresClusterDeletionConflict> =
         PostgresError
@@ -54,7 +57,7 @@ type MongoBeginPostgresClusterDeletion
             let current = request.Current
             let replacement = request.Replacement
             PostgresPersistenceGuards.transaction session "PostgreSQL deletion start"
-            PostgresPersistenceGuards.deletionTransition current replacement
+            let keptUntil = PostgresPersistenceGuards.deletionTransition current replacement
 
             let! hasDependencies =
                 databaseGuard.HasLiveDependenciesAsync(current.TenantId, current.Id, session, cancellationToken)
@@ -113,7 +116,8 @@ type MongoBeginPostgresClusterDeletion
                                     current.TenantId,
                                     PostgresResourceDeployment.ResourceType,
                                     current.Id,
-                                    request.ReviewedConnections
+                                    request.ReviewedConnections,
+                                    keptUntil
                                 ),
                                 session,
                                 cancellationToken
@@ -134,11 +138,32 @@ type MongoBeginPostgresClusterDeletion
                                                 cancellationToken = cancellationToken
                                             )
 
-                                        return
-                                            if persisted.ModifiedCount = 1L then
-                                                PostgresSuccess()
-                                            else
-                                                revisionConflict current.Id
+                                        if persisted.ModifiedCount <> 1L then
+                                            return revisionConflict current.Id
+                                        else
+                                            do!
+                                                recordRetention.Invoke(
+                                                    RecordResourceRetentionRequest(
+                                                        current.TenantId,
+                                                        PostgresResourceDeployment.ResourceType,
+                                                        current.Id,
+                                                        keptUntil
+                                                    ),
+                                                    session,
+                                                    cancellationToken
+                                                )
+
+                                            // A placement that still waits for its namespace publishes nothing on a stop.
+                                            do!
+                                                storeOutboxWrites.Invoke(
+                                                    session,
+                                                    [| OutboxWrite.Create(
+                                                           PostgresClusterEvents.updated current replacement
+                                                       ) |],
+                                                    cancellationToken
+                                                )
+
+                                            return PostgresSuccess()
                                     })
 
                         let onConflict =

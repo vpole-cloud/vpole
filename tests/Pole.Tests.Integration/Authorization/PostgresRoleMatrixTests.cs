@@ -64,6 +64,19 @@ public sealed class PostgresRoleMatrixTests(
                 "/api/v1/postgres/role-matrix",
                 PostgresPermissions.Delete,
                 TenantRole.Member),
+            // The cluster is not deleted, so a permitted restore or erasure is refused and changes nothing.
+            new GuardedAction(
+                "restore cluster",
+                "POST",
+                "/api/v1/postgres/role-matrix/restore",
+                PostgresPermissions.Write,
+                TenantRole.Member),
+            new GuardedAction(
+                "erase cluster",
+                "POST",
+                "/api/v1/postgres/role-matrix/erase",
+                PostgresPermissions.Delete,
+                TenantRole.Member),
             new GuardedAction(
                 "read what deleting a cluster removes",
                 "GET",

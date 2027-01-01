@@ -29,7 +29,7 @@ public sealed partial class DatabaseBrowserE2ETests(
                 nameof(User_can_provision_and_edit_PostgreSQL_with_transient_credentials_and_readable_placement))
             .Activate();
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
-        var resources = new TestResourceScope("PostgreSQL browser E2E", timings: _timings);
+        var resources = new TestResourceScope("PostgreSQL browser E2E", TimeSpan.FromMinutes(5), _timings);
         await resources.RunAsync(async () =>
         {
             var name = $"pg-{Guid.NewGuid():N}"[..16];
@@ -514,8 +514,8 @@ public sealed partial class DatabaseBrowserE2ETests(
     {
         using var timing = _timings.Measure("e2e.cleanup.DeleteDatabaseAsync");
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(token);
-        // The job that erases a deleted Redis runs every minute.
-        var limit = TimeSpan.FromMinutes(route == "redis-services" ? 3 : 1);
+        // The job that erases a deleted database runs every minute.
+        var limit = TimeSpan.FromMinutes(3);
         bounded.CancelAfter(limit);
         using var request = fixture.CreateAuthenticatedRequest(
             HttpMethod.Delete,
@@ -523,8 +523,7 @@ public sealed partial class DatabaseBrowserE2ETests(
             fixture.Alpha,
             fixture.Alpha.DefaultTenantId);
         using var response = await fixture.Api.SendAsync(request, bounded.Token);
-        if (route == "redis-services")
-            await fixture.EraseRedisAsync(name, bounded.Token);
+        await fixture.EraseDatabaseAsync(route, name, bounded.Token);
         if (!TestDeletion.IsComplete(response.StatusCode))
             await TestWait.UntilAsync(
                 async probeToken =>

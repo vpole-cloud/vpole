@@ -216,7 +216,7 @@ type PostgresPlanningReader
             match current, placement with
             | Some _, _ when dependencyBlocksUpdate ->
                 return PostgresPlanning.rejected PostgresDeclarationError.ManagedDatabaseDependency
-            | Some resource, _ when (resource.Lifecycle :? DeletingPostgresClusterLifecycle) ->
+            | Some resource, _ when resource.IsDeleted ->
                 return PostgresPlanning.rejected PostgresDeclarationError.ResourceDeleting
             | Some resource, _ when resource.Name <> input.Declaration.Address.Name ->
                 return Error(DeclarationIdentityChanged() :> IDeclarationFailure)

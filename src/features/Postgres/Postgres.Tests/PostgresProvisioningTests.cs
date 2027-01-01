@@ -152,7 +152,7 @@ public sealed class PostgresProvisioningTests
                 20,
                 PostgresReplicationMode.Asynchronous));
         Assert.Throws<InvalidOperationException>(() =>
-            direct.BeginDeletion(DateTime.UtcNow).AdoptConfigured(bootstrap));
+            direct.BeginDeletion(DateTime.UtcNow, TimeSpan.FromDays(7)).AdoptConfigured(bootstrap));
     }
 
     [Fact]
@@ -174,7 +174,7 @@ public sealed class PostgresProvisioningTests
     [Fact]
     public void DeletionCanRemovePreparedIdentityButCannotActivateIt()
     {
-        var deleting = Prepared().BeginDeletion(DateTime.UtcNow);
+        var deleting = Prepared().BeginDeletion(DateTime.UtcNow, TimeSpan.FromDays(7));
         Assert.IsType<DeletingPostgresClusterLifecycle>(deleting.Lifecycle);
         Assert.Throws<InvalidOperationException>(() =>
             deleting.ConfigurePrepared(new PostgresDesiredCapacity(1, 20, PostgresReplicationMode.Asynchronous)));

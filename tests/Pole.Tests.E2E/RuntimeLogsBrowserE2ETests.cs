@@ -670,7 +670,7 @@ public sealed class RuntimeLogsBrowserE2ETests(
     {
         using var timing = _timings.Measure("e2e.cleanup.DeleteRedisAsync");
         await DeleteAsync($"/api/v1/redis-services/{name}", ct);
-        await fixture.EraseRedisAsync(name, ct);
+        await fixture.EraseDatabaseAsync("redis-services", name, ct);
         while (true)
         {
             using var request = fixture.CreateAuthenticatedRequest(

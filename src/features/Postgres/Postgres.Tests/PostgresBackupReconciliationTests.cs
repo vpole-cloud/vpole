@@ -401,6 +401,86 @@ public sealed class PostgresBackupReconciliationTests
                 .GetValue<string>());
     }
 
+    /// <summary>vPole has asked for the stop, and the operator removes the pods only later.</summary>
+    [Fact]
+    public async Task Stopped_cluster_pauses_its_schedule_and_reports_no_archiving_until_it_runs_again()
+    {
+        using var api = new NativeApi();
+        using var client = new Kubernetes(new KubernetesClientConfiguration { Host = "http://test.invalid" }, api);
+        var provider = Provider(client);
+        var desired = new ApplyBackupScheduleRequest(
+            "policy",
+            Archive,
+            new ConfigureBackupPolicy(Daily, Projection),
+            1,
+            new UnconfirmedBackupArchiveDrain());
+        Assert.IsType<BackupPolicyApplied>((await provider.ApplyScheduleAsync(desired, default)).Value);
+        var source = api.Get("clusters", "pg-service");
+        var annotations = source["metadata"]!["annotations"]!;
+        var wal = source["status"]!["conditions"]!.AsArray()
+            .Single(node => node!["type"]!.GetValue<string>() == "ContinuousArchiving")!;
+
+        annotations["cnpg.io/hibernation"] = "on";
+        annotations["lifecycle.vpole.cloud/stopped-generation"] = "2";
+        Assert.IsType<BackupPolicyPending>((await provider.ApplyScheduleAsync(desired, default)).Value);
+        Assert.True(Suspended());
+        // The operator keeps the last state of a cluster without pods.
+        wal["status"] = "False";
+        Assert.Equal("Unknown", await HealthAsync());
+        Assert.NotEmpty(source["spec"]!["plugins"]!.AsArray());
+
+        annotations["cnpg.io/hibernation"] = "off";
+        annotations.AsObject().Remove("lifecycle.vpole.cloud/stopped-generation");
+        Assert.IsType<BackupPolicyPending>((await provider.ApplyScheduleAsync(desired, default)).Value);
+        Assert.True(Suspended());
+        Assert.Equal("Failing", await HealthAsync());
+        wal["status"] = "True";
+        Assert.IsType<BackupPolicyApplied>((await provider.ApplyScheduleAsync(desired, default)).Value);
+        Assert.False(Suspended());
+        Assert.Equal("Healthy", await HealthAsync());
+
+        bool Suspended() => api.Get("scheduledbackups", "schedule-archive-a")["spec"]!["suspend"]!.GetValue<bool>();
+
+        async Task<string> HealthAsync() => Assert.IsType<BackupRuntimeObservation>(
+                (await provider.ObserveAsync(Archive, default)).Value)
+            .WalArchivingState;
+    }
+
+    [Fact]
+    public async Task Policy_of_a_stopped_cluster_can_be_deleted_without_a_pod()
+    {
+        using var api = new NativeApi();
+        using var client = new Kubernetes(new KubernetesClientConfiguration { Host = "http://test.invalid" }, api);
+        var provider = Provider(client);
+        await provider.ApplyScheduleAsync(
+            new(
+                "policy",
+                Archive,
+                new ConfigureBackupPolicy(Daily, Projection),
+                1,
+                new UnconfirmedBackupArchiveDrain()),
+            default);
+        var annotations = api.Get("clusters", "pg-service")["metadata"]!["annotations"]!;
+        annotations["cnpg.io/hibernation"] = "on";
+        annotations["lifecycle.vpole.cloud/stopped-generation"] = "2";
+        api.HasPods = false;
+        var stop = new ApplyBackupScheduleRequest(
+            "policy",
+            Archive,
+            new StopBackupPolicy(),
+            2,
+            new UnconfirmedBackupArchiveDrain());
+
+        var drain = Assert.IsType<BackupPolicyDrainRequired>((await provider.ApplyScheduleAsync(stop, default)).Value);
+        var stopped = await provider.ApplyScheduleAsync(
+            stop with { Drain = new ConfirmedBackupArchiveDrain(drain.ArchiveId, drain.Suspension) },
+            default);
+
+        Assert.IsType<BackupPolicyApplied>(stopped.Value);
+        Assert.Empty(api.Get("clusters", "pg-service")["spec"]!["plugins"]!.AsArray());
+        Assert.Equal("on", annotations["cnpg.io/hibernation"]!.GetValue<string>());
+    }
+
     [Fact]
     public async Task Policy_keeps_unexpected_infrastructure_failure_and_caller_cancellation_on_the_exception_path()
     {
@@ -674,6 +754,7 @@ public sealed class PostgresBackupReconciliationTests
         private int version = 1;
         public int Writes { get; private set; }
         public bool StandbyHasSidecar { get; set; } = true;
+        public bool HasPods { get; set; } = true;
         public HttpStatusCode? NextWriteFailure { get; set; }
         public HttpStatusCode? ReadFailure { get; set; }
         public JsonArray RecoveryJobs { get; } = new();
@@ -710,6 +791,8 @@ public sealed class PostgresBackupReconciliationTests
             {
                 Assert.Equal(HttpMethod.Get, request.Method);
                 var list = JsonNode.Parse("""{"apiVersion":"v1","kind":"PodList","metadata":{},"items":[]}""")!;
+                if (!HasPods)
+                    return Reply(request, HttpStatusCode.OK, list);
                 list["items"]!.AsArray().Add(Instance("pg-service-1", true));
                 list["items"]!.AsArray().Add(Instance("pg-service-2", StandbyHasSidecar));
                 return Reply(request, HttpStatusCode.OK, list);
@@ -748,8 +831,12 @@ public sealed class PostgresBackupReconciliationTests
                     current["metadata"]!["uid"]!.GetValue<string>(),
                     body["metadata"]!["uid"]!.GetValue<string>());
                 foreach (var key in new[] { "metadata", "spec" })
-                foreach (var item in body[key]!.AsObject())
-                    current[key]![item.Key] = item.Value?.DeepClone();
+                foreach (var item in body[key]?.AsObject() ?? [])
+                    if (item.Key == "annotations" && current[key]![item.Key] is JsonObject annotations)
+                        foreach (var annotation in item.Value!.AsObject())
+                            annotations[annotation.Key] = annotation.Value?.DeepClone();
+                    else
+                        current[key]![item.Key] = item.Value?.DeepClone();
                 body = current;
             }
 

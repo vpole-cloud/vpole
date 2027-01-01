@@ -11071,7 +11071,7 @@
       },
       "delete": {
         "tags": ["postgres"],
-        "description": "Deletes a PostgreSQL database with its data and connections. When it has connections, confirmedConnections must be the confirmation that GET /postgres/{name}/deletion returned; a missing or outdated one is a 409. With If-Match, only the version that a read returned as its ETag is deleted; otherwise the answer is 412.",
+        "description": "Stops a PostgreSQL database and suspends its connections. Its data stays until the deletion deadline, and a restore before then opens the connections again. When it has connections, confirmedConnections must be the confirmation that GET /postgres/{name}/deletion returned; a missing or outdated one is a 409. With If-Match, only the version that a read returned as its ETag is deleted; otherwise the answer is 412.",
         "operationId": "DeletePostgresCluster",
         "parameters": [
           {
@@ -11227,6 +11227,92 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ResourceDeletionConnections"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/postgres/{Name}/restore": {
+      "post": {
+        "tags": ["postgres"],
+        "description": "Restores a deleted PostgreSQL database with its connections by its name, until its deletion deadline. lostConnections names those that cannot come back, because the endpoint that they used no longer exists; connections of resource groups that the caller cannot read are only counted. With If-Match, only the version that a read returned as its ETag is restored; otherwise the answer is 412.",
+        "operationId": "RestorePostgresCluster",
+        "parameters": [
+          {
+            "name": "Name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestorePostgresClusterResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/postgres/{Name}/erase": {
+      "post": {
+        "tags": ["postgres"],
+        "description": "Erases a deleted PostgreSQL database now instead of at the deletion deadline. Nobody can undo it. Repeating the request changes nothing. With If-Match, only the version that a read returned as its ETag is erased; otherwise the answer is 412.",
+        "operationId": "ErasePostgresCluster",
+        "parameters": [
+          {
+            "name": "Name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErasePostgresClusterResponse"
                 }
               }
             }
@@ -15002,6 +15088,18 @@
           }
         }
       },
+      "ErasePostgresClusterResponse": {
+        "required": ["id", "placement"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": ["null", "string"]
+          },
+          "placement": {
+            "$ref": "#/components/schemas/PlacementSummaryDto"
+          }
+        }
+      },
       "EraseRedisServiceResponse": {
         "required": ["id", "placement"],
         "type": "object",
@@ -18317,6 +18415,8 @@
           "resourceGroupId",
           "revision",
           "lifecycle",
+          "deletionRequestedAtUtc",
+          "deletionDeadlineUtc",
           "spec",
           "placement",
           "gitOps"
@@ -18339,6 +18439,14 @@
           },
           "lifecycle": {
             "type": ["null", "string"]
+          },
+          "deletionRequestedAtUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          },
+          "deletionDeadlineUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
           },
           "spec": {
             "$ref": "#/components/schemas/PostgresClusterSpecDto"
@@ -20675,6 +20783,21 @@
           },
           "storageProfileId": {
             "type": ["null", "string"]
+          }
+        }
+      },
+      "RestorePostgresClusterResponse": {
+        "required": ["id", "placement", "lostConnections"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": ["null", "string"]
+          },
+          "placement": {
+            "$ref": "#/components/schemas/PlacementSummaryDto"
+          },
+          "lostConnections": {
+            "$ref": "#/components/schemas/LostResourceConnections"
           }
         }
       },

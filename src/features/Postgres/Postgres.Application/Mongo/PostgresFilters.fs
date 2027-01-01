@@ -3,6 +3,7 @@
 
 namespace Pole.Features.Postgres.Application.Mongo
 
+open System
 open MongoDB.Driver
 open Pole.Database
 open Pole.Features.Core.Multitenancy
@@ -52,19 +53,40 @@ module PostgresFilters =
                 candidate.Lifecycle)
         )
 
-    let deletingAtRevision (cluster: PostgresCluster) : FilterDefinition<PostgresCluster> =
+    let purgingById tenantId clusterId : FilterDefinition<PostgresCluster> =
         clusters.And(
-            atRevision cluster,
-            clusters.OfType<PostgresClusterLifecycle, DeletingPostgresClusterLifecycle>(fun candidate ->
+            byId tenantId clusterId,
+            clusters.OfType<PostgresClusterLifecycle, PurgingPostgresClusterLifecycle>(fun candidate ->
                 candidate.Lifecycle)
         )
 
-    let deletingById tenantId clusterId : FilterDefinition<PostgresCluster> =
-        clusters.And(
-            byId tenantId clusterId,
+    /// Deleted clusters of all tenants whose deadline has passed and whose erasure has not started.
+    let purgeDue (nowUtc: DateTime) (afterId: string option) : FilterDefinition<PostgresCluster> =
+        let due =
+            clusters.And(
+                clusters.OfType<PostgresClusterLifecycle, DeletingPostgresClusterLifecycle>(fun candidate ->
+                    candidate.Lifecycle),
+                clusters.Lte(
+                    StringFieldDefinition<PostgresCluster, DateTime>(
+                        $"{nameof Unchecked.defaultof<PostgresCluster>.Lifecycle}.{nameof Unchecked.defaultof<DeletingPostgresClusterLifecycle>.DeletionDeadlineUtc}"
+                    ),
+                    nowUtc
+                )
+            )
+
+        match afterId with
+        | None -> due
+        | Some id -> clusters.And(due, clusters.Gt((fun (candidate: PostgresCluster) -> candidate.Id), id))
+
+    /// Deleted clusters of all tenants that are kept and whose erasure has not started.
+    let deleting (afterId: string option) : FilterDefinition<PostgresCluster> =
+        let deleting =
             clusters.OfType<PostgresClusterLifecycle, DeletingPostgresClusterLifecycle>(fun candidate ->
                 candidate.Lifecycle)
-        )
+
+        match afterId with
+        | None -> deleting
+        | Some id -> clusters.And(deleting, clusters.Gt((fun (candidate: PostgresCluster) -> candidate.Id), id))
 
     /// Synchronous high-availability clusters the caller can see, as managed-database candidates.
     let synchronousHa (scope: TenantReadScope) =

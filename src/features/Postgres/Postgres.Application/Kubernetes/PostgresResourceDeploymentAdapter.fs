@@ -4,6 +4,7 @@
 namespace Pole.Features.Postgres.Application.Kubernetes
 
 open System
+open System.Runtime.ExceptionServices
 open System.Collections.Immutable
 open System.Threading.Tasks
 open Pole.Features.Core.Kubernetes
@@ -170,6 +171,69 @@ type PostgresResourceDeploymentAdapter
         else
             None
 
+    let failed code message retryable =
+        ResourceDeploymentAdapterResult.Failed.Create(code, message, retryable) :> ResourceDeploymentAdapterResult
+
+    let succeeded () =
+        ResourceDeploymentAdapterResult.Succeeded.Create() :> ResourceDeploymentAdapterResult
+
+    /// The replication and operator rules stay open until the erasure: the operator stops the instances through them.
+    let stop (deployment: ResourceDeploymentReconciliationSnapshot) (cluster: PostgresCluster) ct =
+        task {
+            let! kubernetes = kubernetesClientProvider.GetAsync(deployment.Placement.DeploymentTargetId, ct)
+
+            let! outcome =
+                deploymentManager.StopAsync(
+                    kubernetes,
+                    { ClusterId = cluster.Id
+                      NamespaceName = deployment.Placement.KubernetesNamespace
+                      DeploymentId = deployment.Id
+                      Generation = deployment.DesiredGeneration },
+                    ct
+                )
+
+            return
+                match outcome with
+                | PostgresClusterStopOutcome.Stopped -> succeeded ()
+                | PostgresClusterStopOutcome.StartedLater ->
+                    failed
+                        "PostgresStartedLater"
+                        "A newer request has started this PostgreSQL cluster, so this one did not stop it."
+                        true
+                | PostgresClusterStopOutcome.OwnedByAnother ->
+                    failed
+                        "KubernetesOwnershipConflict"
+                        "The PostgreSQL cluster in Kubernetes belongs to another deployment."
+                        false
+        }
+
+    let notActive message = failed "PostgresNotActive" message false
+
+    /// A deletion can be accepted while an apply runs. Its stop may then find no cluster and report success, and the apply
+    /// creates one afterwards. So whoever has written looks again: a deleted cluster stops, and an erased one goes.
+    let undoIfDeleted (deployment: ResourceDeploymentReconciliationSnapshot) (applied: PostgresCluster) ct =
+        task {
+            let! current = loadCluster.Invoke(deployment.TenantId, deployment.ResourceId, ct)
+
+            match current with
+            | Some current when not current.IsDeleted -> return None
+            | Some current when (current.Lifecycle :? DeletingPostgresClusterLifecycle) ->
+                let! stopped = stop deployment current ct
+                return Some stopped
+            | _ ->
+                let! kubernetes = kubernetesClientProvider.GetAsync(deployment.Placement.DeploymentTargetId, ct)
+
+                do!
+                    deploymentManager.DeleteAsync(
+                        kubernetes,
+                        applied.Id,
+                        deployment.Placement.KubernetesNamespace,
+                        ct
+                    )
+
+                return Some(notActive "The PostgreSQL cluster was erased during this deployment.")
+        }
+
     interface IResourceDeploymentAdapter with
         // CloudNativePG runs its instance manager in the PostgreSQL pods, where it works through the Kubernetes API.
         member _.ResolveEgressAsync(_, _) =
@@ -211,6 +275,10 @@ type PostgresResourceDeploymentAdapter
                                 true
                             )
                             :> ResourceDeploymentAdapterResult
+                    | Some cluster when (cluster.Lifecycle :? DeletingPostgresClusterLifecycle) ->
+                        return! stop deployment cluster cancellationToken
+                    | Some cluster when cluster.IsDeleted ->
+                        return notActive "The PostgreSQL cluster is being erased."
                     | Some cluster ->
                         if not (String.IsNullOrWhiteSpace deployment.Placement.Compute.RuntimeClassName) then
                             return
@@ -265,32 +333,55 @@ type PostgresResourceDeploymentAdapter
                                             cancellationToken
                                         )
 
-                                    do!
-                                        deploymentManager.ApplyAsync(
-                                            kubernetes,
-                                            cluster,
-                                            projection,
-                                            deployment.Placement.KubernetesNamespace,
-                                            storage.StorageClassName,
-                                            PostgresResourceDeploymentMappings.kubernetesCompute
-                                                deployment.Placement.Compute,
-                                            metadata,
-                                            cancellationToken
-                                        )
+                                    let! applied =
+                                        task {
+                                            try
+                                                let! outcome =
+                                                    deploymentManager.ApplyAsync(
+                                                        kubernetes,
+                                                        cluster,
+                                                        projection,
+                                                        deployment.Placement.KubernetesNamespace,
+                                                        storage.StorageClassName,
+                                                        PostgresResourceDeploymentMappings.kubernetesCompute
+                                                            deployment.Placement.Compute,
+                                                        metadata,
+                                                        cancellationToken
+                                                    )
 
-                                    let host =
-                                        $"{PostgresClusterKubernetesBuilder.buildReadWriteServiceName cluster.Id}.{deployment.Placement.KubernetesNamespace}.svc.cluster.local"
+                                                return Ok outcome
+                                            with error when not cancellationToken.IsCancellationRequested ->
+                                                // A failed apply can have written the cluster too.
+                                                return Error(ExceptionDispatchInfo.Capture error)
+                                        }
 
-                                    return
-                                        ResourceDeploymentAdapterResult.Succeeded.Create(
-                                            [ ResourceDeploymentEndpointDto.Create(
-                                                  "PostgreSql",
-                                                  host,
-                                                  5432,
-                                                  "postgresql"
-                                              ) ]
-                                        )
-                                        :> ResourceDeploymentAdapterResult
+                                    let! undone = undoIfDeleted deployment cluster cancellationToken
+
+                                    match undone, applied with
+                                    | Some result, _ -> return result
+                                    | None, Error failure ->
+                                        failure.Throw()
+                                        return invalidOp "Unreachable."
+                                    | None, Ok PostgresClusterApplyOutcome.StoppedLater ->
+                                        return
+                                            failed
+                                                "PostgresStoppedLater"
+                                                "A newer request has stopped this PostgreSQL cluster, so this one did not start it."
+                                                true
+                                    | None, Ok PostgresClusterApplyOutcome.Applied ->
+                                        let host =
+                                            $"{PostgresClusterKubernetesBuilder.buildReadWriteServiceName cluster.Id}.{deployment.Placement.KubernetesNamespace}.svc.cluster.local"
+
+                                        return
+                                            ResourceDeploymentAdapterResult.Succeeded.Create(
+                                                [ ResourceDeploymentEndpointDto.Create(
+                                                      "PostgreSql",
+                                                      host,
+                                                      5432,
+                                                      "postgresql"
+                                                  ) ]
+                                            )
+                                            :> ResourceDeploymentAdapterResult
 
                                 | _ -> return invalidOp "Unexpected managed Secret projection outcome."
 

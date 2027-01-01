@@ -212,7 +212,7 @@ generate cleanup reads; there is currently no garbage-collection policy.
 
 ### Suspended connections
 
-A deleted SeaweedFS instance or Redis can be restored for some days. Its connections are `Suspended` for that time,
+A deleted SeaweedFS instance, Redis or PostgreSQL cluster can be restored for some days. Its connections are `Suspended` for that time,
 whoever deleted it, a user or Git. A suspended connection keeps its ID, name, ends and endpoint and stores which of its ends are deleted and
 until when they can be restored. Its policies are removed as in a deletion, and a late write of an old generation opens
 nothing.

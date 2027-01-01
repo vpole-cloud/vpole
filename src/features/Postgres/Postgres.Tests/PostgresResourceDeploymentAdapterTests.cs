@@ -96,7 +96,8 @@ public sealed class PostgresResourceDeploymentAdapterTests
             endpoint.Host);
         Assert.Equal(5432, endpoint.Port);
         Assert.Equal([TargetId], provider.RequestedTargetIds);
-        Assert.Equal([(TenantId, ResourceId)], reader.Requests);
+        // The second read finds a deletion that was accepted meanwhile.
+        Assert.Equal([(TenantId, ResourceId), (TenantId, ResourceId)], reader.Requests);
 
         var apply = Assert.Single(manager.ApplyRequests);
         Assert.Same(kubernetes, apply.Kubernetes);
@@ -373,7 +374,7 @@ public sealed class PostgresResourceDeploymentAdapterTests
         public List<ApplyRequest> ApplyRequests { get; } = [];
         public List<DeleteRequest> DeleteRequests { get; } = [];
 
-        public Task ApplyAsync(
+        public Task<PostgresClusterApplyOutcome> ApplyAsync(
             IKubernetes kubernetes,
             PostgresCluster cluster,
             SecretProjectionReference credentials,
@@ -385,8 +386,13 @@ public sealed class PostgresResourceDeploymentAdapterTests
         {
             ApplyRequests.Add(
                 new ApplyRequest(kubernetes, cluster, credentials, namespaceName, storageClassName, compute, metadata));
-            return Task.CompletedTask;
+            return Task.FromResult(PostgresClusterApplyOutcome.Applied);
         }
+
+        public Task<PostgresClusterStopOutcome> StopAsync(
+            IKubernetes kubernetes,
+            PostgresClusterStop stop,
+            CancellationToken cancellationToken) => throw new XunitException("An active cluster must not be stopped.");
 
         public Task DeleteAsync(
             IKubernetes kubernetes,

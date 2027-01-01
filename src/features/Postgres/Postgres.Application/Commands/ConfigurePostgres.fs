@@ -289,7 +289,7 @@ type ConfigurePostgresHandler
                     return PostgresCommandRefused(PostgresCommandError.NameNotFound command.Name)
                 | Some cluster when PostgresCommandChanges.isStale command.ExpectedVersions cluster ->
                     return PostgresCommandRefused(PostgresCommandError.RevisionChanged cluster.Id)
-                | Some cluster when (cluster.Lifecycle :? DeletingPostgresClusterLifecycle) ->
+                | Some cluster when cluster.IsDeleted ->
                     return PostgresCommandRefused(PostgresCommandError.ClusterDeleting cluster.Id)
                 | Some cluster ->
                     let capacity =

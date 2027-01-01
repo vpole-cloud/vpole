@@ -497,6 +497,8 @@ export const postgresCluster = (
     version: 17,
     replicationMode: 'Asynchronous',
   },
+  deletionRequestedAtUtc: null,
+  deletionDeadlineUtc: null,
   placement: placement(id, group),
   gitOps: null,
   ...changes,

@@ -665,7 +665,7 @@ public sealed class PostgresIntegrationTests(
     }
 
     [Fact]
-    public async Task Delete_MarksLogicalResourceAndRequestsDeploymentDeletion()
+    public async Task Delete_KeepsTheClusterAndRequestsItsStop()
     {
         var (cluster, deployment) = await CreateClusterAsync();
 
@@ -675,10 +675,9 @@ public sealed class PostgresIntegrationTests(
         var deleting = await DbContext.Postgres.Find(item => item.Id == cluster.Id).SingleAsync();
         Assert.IsType<DeletingPostgresClusterLifecycle>(deleting.Lifecycle);
         Assert.Equal(2, deleting.Revision);
-        Assert.Equal(
-            ResourceDeploymentOperation.Delete,
-            (await DbContext.ResourceDeployments.Find(item => item.Id == deployment.Id).SingleAsync())
-            .DesiredOperation);
+        var stopping = await DbContext.ResourceDeployments.Find(item => item.Id == deployment.Id).SingleAsync();
+        Assert.Equal(ResourceDeploymentOperation.Apply, stopping.DesiredOperation);
+        Assert.True(stopping.DesiredGeneration > deployment.DesiredGeneration);
         Assert.Equal(1, await Credentials.CountDocumentsAsync(ForCluster(cluster.Id)));
     }
 
@@ -687,6 +686,8 @@ public sealed class PostgresIntegrationTests(
     {
         var (cluster, _) = await CreateClusterAsync();
         _ = (await DeleteAsync(cluster.Id)).AssertSaved();
+        _ = (await Mediator.Send(new ErasePostgres(PostgresTestData.TenantId, cluster.Name, null))).AssertSaved();
+        await Services.GetRequiredService<PostgresRetentionJob>().ProcessAsync(CancellationToken.None);
 
         var deployment = await DbContext.ResourceDeployments
             .Find(candidate => candidate.TenantId == PostgresTestData.TenantId &&

@@ -11,6 +11,11 @@ open Pole.Features.Postgres.Application.Common
 open Pole.Features.Postgres.Application.Mongo
 open Pole.Features.Postgres.Domain
 
+[<RequireQualifiedAccess>]
+module PostgresLifecycleWarnings =
+    [<Literal>]
+    let RetainedUntilDeadline = "PostgresDataRetainedUntilDeletionDeadline"
+
 type DeclarativePostgresProvider
     (
         resources: IMongoCollection<PostgresCluster>,
@@ -113,7 +118,8 @@ type DeclarativePostgresProvider
                         return Array.empty<string> :> IReadOnlyList<string>
                     else
                         return
-                            [| "PostgresOperatorManagesStorageCleanup"
+                            [| PostgresLifecycleWarnings.RetainedUntilDeadline
+                               "PostgresOperatorManagesStorageCleanup"
                                "PersistentVolumeReclaimPolicyDeterminesDataRetention"
                                if request.Action = GitLifecycleAction.Replace then
                                    "PostgresReplacementRequiresBootstrap" |]

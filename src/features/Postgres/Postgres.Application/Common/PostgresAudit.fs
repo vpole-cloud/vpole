@@ -28,6 +28,17 @@ module PostgresAudit =
     let DeletionRequested = Namespace + ".deletion-requested"
 
     [<Literal>]
+    let Restored = Namespace + ".restored"
+
+    [<Literal>]
+    let ErasureRequested = Namespace + ".erasure-requested"
+
+    [<Literal>]
+    let Purged = Namespace + ".purged"
+
+    let private retentionComponent = "pole/postgresql-retention"
+
+    [<Literal>]
     let PasswordChanged = Namespace + ".password-changed"
 
     /// The administrator connection string, including its password, was disclosed to the caller.
@@ -70,6 +81,9 @@ module PostgresAudit =
                 [ action Created AuditVisibility.ResourceReaders valueFields
                   action Updated AuditVisibility.ResourceReaders valueFields
                   action DeletionRequested AuditVisibility.ResourceReaders []
+                  action Restored AuditVisibility.ResourceReaders []
+                  action ErasureRequested AuditVisibility.ResourceReaders []
+                  action Purged AuditVisibility.ResourceReaders []
                   action PasswordChanged AuditVisibility.ResourceReaders []
                   action ConnectionStringRead AuditVisibility.Administrators [] ]
         )
@@ -87,6 +101,10 @@ module PostgresAudit =
             ResizeArray [ subject cluster ],
             ResizeArray changes
         )
+
+    /// The data is gone. No user is involved at that moment.
+    let purgedRecord (cluster: PostgresCluster) =
+        record cluster Purged (AuditSystemActor retentionComponent) []
 
     /// The record of a command. Its transaction adds the actor.
     let entry (cluster: PostgresCluster) actionId (changes: AuditChange list) =
