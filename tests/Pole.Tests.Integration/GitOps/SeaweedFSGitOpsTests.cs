@@ -541,6 +541,44 @@ public sealed class SeaweedFSPreparedPurgeTests(
         Assert.False(await Inventory.Find(item => item.ResourceId == instance.Id).AnyAsync());
     }
 
+    /// <summary>A replacement creates the new instance only after the old one is erased, and "Erase now" ends the wait.</summary>
+    [Fact]
+    public async Task A_waiting_replacement_creates_the_new_instance_after_an_erasure()
+    {
+        await Fixture.PrepareNamedCatalogAsync();
+        var files = SeaweedFSSnapshot();
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
+        var old = await LoadSeaweedFSAsync();
+        var waiting = await ConfirmLifecycleAsync(
+            files,
+            "replace-seaweedfs",
+            new GitPreviewReplacement(
+            [
+                new GitReplacementSelection(
+                    new GitResourceIdentity("SeaweedFSService", old.Name, old.Id),
+                    "SeaweedFSService",
+                    old.Name),
+            ]));
+        Assert.IsType<GitRunWaitingCleanup>(waiting.State);
+
+        Assert.IsType<SeaweedFSSaved>((await SendAsUserAsync(new EraseSeaweedFS(Data.TenantId, old.Name))).Value);
+        await PurgeAsync();
+        await ConfirmPlacementDeletionAsync(old);
+        await AssertStillWaitingAsync(waiting);
+        Assert.Equal(1, await SeaweedFSInstances.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
+        await PurgeAsync();
+
+        var finished = await ContinueAsync(waiting);
+
+        Assert.True(
+            finished.State is GitRunFinished { Completion: GitRunCompletion.ConfigurationApplied },
+            $"{finished.State}: {string.Join(",", finished.Diagnostics.Select(item => item.Code))}");
+        var created = await SeaweedFSInstances.Find(item => item.TenantId == Data.TenantId && item.Id != old.Id)
+            .SingleAsync();
+        Assert.Equal(old.Name, created.Name);
+        Assert.IsType<ActiveSeaweedFSLifecycle>(created.Lifecycle);
+    }
+
     /// <summary>The run accepts only the steps of the deletion that it started.</summary>
     [Fact]
     public async Task A_waiting_removal_is_stale_after_another_change_of_the_instance()
@@ -558,27 +596,6 @@ public sealed class SeaweedFSPreparedPurgeTests(
 
         Assert.True(stopped.State is GitRunFinished { Completion: GitRunCompletion.Blocked });
         Assert.Contains(stopped.Diagnostics, item => item.Code == "GitLifecycleApprovalStale");
-    }
-
-    private async Task AssertStillWaitingAsync(GitReconciliationRun run)
-    {
-        var current = await ContinueAsync(run);
-        Assert.True(
-            current.State is GitRunWaitingCleanup,
-            $"{current.State}: {string.Join(",", current.Diagnostics.Select(item => item.Code))}");
-    }
-
-    private async Task<GitReconciliationRun> ContinueAsync(GitReconciliationRun run)
-    {
-        var runs = Fixture.Database.GetCollection<GitReconciliationRun>("GitReconciliationRuns");
-        await runs.UpdateOneAsync(
-            item => item.Id == run.Id,
-            Builders<GitReconciliationRun>.Update.Set(
-                item => item.State,
-                new GitRunWaitingCleanup(1, DateTime.UtcNow.AddMinutes(-1))));
-        await Services.GetRequiredService<RepositorySourceJob>()
-            .ProcessAsync(new GitSourceIdentity(Data.TenantId, source), default);
-        return await runs.Find(item => item.Id == run.Id).SingleAsync();
     }
 
     /// <summary>The reconciler confirms that nothing exists on the target.</summary>

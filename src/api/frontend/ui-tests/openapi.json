@@ -16343,7 +16343,13 @@
         "enum": ["Adopt", "Remove", "Replace", "Detach", "Apply", "Retain"]
       },
       "GitLifecycleBlockerManager": {
-        "enum": ["Manual", "AnotherSource", "ThisSourceDeclared", "ThisSourceRemoved"]
+        "enum": [
+          "Manual",
+          "AnotherSource",
+          "ThisSourceDeclared",
+          "ThisSourceRemoved",
+          "ThisSourceKept"
+        ]
       },
       "GitLifecyclePresence": {
         "enum": ["Active", "Deleting", "Suspended", null]
@@ -16905,7 +16911,8 @@
           "replacement",
           "dependencies",
           "changedFields",
-          "warnings"
+          "warnings",
+          "erasure"
         ],
         "type": "object",
         "properties": {
@@ -16945,6 +16952,31 @@
             "items": {
               "type": "string"
             }
+          },
+          "erasure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LifecyclePreviewErasureView"
+              }
+            ]
+          }
+        }
+      },
+      "LifecyclePreviewErasureView": {
+        "required": ["afterSeconds", "atUtc"],
+        "type": "object",
+        "properties": {
+          "afterSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "atUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
           }
         }
       },

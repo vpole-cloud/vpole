@@ -500,8 +500,9 @@ closure may change same-source dependents, but manual or foreign ownership block
 Replacement uses normal delete then create workflows; it may lose data and does not migrate it.
 Preview reports provider retention, identity loss and downtime. Owners contribute read-only
 consequence codes: Redis stops and keeps its volume for seven days (`DeletedResources:Retention`) or until "Erase now",
-then deletes it through StatefulSet `WhenDeleted=Delete`. A replacement waits for that, so Redis is missing in between,
-and the preview says so (`RedisReplacementWaitsForErasure`). PostgreSQL delegates cleanup to CNPG policy. An owner can
+then deletes it through StatefulSet `WhenDeleted=Delete`. A replacement and the rest of the plan wait for that, for Redis and
+SeaweedFS. The preview says so with `ReplacementWaitsForErasure` and `PlanWaitsForErasure`, and `erasure` of the action has
+the time. PostgreSQL delegates cleanup to CNPG policy. An owner can
 also warn about a change of an existing resource: it gets the paths of the changed fields without their values, and
 Backups uses them to say what happens to old copies when a policy moves to another destination. A code never names a
 resource, because a reader of the plan may not see all of them.

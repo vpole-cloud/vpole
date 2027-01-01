@@ -168,8 +168,8 @@ module PostgresDeclarations =
 
         if not (isNull value.Placement.IsolationScope) then
             references.Add(
-                DeclaredReference(
-                    ResourceAddress("IsolationScope", value.Placement.IsolationScope),
+                DeclaredReference.ToIsolationScope(
+                    value.Placement.IsolationScope,
                     DeclarationFieldPaths.PlacementIsolationScope
                 )
             )

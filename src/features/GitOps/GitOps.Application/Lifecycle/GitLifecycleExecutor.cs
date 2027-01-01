@@ -392,6 +392,10 @@ public sealed class GitLifecycleExecutor(
                 continue;
             if (operation.Action != GitLifecycleAction.Apply && Completed(context.Receipts, operation))
                 continue;
+            // A plan is no longer accepted for a resource without a source, but one can be approved already.
+            if (operation.Action == GitLifecycleAction.Replace && operation.Expected is { OwnerSourceId: null } &&
+                !HasReceipt(context.Receipts, operation.Id, GitLifecycleStep.BeginRemoval))
+                return false;
             var read = await resources.ReadAsync(context.Run.Stamp.Source.TenantId, operation.Resource, session, ct);
             if (read is DeclarationReadBlocked)
                 return false;

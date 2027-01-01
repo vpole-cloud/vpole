@@ -153,7 +153,9 @@ internal sealed class WebServiceDeclarationReferences(
         }
         else if (scope is not { State: GitPreviewReferenceState.Planned })
         {
-            return PlanningBlocked(WebServiceDeclarationError.ResourceGroupUnavailable);
+            return spec.Placement.IsolationScope is null
+                ? PlanningBlocked(WebServiceDeclarationError.ResourceGroupUnavailable)
+                : new DeclarationReadBlocked(new DeclarationReferenceUnavailable(scopeAddress));
         }
 
         var current = await services.Find(

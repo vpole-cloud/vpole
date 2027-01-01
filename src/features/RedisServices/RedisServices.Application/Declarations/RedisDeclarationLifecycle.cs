@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 using Pole.Actors;
 using Pole.Features.ComputeProfiles.Contracts;
@@ -19,6 +20,7 @@ using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.StorageProfiles.Contracts;
 using Pole.Mediator;
+using Pole.Retention;
 using static Pole.Features.RedisServices.Application.Declarations.RedisDeclarations;
 using static Pole.Features.RedisServices.Application.Declarations.RedisPlanning;
 
@@ -29,13 +31,11 @@ internal sealed class RedisDeclarationLifecycle(
     LoadResourceDeploymentPlanningSnapshot loadPlacements,
     IGitLifecyclePlanGuard lifecycleGuard,
     LoadResourceConnectionCascadePlanning loadCascade,
-    IMediator mediator
+    IMediator mediator,
+    IOptions<DeletedResourceSettings> settings
 )
 {
     public const string RetainedUntilDeadlineWarning = "RedisDataRetainedUntilDeletionDeadline";
-
-    /// <summary>The old service stops at once, and the new one starts only when the old one is erased.</summary>
-    public const string ReplacementWaitsForErasureWarning = "RedisReplacementWaitsForErasure";
 
     public string DependencyOwner => "RedisServices";
 
@@ -60,7 +60,15 @@ internal sealed class RedisDeclarationLifecycle(
             LifecycleVersions(current, placements),
             current.IsDeleted ? GitLifecyclePresence.Deleting : GitLifecyclePresence.Active,
             GitLifecycleProtection.ProtectedData,
-            GitLifecycleVersionSemantics.ManagedConfiguration);
+            GitLifecycleVersionSemantics.ManagedConfiguration,
+            Erasure: current.Lifecycle switch
+            {
+                PurgingRedisLifecycle => null,
+                DeletingRedisLifecycle deleting => new GitLifecycleErasure(
+                    settings.Value.Retention,
+                    deleting.DeletionDeadlineUtc),
+                _ => new GitLifecycleErasure(settings.Value.Retention),
+            });
     }
 
     public async Task<RemoveLifecycleResourceOutcome> RemoveAsync(
@@ -240,13 +248,10 @@ internal sealed class RedisDeclarationLifecycle(
             return [];
 
         // RedisInKubernetes requests native PVC deletion through StatefulSet WhenDeleted=Delete.
-        string[] warnings =
+        return
         [
             RetainedUntilDeadlineWarning, "RedisPersistentVolumeClaimsDeleted",
             "PersistentVolumeReclaimPolicyDeterminesDataRetention"
         ];
-        return request.Action == GitLifecycleAction.Replace
-            ? [ReplacementWaitsForErasureWarning, .. warnings]
-            : warnings;
     }
 }

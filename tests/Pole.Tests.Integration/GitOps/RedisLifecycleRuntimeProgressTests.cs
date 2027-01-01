@@ -103,6 +103,45 @@ public sealed class RedisLifecycleRuntimeProgressTests(
             $"{finished.State}: {string.Join(",", finished.Diagnostics.Select(item => item.Code))}");
     }
 
+    /// <summary>A replacement creates the new Redis only after the old one is erased, and "Erase now" ends the wait.</summary>
+    [Fact]
+    public async Task Waiting_replacement_creates_the_new_redis_after_the_user_erased_the_old_one()
+    {
+        await SeedRedisPlanningCatalog();
+        var files = RedisSnapshot();
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
+        var old = await RedisResources.Find(item => item.TenantId == Data.TenantId).SingleAsync();
+        var waiting = await ConfirmLifecycleAsync(
+            files,
+            "replace-redis",
+            new GitPreviewReplacement(
+            [
+                new GitReplacementSelection(
+                    new GitResourceIdentity("RedisService", old.Name, old.Id),
+                    "RedisService",
+                    old.Name),
+            ]));
+        Assert.IsType<GitRunWaitingCleanup>(waiting.State);
+
+        Assert.IsType<RedisSaved>((await SendAsync(new EraseRedis(Data.TenantId, old.Name))).Value);
+        await RunRetentionAsync();
+        await ConfirmPlacementRemovalAsync(old.Id);
+        await AssertStillWaitingAsync(waiting);
+        Assert.Equal(1, await RedisResources.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
+        Assert.IsType<RedisDeletionFinalized>(
+            (await Services.GetRequiredService<FinalizeRedisDeletion>()(old.TenantId, old.Id)).Value);
+
+        var finished = await ContinueAsync(waiting);
+
+        Assert.True(
+            finished.State is GitRunFinished { Completion: GitRunCompletion.ConfigurationApplied },
+            $"{finished.State}: {string.Join(",", finished.Diagnostics.Select(item => item.Code))}");
+        var created = await RedisResources.Find(item => item.TenantId == Data.TenantId && item.Id != old.Id)
+            .SingleAsync();
+        Assert.Equal(old.Name, created.Name);
+        Assert.IsType<ActiveRedisLifecycle>(created.Lifecycle);
+    }
+
     /// <summary>The run accepts only the steps of the deletion that it started.</summary>
     [Fact]
     public async Task Waiting_removal_of_a_redis_is_stale_after_another_change()
@@ -133,39 +172,5 @@ public sealed class RedisLifecycleRuntimeProgressTests(
         using var scope = Services.CreateScope();
         await ActivatorUtilities.CreateInstance<RedisRetentionJob>(scope.ServiceProvider)
             .ProcessAsync(CancellationToken.None);
-    }
-
-    private async Task ConfirmPlacementRemovalAsync(string redisId)
-    {
-        var removing = await DbContext.ResourceDeployments.Find(item => item.ResourceId == redisId).SingleAsync();
-        Assert.Equal(ResourceDeploymentOperation.Delete, removing.DesiredOperation);
-        await DbContext.ResourceDeployments.ReplaceOneAsync(
-            item => item.Id == removing.Id,
-            removing with
-            {
-                State = new DeletedResourceDeploymentState(removing.DesiredGeneration, DateTime.UtcNow),
-                ObservedGeneration = removing.DesiredGeneration,
-            });
-    }
-
-    private async Task AssertStillWaitingAsync(GitReconciliationRun run)
-    {
-        var current = await ContinueAsync(run);
-        Assert.True(
-            current.State is GitRunWaitingCleanup,
-            $"{current.State}: {string.Join(",", current.Diagnostics.Select(item => item.Code))}");
-    }
-
-    private async Task<GitReconciliationRun> ContinueAsync(GitReconciliationRun run)
-    {
-        var runs = Fixture.Database.GetCollection<GitReconciliationRun>("GitReconciliationRuns");
-        await runs.UpdateOneAsync(
-            item => item.Id == run.Id,
-            Builders<GitReconciliationRun>.Update.Set(
-                item => item.State,
-                new GitRunWaitingCleanup(1, DateTime.UtcNow.AddMinutes(-1))));
-        await Services.GetRequiredService<RepositorySourceJob>()
-            .ProcessAsync(new GitSourceIdentity(Data.TenantId, source), default);
-        return await runs.Find(item => item.Id == run.Id).SingleAsync();
     }
 }

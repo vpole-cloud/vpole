@@ -39,6 +39,7 @@ public sealed class GitLifecyclePreviewBuilder(
     GitLifecycleResources resources,
     GitStartedRemovals startedRemovals,
     GitLifecyclePreviewReferences previewReferences,
+    GitDeclaredNames names,
     DeclarativeProviderRegistry providers,
     TimeProvider clock
 )
@@ -170,19 +171,19 @@ public sealed class GitLifecyclePreviewBuilder(
 
         if (mode == GitLifecyclePreviewMode.ReconciliationDiscovery)
             foreach (var item in desired.Values.ToArray())
-            {
-                if (owned.Any(owner => owner.Kind == item.Kind && owner.Name == item.Name))
-                    continue;
                 // Name lookup detects a conflict; only the reviewed concrete ID can be adopted.
-                var id = await providers.Find(item.Kind)!.ResolveAsync(
-                    new ResolveDeclaredResourceRequest(source.TenantId, item.Name),
-                    session,
-                    ct);
-                if (id is null)
-                    continue;
-                desired[(item.Kind, item.Name)] = item with { ResourceId = id };
-                Select(new GitResourceIdentity(item.Kind, item.Name, id), GitLifecycleAction.Adopt, null);
-            }
+                if (await TakenAsync(item) is { } taken)
+                {
+                    if (taken.Failure is not DeclarationAdoptionRequired)
+                        return Reject(taken.Failure, taken.Resource);
+                    desired[(item.Kind, item.Name)] = item with { ResourceId = taken.Resource.ResourceId };
+                    Select(taken.Resource, GitLifecycleAction.Adopt, null);
+                }
+
+        // Before the search for users, because the same commit can remove the place that a resource leaves. A plan for chosen
+        // resources never adds a replacement for a move, but the search adds the users of what it replaces.
+        if (mode == GitLifecyclePreviewMode.ReconciliationDiscovery && await MovesAsync() is { } moved)
+            return moved;
 
         var dependencySets = new Dictionary<(string Owner, GitResourceIdentity Target), GitPreviewDependencySet>();
         var inspected = new HashSet<string>(StringComparer.Ordinal);
@@ -215,7 +216,9 @@ public sealed class GitLifecyclePreviewBuilder(
                 foreach (var dependency in set.Dependencies)
                 {
                     var retains = retainedBy.Contains(dependency.Dependent.ResourceId, StringComparer.Ordinal);
-                    if (!retains && selected.ContainsKey(dependency.Dependent.ResourceId))
+                    // Only a user that leaves too is out of the way. The plan can also keep or adopt a user.
+                    var chosen = selected.TryGetValue(dependency.Dependent.ResourceId, out var user);
+                    if (!retains && chosen && user.Action is GitLifecycleAction.Remove or GitLifecycleAction.Replace)
                         continue;
                     var owner = await inventory.Find(
                             session,
@@ -225,9 +228,14 @@ public sealed class GitLifecyclePreviewBuilder(
                                 dependency.Dependent.ResourceId))
                         .FirstOrDefaultAsync(ct);
                     // The rest of the plan is still inspected, so that one answer names everything that blocks it.
-                    if (retains || owner?.SourceId != source.Id)
+                    if (retains || chosen || owner?.SourceId != source.Id)
                     {
-                        blocking.Add(new GitBlockingDependency(dependency.Dependent, pending.Resource, owner));
+                        blocking.Add(
+                            new GitBlockingDependency(
+                                dependency.Dependent,
+                                pending.Resource,
+                                owner,
+                                Kept: chosen && user.Action == GitLifecycleAction.Retain));
                         retainedByUnnamed &= !retains;
                         continue;
                     }
@@ -263,6 +271,17 @@ public sealed class GitLifecyclePreviewBuilder(
         // The data of a resource that no contributor reports any more still keeps its host.
         if (unnamed is not null)
             return Reject(new GitLifecycleDependencyRetained(), unnamed);
+
+        // A plan for chosen resources would remove the old ones and then fail to create one that exists. This comes after the
+        // search, which knows better reasons, for example that a resource can never be adopted.
+        if (mode == GitLifecyclePreviewMode.ExplicitSelection)
+            foreach (var item in desired.Values.ToArray())
+                if (await TakenAsync(item) is { } taken)
+                    return Reject(taken.Failure, taken.Resource);
+
+        // The search for users can replace a group or a scope that another resource moves into.
+        if (await MovesAsync() is { } movedLater)
+            return movedLater;
 
         if (snapshot is not null)
         {
@@ -322,7 +341,7 @@ public sealed class GitLifecyclePreviewBuilder(
 
         if (mode == GitLifecyclePreviewMode.ReconciliationDiscovery && snapshot is not null)
         {
-            var replacements = new List<GitReplacementSelection>();
+            var replacements = new List<ManagedDeclaration>();
             foreach (var owner in owned.Where(owner => owner.Materialization == GitResourceMaterialization.Created &&
                          desired.ContainsKey((owner.Kind, owner.Name)) && !selected.ContainsKey(owner.ResourceId)))
             {
@@ -339,21 +358,13 @@ public sealed class GitLifecyclePreviewBuilder(
                     (preview is GitLifecycleAdoptionPreview projected && !JsonElement.DeepEquals(
                         projected.Current.Projection.Identity,
                         projected.Desired.Identity)))
-                    replacements.Add(new GitReplacementSelection(Identity(owner), owner.Kind, owner.Name));
+                    replacements.Add(owner);
                 else if (preview is DeclarationReadBlocked blocked)
                     return Reject(blocked.Failure, Identity(owner));
             }
 
             if (replacements.Count > 0)
-                return await BuildCoreAsync(
-                    source,
-                    synchronization,
-                    intent,
-                    input,
-                    mode,
-                    discoveredReplacements.Concat(replacements).ToArray(),
-                    session,
-                    ct);
+                return await ReplaceAsync(replacements);
         }
 
         var operations = new List<GitPreviewOperation>();
@@ -371,6 +382,10 @@ public sealed class GitLifecyclePreviewBuilder(
                         owner.Materialization == GitResourceMaterialization.Created))) ||
                 (selectedItem.Action is GitLifecycleAction.Remove or GitLifecycleAction.Detach && owner is null))
                 return Reject(new GitDeclarationOwnershipConflict(), resource);
+            // The changes of a removal are recorded only for a resource with a source. Without that record the run would stop
+            // after the removal.
+            if (selectedItem.Action == GitLifecycleAction.Replace && owner is null)
+                return Reject(new DeclarationAdoptionRequired(), resource);
 
             var read = await resources.ReadAsync(source.TenantId, resource, session, ct);
             if (read is DeclarationReadBlocked blocked)
@@ -429,7 +444,10 @@ public sealed class GitLifecyclePreviewBuilder(
                     [],
                     changed.ToImmutableArray(),
                     warnings,
-                    current?.Protection ?? GitLifecycleProtection.ProtectedData));
+                    current?.Protection ?? GitLifecycleProtection.ProtectedData,
+                    selectedItem.Action is GitLifecycleAction.Remove or GitLifecycleAction.Replace
+                        ? current?.Erasure
+                        : null));
         }
 
         // The preview includes every desired operation that confirmation will authorize, not only deletions.
@@ -493,9 +511,11 @@ public sealed class GitLifecyclePreviewBuilder(
                     ],
                     read.Value is GitLifecycleResourceSnapshot existing
                         ? existing.Protection
-                        : GitLifecycleProtection.ConfigurationOnly));
+                        : GitLifecycleProtection.ConfigurationOnly,
+                    Erasure: null));
         }
 
+        operations = WithErasureWarnings(operations);
         var allByResource = operations.ToDictionary(item => item.Resource.ResourceId);
         operations = operations.Select(operation => operation with
             {
@@ -544,8 +564,88 @@ public sealed class GitLifecyclePreviewBuilder(
             GitLifecycleAction action,
             GitResourceIdentity? replacement) => selected[resource.ResourceId] = (resource, action, replacement);
 
-        bool IsDeclared(GitBlockingDependency item) =>
-            item.Owner is { } owner && desired.ContainsKey((owner.Kind, owner.Name));
+        // Something else with a declared name. The plan can already decide to adopt the resource, but not to take a name that
+        // another source reserved.
+        async Task<GitTakenName?> TakenAsync(AcceptedDeclaration item) =>
+            await names.FindTakenAsync(new GitSourceIdentity(source.TenantId, source.Id), item, session, ct) is
+                { } taken &&
+            (taken.Failure is not DeclarationAdoptionRequired || !selected.ContainsKey(item.ResourceId))
+                ? taken
+                : null;
+
+        // Nothing can be in a group or a scope that this plan creates, so no provider is asked about the move.
+        async Task<BuildLifecyclePreviewOutcome?> MovesAsync()
+        {
+            var planned = await PlannedAsync(source.TenantId, desired, owned, session, ct);
+            foreach (var item in selected.Values.Where(item => item.Action == GitLifecycleAction.Adopt))
+                if (MovesToPlanned(item.Resource))
+                    return Reject(new GitLifecycleAdoptionPlacementNotCreated(), item.Resource);
+            var owners = owned.Where(owner => owner.Materialization == GitResourceMaterialization.Created &&
+                    desired.ContainsKey((owner.Kind, owner.Name)) && !selected.ContainsKey(owner.ResourceId) &&
+                    MovesToPlanned(Identity(owner)))
+                .ToArray();
+            if (owners.Length == 0)
+                return null;
+            return mode == GitLifecyclePreviewMode.ReconciliationDiscovery
+                ? await ReplaceAsync(owners)
+                : Reject(new DeclarationReplacementRequired(), Identity(owners[0]));
+
+            bool MovesToPlanned(GitResourceIdentity resource) => providers.Find(resource.Kind)!
+                .Facts(Restore(desired[(resource.Kind, resource.Name)]).Spec)
+                .Placement
+                .Any(planned.Contains);
+        }
+
+        // A replacement changes what else has to go, so the plan is built again with it.
+        Task<BuildLifecyclePreviewOutcome> ReplaceAsync(IEnumerable<ManagedDeclaration> owners) => BuildCoreAsync(
+            source,
+            synchronization,
+            intent,
+            input,
+            mode,
+            [
+                .. discoveredReplacements,
+                .. owners.Select(owner => new GitReplacementSelection(Identity(owner), owner.Kind, owner.Name)),
+            ],
+            session,
+            ct);
+
+        // An adopted user has a manifest too. A plan can replace the resource after the adoption, but never only remove it.
+        bool IsDeclared(GitBlockingDependency item) => item.Owner is { } owner
+            ? desired.ContainsKey((owner.Kind, owner.Name))
+            : selected.TryGetValue(item.Dependent.ResourceId, out var user) &&
+            user.Action == GitLifecycleAction.Adopt &&
+            selected[item.Required.ResourceId].Action == GitLifecycleAction.Remove;
+    }
+
+    /// <summary>
+    ///     The groups and scopes that the plan creates. One that the source created and that is gone is not planned: the
+    ///     plan is refused for it.
+    /// </summary>
+    private async Task<HashSet<ResourceAddress>> PlannedAsync(
+        string tenant,
+        IReadOnlyDictionary<(string Kind, string Name), AcceptedDeclaration> desired,
+        IReadOnlyCollection<ManagedDeclaration> owned,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
+        var created = owned.Where(item => item.Materialization == GitResourceMaterialization.Created)
+            .Select(Identity)
+            .ToHashSet();
+        var planned = new HashSet<ResourceAddress>();
+        foreach (var address in desired.Values
+                     .SelectMany(item => providers.Find(item.Kind)!.Facts(Restore(item).Spec).Placement)
+                     .Distinct())
+        {
+            if (!desired.TryGetValue((address.Kind, address.Name), out var item))
+                continue;
+            var place = new GitResourceIdentity(item.Kind, item.Name, item.ResourceId);
+            if (!created.Contains(place) &&
+                await resources.ReadAsync(tenant, place, session, ct) is GitLifecycleResourceAbsent)
+                planned.Add(address);
+        }
+
+        return planned;
     }
 
     private async Task<PreviewLifecycleAdoptionOutcome> PreviewAdoptionAsync(
@@ -558,28 +658,14 @@ public sealed class GitLifecyclePreviewBuilder(
         CancellationToken ct)
     {
         var provider = providers.Find(resource.Kind)!;
-        var resolved = GitLifecyclePreviewReferences.Arguments(snapshot, resource.ResourceId, pinned).ToArray();
-        var facts = provider.Facts(declaration.Spec);
-        var dependencies = facts.References
-            .Select(item => item.Target)
-            .Concat(facts.Scope is { } scope ? [scope] : [])
-            .Concat(declaration.Steps.SelectMany(item => item.Dependencies).Select(item => item.Resource))
-            .ToHashSet();
-        for (var index = 0; index < resolved.Length; index++)
-        {
-            var reference = resolved[index];
-            if (reference.State == GitPreviewReferenceState.Planned || !dependencies.Contains(reference.Address) ||
-                !snapshot.Resources.Any(item => item.Kind == reference.Address.Kind &&
-                    item.Name == reference.Address.Name))
-                continue;
-            if (await resources.ReadAsync(
-                    tenant,
-                    new GitResourceIdentity(reference.Address.Kind, reference.Address.Name, reference.ResourceId),
-                    session,
-                    ct) is GitLifecycleResourceAbsent)
-                resolved[index] = reference with { State = GitPreviewReferenceState.Planned };
-        }
-
+        var resolved = await previewReferences.ArgumentsAsync(
+            tenant,
+            snapshot,
+            declaration,
+            resource.ResourceId,
+            pinned,
+            session,
+            ct);
         if (provider is IDeclarativeAdoptionPreviewProvider custom)
             return await custom.PreviewAdoptionAsync(
                 new PreviewLifecycleAdoptionRequest(tenant, declaration, resource.ResourceId, resolved),
@@ -728,6 +814,43 @@ public sealed class GitLifecyclePreviewBuilder(
             .ToArray()
             : [];
 
+    /// <summary>
+    ///     A run finishes every removal before it creates or changes anything, so one resource whose data is kept can stop
+    ///     the rest of its plan for days.
+    /// </summary>
+    private static List<GitPreviewOperation> WithErasureWarnings(IReadOnlyCollection<GitPreviewOperation> operations)
+    {
+        var later = operations.Where(item => item.Action switch
+            {
+                GitLifecycleAction.Replace => true,
+                GitLifecycleAction.Apply => item.Expected is null || item.ChangedFields.Length > 0,
+                GitLifecycleAction.Adopt => item.ChangedFields.Length > 0,
+                _ => false,
+            })
+            .Select(item => item.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        return operations.Select(item => item.Erasure is null
+                ? item
+                : item with
+                {
+                    Warnings =
+                    [
+                        .. item.Warnings
+                            .Concat(Waits(item).Select(warning => warning.ToString()))
+                            .Order(StringComparer.Ordinal),
+                    ],
+                })
+            .ToList();
+
+        IEnumerable<PreviewWarning> Waits(GitPreviewOperation item)
+        {
+            if (item.Action == GitLifecycleAction.Replace)
+                yield return PreviewWarning.ReplacementWaitsForErasure;
+            if (later.Any(id => id != item.Id))
+                yield return PreviewWarning.PlanWaitsForErasure;
+        }
+    }
+
     private static ImmutableArray<string> Warnings(GitLifecycleAction action, GitLifecycleProtection? protection)
     {
         var warnings = new HashSet<PreviewWarning>();
@@ -761,5 +884,7 @@ public sealed class GitLifecyclePreviewBuilder(
         NoAutomaticDataMigration,
         IdentityWillChange,
         Downtime,
+        ReplacementWaitsForErasure,
+        PlanWaitsForErasure,
     }
 }

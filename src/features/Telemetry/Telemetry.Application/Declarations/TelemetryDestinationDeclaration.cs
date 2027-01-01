@@ -96,9 +96,7 @@ internal sealed record TelemetryDestinationDeclaration(
         if (External.Tls?.Certificate is { } certificate)
             yield return Reference(certificate, CertificateField);
         if (IsolationScope is not null)
-            yield return new DeclaredReference(
-                new ResourceAddress("IsolationScope", IsolationScope),
-                DeclarationFieldPaths.IsolationScope);
+            yield return DeclaredReference.ToIsolationScope(IsolationScope, DeclarationFieldPaths.IsolationScope);
     }
 
     /// <summary>The settings with Secret IDs in place of names.</summary>

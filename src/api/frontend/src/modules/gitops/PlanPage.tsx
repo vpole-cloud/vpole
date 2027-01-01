@@ -10,6 +10,7 @@ import { Button, ConfirmationDialog, EmptyState, Notice } from '../../ui/compone
 import { Disclosure } from '../../ui/Disclosure'
 import { RelativeTime } from '../../ui/RelativeTime'
 import { confirmPreview, safeGitOpsError } from './api'
+import { ErasureWait } from './ErasureWait'
 import { newPlan, planTasks, taskQuery } from './pages'
 import { CommitLink, State } from './parts'
 import {
@@ -358,6 +359,7 @@ function Approval({
       {failure && !asking && <Notice tone="error">{failure.message}</Notice>}
       {possible && (
         <>
+          <ErasureWait actions={actions} />
           <p className="field__hint">
             Nothing has changed yet. vPole checks the plan again when you approve it.
           </p>
@@ -392,6 +394,7 @@ function Approval({
           onConfirm={() => void approve()}
         >
           <p>{planSummary(plan)}. The run starts at once and cannot be undone here.</p>
+          <ErasureWait actions={actions} />
           {losses.length > 0 && (
             <>
               <p>Data of these resources can be lost:</p>

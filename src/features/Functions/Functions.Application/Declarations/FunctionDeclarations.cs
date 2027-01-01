@@ -70,9 +70,7 @@ internal static class FunctionDeclarations
                 .. value.Placement.IsolationScope is { } scope
                     ? new DeclaredReference[]
                     {
-                        new(
-                            new ResourceAddress("IsolationScope", scope),
-                            DeclarationFieldPaths.PlacementIsolationScope),
+                        DeclaredReference.ToIsolationScope(scope, DeclarationFieldPaths.PlacementIsolationScope),
                     }
                     : [],
                 .. value.SecretEnvironment.Select(pair => new DeclaredReference(

@@ -51,10 +51,11 @@ public sealed class ResourceCommandBoundaryTests
     ///     What an entry may be given besides its own types: a named read or planning fence, the mediator, and the shared
     ///     services that plan, authorize or record a Git operation. Anything else might change a resource, so a new
     ///     service is added here deliberately. <c>NameAdoptedSecretBinding</c> and <c>BindAdoptedWebServicePlacement</c> do
-    ///     write: they are steps inside the transaction of an adoption, and no user can send them.
+    ///     write: they are steps inside the transaction of an adoption, and no user can send them. The settings of deleted
+    ///     resources only say how long a plan would wait.
     /// </summary>
     private const string AllowedService
-        = @"^((Load|Find|Resolve|Select|Fence)[A-Z]\w*|IMongoCollection<\w+>|IMediator|IActorContext|SeaweedFSQueries|DescribeFunctionRevisions|FunctionPublicAddress|Backup(Archive|Destination|Policy)Queries|AuthorizedNames|ITenantPermissionEvaluator|IGitOpsMutations|IGitOperationCommands|IGitLifecyclePlanGuard|MongoRunTransaction|ResourceGroupLocators|ResourceConnectionEndpointCatalog|ResourceConnectionTopologyAdmission|SecretBindingConsumerCatalog|SecretPlanningFence|ReadWebService(Releases|SourceBuilds)|NameAdoptedSecretBinding|BindAdoptedWebServicePlacement|TimeProvider)$";
+        = @"^((Load|Find|Resolve|Select|Fence)[A-Z]\w*|IMongoCollection<\w+>|IMediator|IActorContext|SeaweedFSQueries|DescribeFunctionRevisions|FunctionPublicAddress|Backup(Archive|Destination|Policy)Queries|AuthorizedNames|ITenantPermissionEvaluator|IGitOpsMutations|IGitOperationCommands|IGitLifecyclePlanGuard|MongoRunTransaction|ResourceGroupLocators|ResourceConnectionEndpointCatalog|ResourceConnectionTopologyAdmission|SecretBindingConsumerCatalog|SecretPlanningFence|ReadWebService(Releases|SourceBuilds)|NameAdoptedSecretBinding|BindAdoptedWebServicePlacement|TimeProvider|IOptions<DeletedResourceSettings>)$";
 
     [Fact]
     public void Entries_change_resources_only_through_commands()
@@ -94,6 +95,8 @@ public sealed class ResourceCommandBoundaryTests
     [InlineData("IMongoCollection<Item> items", "FenceAsync", "await items.UpdateOneAsync(filter, fence);", false)]
     [InlineData("ItemProvisioning provisioning", "RunAsync", "await provisioning.StartAsync();", true)]
     [InlineData("LoadItem load", "RunAsync", "await load(id);", false)]
+    [InlineData("IOptions<DeletedResourceSettings> settings", "RunAsync", "Use(settings.Value.Retention);", false)]
+    [InlineData("IOptions<ItemSettings> settings", "RunAsync", "Use(settings.Value);", true)]
     [InlineData("ItemPlanner planner", "RunAsync", "await planner.PlanAsync();", false)]
     public void Guard_recognizes_a_change_outside_a_command(
         string service,

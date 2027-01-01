@@ -81,7 +81,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         Assert.Contains("DataMayBeLost", warnings);
         Assert.Contains("IdentityWillChange", warnings);
         Assert.Contains("Downtime", warnings);
-        Assert.Contains("RedisReplacementWaitsForErasure", warnings);
+        Assert.Contains("ReplacementWaitsForErasure", warnings);
         Assert.Contains("RedisDataRetainedUntilDeletionDeadline", warnings);
         Assert.Contains("RedisPersistentVolumeClaimsDeleted", warnings);
         Assert.Contains("PersistentVolumeReclaimPolicyDeterminesDataRetention", warnings);

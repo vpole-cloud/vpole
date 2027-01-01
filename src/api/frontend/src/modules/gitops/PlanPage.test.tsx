@@ -243,6 +243,53 @@ describe('the changes', () => {
     expect(view.text()).toContain('Matches the manifest.')
   })
 
+  it('says before the approval what the plan waits for and how to end the wait', async () => {
+    const redis = (name: string) => ({ kind: 'RedisService', name, resourceId: name })
+    const items = [
+      action({
+        id: '1',
+        action: 'Replace',
+        resource: redis('cache'),
+        replacement: { ...redis('cache'), resourceId: 'new' },
+        warnings: ['ReplacementWaitsForErasure'],
+        erasure: { afterSeconds: 259_200, atUtc: null },
+      }),
+      action({
+        id: '2',
+        resource: redis('queue'),
+        warnings: ['PlanWaitsForErasure'],
+        erasure: { afterSeconds: 604_800, atUtc: '2026-11-05T10:00:00Z' },
+      }),
+      // Nothing of this plan waits for it.
+      action({
+        id: '3',
+        resource: redis('idle'),
+        erasure: { afterSeconds: 604_800, atUtc: null },
+      }),
+    ]
+    change({
+      summary: {
+        ...previewFixture(3).summary,
+        remove: 2,
+        replace: 1,
+        warnings: ['PlanWaitsForErasure', 'ReplacementWaitsForErasure'],
+      },
+      actions: { ...previewFixture(3).actions, items },
+    })
+    await view.open(path)
+    await ask()
+
+    for (const place of [view.all('[aria-label="Approval"]')[0], view.dialog()!]) {
+      const waits = [...place.querySelectorAll('.ui-notice li')].map((item) => item.textContent)
+      expect(waits.slice(0, 2)).toEqual([
+        'RedisService cache, 3 days after its deletion starts',
+        expect.stringMatching(/^RedisService queue, on 5 November 2026/),
+      ])
+      expect(place.textContent).toContain('choose “Erase now”')
+      expect(place.textContent).not.toContain('idle')
+    }
+  })
+
   it('shows the first twenty of a group until all are asked for', async () => {
     server.previews = [previewFixture(25)]
     await view.open(path)

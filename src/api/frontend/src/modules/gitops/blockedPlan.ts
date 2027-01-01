@@ -44,6 +44,8 @@ export function runContext(run: GitOpsRun, activity: SourceActivity): BlockedPla
 // `{resource}` and `{missing}` stand for the names, which the message shows apart from the text.
 const retained = 'GitLifecycleDependencyRetained'
 const unreadableSnapshot = 'StoredSnapshotInvalid'
+const adoptionPlacement = 'GitLifecycleAdoptionPlacementNotCreated'
+const adoptionRequired = 'DeclarationAdoptionRequired'
 const nothingToSolve = new Set(['GitLifecycleNoChanges', 'AwaitingConfirmation'])
 const changedMeanwhile = 'Something changed while the plan was built.'
 const repositoryUnreadable = 'The repository cannot be read. Check the connection.'
@@ -59,11 +61,14 @@ const sentences: Record<string, string> = {
   GitLifecycleDependencyCycle:
     'The changes depend on each other in a circle. Split them into two commits.',
   GitLifecycleApprovalStale: 'The approved plan is out of date.',
+  [adoptionPlacement]:
+    '{resource} cannot be adopted in the same plan that creates its resource group or isolation scope.',
   DeclarationIdentityChanged:
     '{resource} does not fit this plan. Check its name and whether its manifest is in the branch.',
   DeclarationManagedResourceMissing:
     '{resource} no longer exists, although this source manages it.',
-  DeclarationAdoptionRequired: '{resource} already exists outside this source. Adopt it first.',
+  [adoptionRequired]:
+    '{resource} already exists outside this source and has to be adopted. If it is deleted, restore or erase it first.',
   DeclarationReplacementRequired:
     'This change needs a replacement of {resource}. Use the task “Rename or replace a resource”.',
   DeclarationPreconditionsChanged: changedMeanwhile,
@@ -186,7 +191,11 @@ export function blockedPlanSentence(reason: BlockedPlanReason): string {
 }
 
 /** What to do after the cause is gone, with the labels of the buttons. */
-export function blockedPlanNextStep(code: string, context: BlockedPlanContext): string | null {
+export function blockedPlanNextStep(
+  code: string,
+  context: BlockedPlanContext,
+  blockers: readonly PlanBlocker[] = [],
+): string | null {
   if (nothingToSolve.has(code)) return null
   // The same commit would be read from the stored copy again.
   if (code === unreadableSnapshot && context !== 'closed-run')
@@ -194,6 +203,17 @@ export function blockedPlanNextStep(code: string, context: BlockedPlanContext): 
   // The same commit is refused again. A closed source takes no other commit.
   if (code === 'destination-not-created' && context !== 'closed-run')
     return 'First commit only the destination and apply it. Then adopt the policy with a second commit.'
+  if (code === adoptionPlacement && context !== 'closed-run')
+    return 'First adopt it where it is: write its current resource group and isolation scope in the manifest. Then move it with a second commit.'
+  // Two such resources can need each other, so one adoption after the other does not always work.
+  if (code === adoptionRequired && context !== 'closed-run' && context !== 'unfinished-run')
+    return 'Use the task “Apply the branch”, or “Adopt existing resources” with every resource that the plan names. If a field of the manifest cannot be changed after the creation, write its current value first, adopt, and change it with a second commit.'
+  // A synchronization keeps the same resources again. The step of the blocker says which plan helps.
+  if (
+    (context === 'run' || context === 'paused-run') &&
+    blockers.some(({ managedBy }) => managedBy === 'ThisSourceKept')
+  )
+    return 'This was the state when the run ended.'
   switch (context) {
     case 'preview':
       return 'Then choose “Show plan” again.'
@@ -241,6 +261,11 @@ export function blockerTexts({ resource, managedBy, presence }: PlanBlocker) {
       return {
         state: 'no longer declared in this source',
         step: 'Remove it first, in a plan of its own.',
+      }
+    case 'ThisSourceKept':
+      return {
+        state: 'no longer declared in this source, and the plan keeps it',
+        step: 'Make a plan with the task “Apply the branch” and choose “Remove them”. It removes every resource of this source whose manifest is gone.',
       }
   }
 }

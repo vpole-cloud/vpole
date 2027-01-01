@@ -41,7 +41,8 @@ public sealed class GitLifecyclePreviewReferences(
         if (Restore(consumer) is not { } declaration)
             return new DeclarationReadBlocked(new StoredSnapshotInvalid());
 
-        var accepted = Arguments(snapshot, consumer.ResourceId, pinned).ToList();
+        var accepted = (await ArgumentsAsync(tenant, snapshot, declaration, consumer.ResourceId, pinned, session, ct))
+            .ToList();
         var original = await inventory.Find(
                 session,
                 ManagedDeclarationFilters.Address(tenant, new ResourceAddress(consumer.Kind, consumer.Name)))
@@ -144,7 +145,14 @@ public sealed class GitLifecyclePreviewReferences(
                     new ReadPreviewReferencesRequest(
                         source.Source.TenantId,
                         declaration,
-                        Arguments(repository.Snapshot, consumer.ResourceId, expected)),
+                        await ArgumentsAsync(
+                            source.Source.TenantId,
+                            repository.Snapshot,
+                            declaration,
+                            consumer.ResourceId,
+                            expected,
+                            session,
+                            ct)),
                     session,
                     ct);
                 if (read is not GitPreviewReferencesSnapshot resolved)
@@ -243,7 +251,14 @@ public sealed class GitLifecyclePreviewReferences(
                 tenant,
                 declaration,
                 resource.ResourceId,
-                Arguments(input.Snapshot, resource.ResourceId, request.References)),
+                await ArgumentsAsync(
+                    tenant,
+                    input.Snapshot,
+                    declaration,
+                    resource.ResourceId,
+                    request.References,
+                    session,
+                    ct)),
             session,
             ct);
         if (preview is not GitLifecycleAdoptionPreview projected)
@@ -263,7 +278,45 @@ public sealed class GitLifecyclePreviewReferences(
         };
     }
 
-    public static IReadOnlyList<GitPreviewResolvedReference> Arguments(
+    /// <summary>
+    ///     What the consumer can refer to. A resource of the snapshot that <paramref name="declaration" /> uses and that
+    ///     does not exist yet is planned, so a provider does not look for it.
+    /// </summary>
+    public async Task<IReadOnlyList<GitPreviewResolvedReference>> ArgumentsAsync(
+        string tenant,
+        GitAcceptedSnapshot snapshot,
+        CompiledDeclaration declaration,
+        string consumer,
+        IReadOnlyList<GitPreviewPinnedReference> pinned,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
+        var resolved = Arguments(snapshot, consumer, pinned).ToArray();
+        var facts = providers.Find(declaration.Address.Kind)!.Facts(declaration.Spec);
+        var used = facts.References
+            .Select(item => item.Target)
+            .Concat(facts.Scope is { } scope ? [scope] : [])
+            .Concat(declaration.Steps.SelectMany(item => item.Dependencies).Select(item => item.Resource))
+            .ToHashSet();
+        for (var index = 0; index < resolved.Length; index++)
+        {
+            var reference = resolved[index];
+            if (reference.State == GitPreviewReferenceState.Planned || !used.Contains(reference.Address) ||
+                !snapshot.Resources.Any(item => item.Kind == reference.Address.Kind &&
+                    item.Name == reference.Address.Name))
+                continue;
+            if (await resources.ReadAsync(
+                    tenant,
+                    new GitResourceIdentity(reference.Address.Kind, reference.Address.Name, reference.ResourceId),
+                    session,
+                    ct) is GitLifecycleResourceAbsent)
+                resolved[index] = reference with { State = GitPreviewReferenceState.Planned };
+        }
+
+        return resolved;
+    }
+
+    private static IReadOnlyList<GitPreviewResolvedReference> Arguments(
         GitAcceptedSnapshot snapshot,
         string consumer,
         IReadOnlyList<GitPreviewPinnedReference> pinned) => snapshot.Resources

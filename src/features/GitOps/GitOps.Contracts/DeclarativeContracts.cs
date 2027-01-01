@@ -34,12 +34,21 @@ public sealed record DeclarationDiagnostic(
     string Code
 );
 
+/// <param name="FixedAtCreation">The resource never changes this reference, so another target means another resource.</param>
 public sealed record DeclaredReference(
     ResourceAddress Target,
     string Field,
     string? RequiredKey = null,
-    bool RequiresAccess = false
-);
+    bool RequiresAccess = false,
+    bool FixedAtCreation = false
+)
+{
+    /// <summary>The isolation scope that a resource is created in. No kind moves a resource to another one.</summary>
+    public static DeclaredReference ToIsolationScope(string name, string field) => new(
+        new ResourceAddress("IsolationScope", name),
+        field,
+        FixedAtCreation: true);
+}
 
 public sealed record DeclarationExclusiveRelation(
     string Relation,
@@ -61,7 +70,12 @@ public sealed record DeclarationFacts(
     IReadOnlyList<DeclarationExclusiveRelation> ExclusiveRelations,
     IReadOnlyList<DeclarationKeyGrant> AccessGrants,
     bool ReferencesShareScope = true
-);
+)
+{
+    /// <summary>What the resource is created in for good: its resource group and what else is fixed.</summary>
+    public IEnumerable<ResourceAddress> Placement =>
+        References.Where(item => item.FixedAtCreation).Select(item => item.Target).Concat(Scope is null ? [] : [Scope]);
+}
 
 public sealed record CompiledDeclaration(
     ResourceAddress Address,

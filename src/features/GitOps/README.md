@@ -326,6 +326,23 @@ the approved version vector; unrelated changes stop the unexecuted remainder. Re
 owner's delete/create workflows and can lose data or cause downtime. It does not copy Secret values,
 reset adopted PostgreSQL credentials or promise distributed rollback.
 
+A resource never changes its resource group or isolation scope. When the plan itself creates the declared one, the builder
+does not ask the provider: the resource is replaced, and an adoption is refused (`GitLifecycleAdoptionPlacementNotCreated`).
+A plan for chosen resources is refused while a declared resource that no source manages already exists, because the plan could
+not create it (`DeclarationAdoptionRequired`). An inventory entry of a refused creation does not make an existing resource
+the source's own, but one of another source reserves the name and refuses every plan (`OwnershipConflict`). `GitDeclaredNames`
+makes this decision. A resource without a source is never replaced either: the changes of its removal are not recorded for the
+run, which would stop after the deletion. If its manifest differs in a field that cannot change, write the current value first,
+adopt the resource, and change the field with a second commit.
+A provider marks its scope with `DeclaredReference.ToIsolationScope`; the group always counts.
+
+A plan refuses to remove or replace a resource while another one that stays uses it (`GitLifecycleDependencyRetained`). A
+resource stays also when the same plan keeps or adopts it. `GitLifecycleDependencyCycle` is only for a real circle.
+
+A run finishes every removal before it creates or changes anything. A kind that keeps deleted data reports this in
+`GitLifecycleResourceSnapshot.Erasure`. The plan then warns on that resource, `ReplacementWaitsForErasure` for its own
+replacement and `PlanWaitsForErasure` when anything else waits, and shows the time and "Erase now".
+
 An approved removal can wait for days, for example until the retention of a deleted Redis or SeaweedFS ends. When the branch gets
 a new commit and every removal of the plan has started, the waiting run ends as `Superseded` and the next run applies the
 new commit without a new approval of the old plan. A plan with a removal that has not started, or with a replacement or an

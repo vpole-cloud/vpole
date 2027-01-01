@@ -143,8 +143,8 @@ internal static class WebServiceDeclarations
                     ? Array.Empty<DeclaredReference>()
                     :
                     [
-                        new DeclaredReference(
-                            new ResourceAddress("IsolationScope", value.Placement.IsolationScope),
+                        DeclaredReference.ToIsolationScope(
+                            value.Placement.IsolationScope,
                             DeclarationFieldPaths.PlacementIsolationScope),
                     ],
                 .. value.Image is DeclaredSourceBuildImage build

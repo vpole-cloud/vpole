@@ -108,9 +108,7 @@ internal static class RedisDeclarations
             value.Placement.IsolationScope is { } scope
                 ?
                 [
-                    new DeclaredReference(
-                        new ResourceAddress("IsolationScope", scope),
-                        DeclarationFieldPaths.PlacementIsolationScope),
+                    DeclaredReference.ToIsolationScope(scope, DeclarationFieldPaths.PlacementIsolationScope),
                 ]
                 : [],
             [],

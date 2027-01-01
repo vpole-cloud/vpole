@@ -25,6 +25,7 @@ public sealed record ReadLifecycleResourceRequest(
 // OwnedBy has the ID of the resource that made this one and takes it along when it goes, such as the cluster of a
 // credential. A plan can refer to it, but never adopts, removes or replaces it, and cannot refer to it while the owner
 // goes. The provider must also refuse in RemoveAsync by itself.
+// Erasure is set by a kind whose removal waits until the kept data is erased.
 public sealed record GitLifecycleResourceSnapshot(
     GitLifecycleResourceReference Resource,
     DeclarationVersionToken Version,
@@ -32,7 +33,8 @@ public sealed record GitLifecycleResourceSnapshot(
     GitLifecycleProtection Protection,
     GitLifecycleVersionSemantics VersionSemantics,
     IReadOnlyList<string>? RetainedBy = null,
-    string? OwnedBy = null
+    string? OwnedBy = null,
+    GitLifecycleErasure? Erasure = null
 );
 
 public sealed record GitLifecycleResourceAbsent;
@@ -142,6 +144,12 @@ public sealed record GitLifecycleDependencyRetained : IDeclarationFailure
 public sealed record GitLifecycleOperationInProgress : IDeclarationFailure;
 
 public sealed record GitLifecycleApprovalStale : IDeclarationFailure;
+
+/// <summary>
+///     The plan would create the resource group or isolation scope that the declaration of an adopted resource names, so
+///     the existing resource cannot be there.
+/// </summary>
+public sealed record GitLifecycleAdoptionPlacementNotCreated : IDeclarationFailure;
 
 public sealed record AdoptLifecycleResourceRequest(
     GitLifecycleAuthority Authority,

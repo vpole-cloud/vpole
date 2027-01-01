@@ -63,7 +63,8 @@ public sealed class GitLifecycleRemovalGraphTests
         [],
         [],
         [],
-        GitLifecycleProtection.ConfigurationOnly);
+        GitLifecycleProtection.ConfigurationOnly,
+        null);
 
     private static GitOperationReceipt Receipt(GitResourceIdentity resource, GitLifecycleStep step) => new(
         resource.ResourceId,
