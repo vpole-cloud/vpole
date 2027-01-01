@@ -256,6 +256,38 @@ public sealed partial class GitPrunePlanningTests
             (await AwaitedRemovalsAsync(source)).Select(item => item.ResourceId).Order();
     }
 
+    /// <summary>Nobody approves a plan of the prune policy, so its run is the only place that checks the names.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_automatic_removal_starts_no_other_one_after_a_name_was_taken(bool taken)
+    {
+        var source = await Create();
+        widgets.SlowRemoval = true;
+        await Own(source, widgets, "parent", "parent-id");
+        await Own(source, widgets, "child", "child-id");
+        await widgets.Documents.UpdateOneAsync(
+            item => item["_id"] == "child-id",
+            Builders<BsonDocument>.Update.Set("TargetResourceId", "parent-id"));
+        repository.Files = [Manifest("Gadget", "new")];
+        await Worker.ProcessAsync(new GitSourceIdentity(source.TenantId, source.Id), default);
+        Assert.Equal(1, widgets.RemovalRequests);
+        if (taken)
+            await Insert(gadgets, source.TenantId, "new", "manual-id");
+        await widgets.Documents.DeleteOneAsync(item => item["_id"] == "child-id");
+        await MakeCheckDueAsync(source);
+
+        await Worker.ProcessAsync(new GitSourceIdentity(source.TenantId, source.Id), default);
+
+        Assert.Equal(taken ? 1 : 2, widgets.RemovalRequests);
+        var run = await Latest(source);
+        Assert.IsType<GitPreviewPolicyAuthorized>(Assert.IsType<GitInputLifecycle>(run.Input).Plan.Authorization);
+        if (taken)
+            Assert.Equal(nameof(GitLifecycleApprovalStale), Assert.Single(run.Diagnostics).Code);
+        else
+            Assert.IsType<GitRunWaitingCleanup>(run.State);
+    }
+
     [Fact]
     public async Task A_restored_resource_needs_a_new_approval()
     {

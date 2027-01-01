@@ -51,15 +51,13 @@ public sealed class GitOpsBsonSerializationTests
                 null,
                 false,
                 1,
-                null,
-                3));
+                null));
         RoundTrip(
             new GitAcceptedReference(
                 "reference",
                 new GitSourceIdentity("tenant", "source"),
                 "consumer",
-                new GitResourceIdentity("Widget", "demo", "resource"),
-                true));
+                new GitResourceIdentity("Widget", "demo", "resource")));
         RoundTrip(
             new GitSourceRequestReceipt(
                 "request",

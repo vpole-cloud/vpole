@@ -329,7 +329,14 @@ public sealed class GitLifecyclePreviews(
                         reference.Target.Name);
                     var existing = await references.Find(tx.Session, GitAcceptedReferenceFilters.Identity(key))
                         .FirstOrDefaultAsync(token);
-                    if (existing is { Planned: not true } && existing.Target != reference.Target)
+                    // Nothing uses the reference of a resource that this source never created, whatever stored it.
+                    if (existing is not null && existing.Target != reference.Target && await inventory.Find(
+                                tx.Session,
+                                ManagedDeclarationFilters.CreatedResources(
+                                    request.Source.TenantId,
+                                    request.Source.SourceId,
+                                    [reference.ConsumerResourceId]))
+                            .AnyAsync(token))
                         return tx.Abort(new GitPreviewStale());
                     if (existing?.Target != reference.Target)
                         await references.ReplaceOneAsync(
@@ -339,8 +346,7 @@ public sealed class GitLifecyclePreviews(
                                 key,
                                 request.Source,
                                 reference.ConsumerResourceId,
-                                reference.Target,
-                                reference.State == GitPreviewReferenceState.Planned),
+                                reference.Target),
                             new ReplaceOptions { IsUpsert = true },
                             token);
                 }
