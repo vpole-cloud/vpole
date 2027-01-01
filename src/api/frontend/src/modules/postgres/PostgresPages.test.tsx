@@ -1456,6 +1456,13 @@ it.each([
     'ordersDeletedStopping',
     'It stops only while all its instances are healthy',
   ],
+  // vPole ends the open sessions of such a database for about a minute. The pods stay, and none is ready.
+  [
+    'no instance is ready, but the pods exist',
+    () => (observation = seen([pod('orders-1', { ready: false })], 0)),
+    'ordersDeletedStopping',
+    'It stops only while all its instances are healthy',
+  ],
   [
     'the pods cannot be read',
     () => (observation = { kind: 'Unavailable', reason: 'Timeout' }),
