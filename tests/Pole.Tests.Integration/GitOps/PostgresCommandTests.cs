@@ -9,12 +9,16 @@ using Pole.Features.Backups.Domain;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Events.Abstractions;
+using Pole.Features.GitOps.Application.Lifecycle;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
+using Pole.Features.GitOps.Domain;
+using Pole.Features.GitOps.Primitives;
 using Pole.Features.Outbox.Domain;
 using Pole.Features.Postgres.Application.Clusters;
 using Pole.Features.Postgres.Application.Commands;
 using Pole.Features.Postgres.Application.Common;
+using Pole.Features.Postgres.Application.Declarations;
 using Pole.Features.Postgres.Application.Lifecycle;
 using Pole.Features.Postgres.Application.ManagedDatabases;
 using Pole.Features.Postgres.Domain;
@@ -308,6 +312,31 @@ public sealed class PostgresCommandTests(
         async Task<DateTime> DeadlineAsync() => Assert
             .IsType<DeletingPostgresClusterLifecycle>((await ClusterAsync(Requested)).Lifecycle)
             .DeletionDeadlineUtc;
+    }
+
+    /// <summary>A deleted cluster keeps its name, so Git must not take it for a name that is free.</summary>
+    [Fact]
+    public async Task Git_does_not_create_a_cluster_with_the_name_of_a_deleted_one()
+    {
+        await PrepareAsync();
+        var cluster = await CreateAsync(Declared);
+        Saved(await SendAsync(Deletion(name: Declared)));
+        var deleted = await ClusterAsync(Declared);
+        Assert.IsType<DeletingPostgresClusterLifecycle>(deleted.Lifecycle);
+
+        var plan = await PlanAsync(new GitPreviewResourceChanges(GitPreviewRemovalDisposition.Retain), Declaration());
+        var rejected = Assert.IsType<GitPreviewRejected>(plan);
+        Assert.Equal(new GitResourceIdentity("PostgresCluster", Declared, cluster.Id), rejected.Resource);
+        Assert.Contains(
+            nameof(PostgresDeclarationError.ResourceDeleting),
+            Describe(rejected),
+            StringComparison.Ordinal);
+        await AssertBlockedAsync(await Apply(Declaration()), nameof(PostgresDeclarationError.ResourceDeleting));
+
+        Assert.Equal(
+            deleted.Revision,
+            (await PostgresResources.Find(item => item.TenantId == Data.TenantId).SingleAsync()).Revision);
+        Saved(await SendAsync(new RestorePostgres(Data.TenantId, Declared, null)));
     }
 
     /// <summary>A deleted cluster keeps its placement, so only its owner can say that nothing may start at it.</summary>
