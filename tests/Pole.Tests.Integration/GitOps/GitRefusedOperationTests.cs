@@ -97,7 +97,10 @@ public sealed partial class GitPrunePlanningTests
     }
 
     /// <summary>The plan keeps or removes the widget, and then applies two gadgets that do not need each other.</summary>
-    private async Task<RepositorySource> StartRefusedAsync(string refused, bool exists, bool policy)
+    private async Task<RepositorySource> StartRefusedAsync(
+        string refused,
+        bool exists,
+        bool policy)
     {
         var source = await Create(policy ? GitPrunePolicy.Prune : GitPrunePolicy.Retain);
         await Own(source, widgets, "old", "old-id");

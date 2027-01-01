@@ -71,6 +71,7 @@ public sealed class GitLifecyclePreviews(
     GitLifecycleSnapshotReader snapshots,
     GitLifecyclePreviewBuilder builder,
     GitLifecycleResources resources,
+    GitDeclaredNames names,
     GitLifecyclePreviewReferences previewReferences,
     RepositoryProviderRegistry repositories,
     MongoRunTransaction transactions,
@@ -214,6 +215,7 @@ public sealed class GitLifecyclePreviews(
                 if (source.Revision != currentPreview.Source.ConfigurationRevision ||
                     state.InventoryRevision != currentPreview.Source.InventoryRevision ||
                     !await ValidateReferencesAsync(currentPreview, tx.Session, token) ||
+                    !await names.AreFreeAsync(currentPreview.Source, tx.Session, token) ||
                     !await ValidateDependenciesAsync(currentPreview, tx.Session, token))
                     return tx.Abort(new GitPreviewStale());
 

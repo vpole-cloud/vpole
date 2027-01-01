@@ -56,4 +56,22 @@ public sealed class GitDeclaredNames(
             ? null
             : new GitTakenName(new GitResourceIdentity(item.Kind, item.Name, id), new DeclarationAdoptionRequired());
     }
+
+    /// <summary>
+    ///     False when a name of the plan was taken after the plan was made. The entry of a resource that the plan replaces
+    ///     still belongs to the source, so such a name stays free for it.
+    /// </summary>
+    public async Task<bool> AreFreeAsync(
+        GitPreviewSourceStamp source,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
+        if (source.Input is GitPreviewRepositoryInput { Snapshot: var snapshot })
+            foreach (var item in snapshot.Resources)
+                // The plan adopts a resource by its ID.
+                if (await FindTakenAsync(source.Source, item, session, ct) is { } taken &&
+                    (taken.Failure is not DeclarationAdoptionRequired || taken.Resource.ResourceId != item.ResourceId))
+                    return false;
+        return true;
+    }
 }

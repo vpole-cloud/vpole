@@ -35,6 +35,7 @@ public sealed class GitLifecycleExecutor(
     GitRunStore runs,
     GitLifecycleResources resources,
     GitLifecyclePreviewReferences previewReferences,
+    GitDeclaredNames names,
     MongoGitLifecycleGuard guard,
     DeclarativeProviderRegistry providers,
     RepositoryProviderRegistry repositories,
@@ -206,6 +207,9 @@ public sealed class GitLifecycleExecutor(
                         return tx.Commit(new GitLifecycleCleanupPending());
                     if (providers.Find(operation.Resource.Kind) is not IDeclarativeResourceLifecycleProvider)
                         return tx.Abort(new GitLifecycleActionBlocked(new GitLifecycleUnsupported()));
+                    // The run removes everything before it creates anything, so this is the last moment to keep the resource.
+                    if (!await names.AreFreeAsync(context.Plan.Source, tx.Session, token))
+                        return tx.Abort(new GitPreviewStale());
                     var expectedDependencies = await AdvanceDependenciesAsync(
                         context,
                         operation.Resource,
@@ -464,7 +468,17 @@ public sealed class GitLifecycleExecutor(
                 0,
                 GitResourceMaterialization.Allocated,
                 GitManagedProjectionsFactory.Empty());
-            await inventory.InsertOneAsync(session, reservation, cancellationToken: ct);
+            // An earlier refused creation of this source can already have reserved a new name. An entry of anybody else, or one
+            // of a resource that exists, still ends the run through the duplicate key.
+            await inventory.ReplaceOneAsync(
+                session,
+                ManagedDeclarationFilters.Reserved(
+                    claim.Source.TenantId,
+                    claim.Source.Id,
+                    new ResourceAddress(next.Kind, next.Name)),
+                reservation,
+                new ReplaceOptions { IsUpsert = true },
+                ct);
             await AdvanceInventoryAsync(claim, session, ct);
         }
         else if (owner is not null)

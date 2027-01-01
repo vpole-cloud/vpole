@@ -138,6 +138,12 @@ public sealed class GitLifecyclePreviewBuilder(
                             (item.DesiredKind, item.DesiredName),
                             out var next))
                         return Reject(new DeclarationIdentityChanged(), item.Original);
+                    // The new resource takes its name only after the old one is gone. It would be missing if the name belongs to
+                    // another resource of the source, also when the plan replaces that one too.
+                    if (owned.FirstOrDefault(owner => owner.Materialization == GitResourceMaterialization.Created &&
+                            owner.Kind == item.DesiredKind && owner.Name == item.DesiredName &&
+                            owner.ResourceId != item.Original.ResourceId) is { } other)
+                        return Reject(new GitLifecycleReplacementNameInUse(), Identity(other));
                     Select(
                         item.Original,
                         GitLifecycleAction.Replace,
