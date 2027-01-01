@@ -106,6 +106,7 @@ public abstract partial class DeclarativePipelineTestBase
 
     private protected async Task FinalizePostgresAsync(PostgresCluster cluster)
     {
+        await ErasePostgresAsync(cluster.Name);
         await ConfirmPlacementRemovalAsync(cluster.Id);
         await Services.GetRequiredService<FinalizePostgresClusterDeletion>()
             .Invoke(cluster.TenantId, cluster.Id, default);

@@ -486,8 +486,7 @@ public sealed class PostgresLifecycleTests(
         Assert.Contains("PersistentVolumeReclaimPolicyDeterminesDataRetention", codes);
         Assert.Equal(action == GitLifecycleAction.Replace, codes.Contains("PostgresReplacementRequiresBootstrap"));
         Assert.Contains("PostgresDataRetainedUntilDeletionDeadline", codes);
-        Assert.Equal(action == GitLifecycleAction.Replace, codes.Contains("ReplacementWaitsForErasure"));
-        Assert.Equal(action == GitLifecycleAction.Replace ? 5 : 3, codes.Count);
+        Assert.Equal(action == GitLifecycleAction.Replace ? 4 : 3, codes.Count);
         Assert.Empty(await provider.ReadLifecycleWarningsAsync(request with { TenantId = Id() }, session, default));
         Assert.Empty(await provider.ReadLifecycleWarningsAsync(request with { ResourceId = Id() }, session, default));
         await session.CommitTransactionAsync();

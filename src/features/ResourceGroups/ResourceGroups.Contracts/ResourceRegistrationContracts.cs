@@ -85,8 +85,8 @@ public delegate Task<RegisteredResource?> FenceRegisteredResource(
     CancellationToken cancellationToken = default);
 
 /// <summary>
-///     Records for the lists of a group that the owner deleted or restored a resource, in the owner's transaction. It
-///     advances no fence, so an approved plan stays current, and it refuses nothing.
+///     Records that the owner deleted or restored a resource, in the owner's transaction, for the lists of a group and the
+///     usage number of a compute profile. It advances no fence, so an approved plan stays current, and it refuses nothing.
 /// </summary>
 public delegate Task RecordResourceRetention(
     RecordResourceRetentionRequest request,

@@ -9,6 +9,7 @@ open System.Collections.Generic
 open System.Security.Cryptography
 open System.Text.Json
 open System.Threading
+open Microsoft.Extensions.Options
 open MongoDB.Driver
 open Pole.Features.GitOps.Contracts
 open Pole.Features.GitOps.Primitives
@@ -22,6 +23,7 @@ open Pole.Features.Postgres.Domain
 open Pole.Features.ResourceConnections.Contracts
 open Pole.Features.ResourceDeployments.Contracts
 open Pole.Mediator
+open Pole.Retention
 
 type PostgresDeclarationLifecycle
     (
@@ -30,8 +32,19 @@ type PostgresDeclarationLifecycle
         guard: IGitLifecyclePlanGuard,
         loadCascade: LoadResourceConnectionCascadePlanning,
         databaseGuard: PostgresManagedDatabaseGuard,
-        mediator: IMediator
+        mediator: IMediator,
+        settings: IOptions<DeletedResourceSettings>
     ) =
+
+    /// The name and the volumes of a deleted cluster are free only after its erasure, so the rest of a plan waits for it.
+    let erasure (current: PostgresCluster) =
+        let retention = settings.Value.Retention
+
+        match current.Lifecycle with
+        | :? PurgingPostgresClusterLifecycle -> null
+        | :? DeletingPostgresClusterLifecycle as deleting ->
+            GitLifecycleErasure(retention, deleting.DeletionDeadlineUtc)
+        | _ -> GitLifecycleErasure retention
 
     let placementVersions (item: ResourceDeploymentPlanningItem) =
         [| DeclarationDocumentVersion(
@@ -164,7 +177,8 @@ type PostgresDeclarationLifecycle
                             presence,
                             GitLifecycleProtection.ProtectedData,
                             GitLifecycleVersionSemantics.ManagedConfiguration,
-                            RetainedBy = (databaseOwners |> Array.map _.ResourceId)
+                            RetainedBy = (databaseOwners |> Array.map _.ResourceId),
+                            Erasure = erasure current
                         )
                     )
         }

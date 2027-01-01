@@ -271,39 +271,4 @@ public abstract partial class DeclarativePipelineTestBase
             Assert.Contains(run.Diagnostics, item => item.Code == nameof(GitLifecycleApprovalStale));
         }
     }
-
-    /// <summary>Records what the reconciler does when nothing of the resource runs any more.</summary>
-    private protected async Task ConfirmPlacementRemovalAsync(string resourceId)
-    {
-        var removing = await DbContext.ResourceDeployments.Find(item => item.ResourceId == resourceId).SingleAsync();
-        Assert.Equal(ResourceDeploymentOperation.Delete, removing.DesiredOperation);
-        await DbContext.ResourceDeployments.ReplaceOneAsync(
-            item => item.Id == removing.Id,
-            removing with
-            {
-                State = new DeletedResourceDeploymentState(removing.DesiredGeneration, DateTime.UtcNow),
-                ObservedGeneration = removing.DesiredGeneration,
-            });
-    }
-
-    private protected async Task AssertStillWaitingAsync(GitReconciliationRun run)
-    {
-        var current = await ContinueAsync(run);
-        Assert.True(
-            current.State is GitRunWaitingCleanup,
-            $"{current.State}: {string.Join(",", current.Diagnostics.Select(item => item.Code))}");
-    }
-
-    private protected async Task<GitReconciliationRun> ContinueAsync(GitReconciliationRun run)
-    {
-        var runs = Fixture.Database.GetCollection<GitReconciliationRun>("GitReconciliationRuns");
-        await runs.UpdateOneAsync(
-            item => item.Id == run.Id,
-            Builders<GitReconciliationRun>.Update.Set(
-                item => item.State,
-                new GitRunWaitingCleanup(1, DateTime.UtcNow.AddMinutes(-1))));
-        await Services.GetRequiredService<RepositorySourceJob>()
-            .ProcessAsync(new GitSourceIdentity(Data.TenantId, source), default);
-        return await runs.Find(item => item.Id == run.Id).SingleAsync();
-    }
 }

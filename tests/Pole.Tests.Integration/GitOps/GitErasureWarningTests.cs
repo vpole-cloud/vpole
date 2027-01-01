@@ -7,6 +7,7 @@ using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.GitOps.Primitives;
+using Pole.Features.Postgres.Domain;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Retention;
@@ -43,19 +44,27 @@ public sealed class GitErasureWarningTests(
     [Theory]
     [InlineData("RedisService")]
     [InlineData("SeaweedFSService")]
+    [InlineData("PostgresCluster")]
     public async Task A_replacement_says_that_it_waits_for_the_erasure(string kind)
     {
         var (files, resource) = await ApplyAsync(kind);
 
-        var alone = Assert.Single(
-            await OperationsAsync(Replacement(resource), files),
-            item => item.Resource == resource);
+        var plan = await OperationsAsync(Replacement(resource), files);
+        var alone = Assert.Single(plan, item => item.Resource == resource);
         var withMore = Assert.Single(
             await OperationsAsync(Replacement(resource), [.. files, NewGroup]),
             item => item.Resource == resource);
 
         Assert.Equal(new GitLifecycleErasure(Retention), alone.Erasure);
-        Assert.Equal(["ReplacementWaitsForErasure"], Waits(alone));
+        // The binding of its first password names the old PostgreSQL, so the plan replaces it too, and it waits.
+        Assert.Equal(
+            kind == "PostgresCluster",
+            plan.Any(item => item.Resource.Kind == "SecretBinding" && item.Action == GitLifecycleAction.Replace));
+        Assert.Equal(
+            kind == "PostgresCluster"
+                ? ["PlanWaitsForErasure", "ReplacementWaitsForErasure"]
+                : ["ReplacementWaitsForErasure"],
+            Waits(alone));
         Assert.Equal(["PlanWaitsForErasure", "ReplacementWaitsForErasure"], Waits(withMore));
         Assert.Equal(withMore.Warnings.Order(StringComparer.Ordinal), withMore.Warnings);
     }
@@ -63,6 +72,7 @@ public sealed class GitErasureWarningTests(
     [Theory]
     [InlineData("RedisService")]
     [InlineData("SeaweedFSService")]
+    [InlineData("PostgresCluster")]
     public async Task A_removal_warns_only_when_something_else_waits_for_it(string kind)
     {
         var (files, resource) = await ApplyAsync(kind);
@@ -80,6 +90,7 @@ public sealed class GitErasureWarningTests(
     [Theory]
     [InlineData("RedisService")]
     [InlineData("SeaweedFSService")]
+    [InlineData("PostgresCluster")]
     public async Task A_kept_resource_makes_nothing_wait(string kind)
     {
         var (files, resource) = await ApplyAsync(kind);
@@ -103,19 +114,14 @@ public sealed class GitErasureWarningTests(
     [Theory]
     [InlineData("RedisService")]
     [InlineData("SeaweedFSService")]
+    [InlineData("PostgresCluster")]
     public async Task A_removal_that_runs_already_names_its_stored_end(string kind)
     {
         var (files, resource) = await ApplyAsync(kind);
         var group = AdoptionManifest("ResourceGroup", files);
         var waiting = await ConfirmRemovalAsync([group], "removed");
         Assert.IsType<GitRunWaitingCleanup>(waiting.State);
-        var end = kind == "RedisService"
-            ? Assert.IsType<DeletingRedisLifecycle>(
-                    (await RedisResources.Find(item => item.Id == resource.ResourceId).SingleAsync()).Lifecycle)
-                .DeletionDeadlineUtc
-            : Assert.IsType<DeletingSeaweedFSLifecycle>(
-                    (await SeaweedFSInstances.Find(item => item.Id == resource.ResourceId).SingleAsync()).Lifecycle)
-                .DeletionDeadlineUtc;
+        var end = await StoredEndAsync(resource);
 
         var plan = await OperationsAsync(Removal, group, NewGroup);
 
@@ -126,6 +132,19 @@ public sealed class GitErasureWarningTests(
         Assert.Equal(new GitLifecycleErasure(Retention, end), removal.Erasure);
         Assert.Equal(["PlanWaitsForErasure"], Waits(removal));
     }
+
+    private async Task<DateTime> StoredEndAsync(GitResourceIdentity resource) => resource.Kind switch
+    {
+        "RedisService" => Assert.IsType<DeletingRedisLifecycle>(
+                (await RedisResources.Find(item => item.Id == resource.ResourceId).SingleAsync()).Lifecycle)
+            .DeletionDeadlineUtc,
+        "SeaweedFSService" => Assert.IsType<DeletingSeaweedFSLifecycle>(
+                (await SeaweedFSInstances.Find(item => item.Id == resource.ResourceId).SingleAsync()).Lifecycle)
+            .DeletionDeadlineUtc,
+        _ => Assert.IsType<DeletingPostgresClusterLifecycle>(
+                (await PostgresResources.Find(item => item.Id == resource.ResourceId).SingleAsync()).Lifecycle)
+            .DeletionDeadlineUtc,
+    };
 
     private static GitPreviewResourceChanges Removal => new(GitPreviewRemovalDisposition.Remove);
 
@@ -139,6 +158,12 @@ public sealed class GitErasureWarningTests(
     private async Task<(ManifestFile[] Files, GitResourceIdentity Resource)> ApplyAsync(string kind)
     {
         await Fixture.PrepareNamedCatalogAsync();
+        if (kind == "PostgresCluster")
+        {
+            var cluster = await InitializePostgres();
+            return (PostgresSnapshot(), new GitResourceIdentity(kind, cluster.Name, cluster.Id));
+        }
+
         var files = kind == "RedisService" ? RedisSnapshot() : ScopedSeaweedFS();
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
         return (files, (await OperationsAsync(Removal, NewGroup)).Single(item => item.Resource.Kind == kind).Resource);

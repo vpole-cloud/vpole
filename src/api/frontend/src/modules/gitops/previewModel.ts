@@ -194,8 +194,6 @@ const warnings: Record<string, string> = {
     'SeaweedFS purge deletes every bucket and the instance volumes.',
   SecretStoredVersionsDeleted: 'Stored Secret versions are deleted.',
   ReplacementSecretValuesRequired: 'A replacement Secret requires new values supplied outside Git.',
-  ReplacementWaitsForErasure:
-    'The old resource stops at once. The new one starts only after the old one is erased, up to seven days later by default, and until then there is none. To go on sooner, open the deleted resource and choose “Erase now”.',
   PostgresDataRetainedUntilDeletionDeadline:
     'PostgreSQL keeps its data until the deletion deadline, then erases it.',
   PostgresOperatorManagesStorageCleanup:

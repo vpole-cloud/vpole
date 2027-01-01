@@ -32,9 +32,9 @@ metadata replacement and deletion compare that fence, so a concurrent registrati
 overwritten and cannot race an empty-group deletion.
 
 An owner that keeps the data of a deleted resource records the deadline with `RecordResourceRetention` in the
-transaction that deletes, restores or erases it now. This is only for lists: no rule reads it, it refuses nothing, and
-it advances neither the fence of the group nor the reference fence of the registration, so an approved Git plan stays
-current. SeaweedFS and Redis do this.
+transaction that deletes, restores or erases it now. The lists of a group and the usage number of a compute profile read it,
+but no rule does. It refuses nothing, and it advances neither the fence of the group nor the reference fence of the
+registration, so an approved Git plan stays current. PostgreSQL, SeaweedFS and Redis do this.
 
 Web Services, Redis, PostgreSQL, and Functions currently use these contracts. Adding a resource
 type requires a stable feature-owned `ResourceTypeId` constant and the same create/final-delete
