@@ -58,7 +58,8 @@ public sealed class GitOpsBsonSerializationTests
                 "reference",
                 new GitSourceIdentity("tenant", "source"),
                 "consumer",
-                new GitResourceIdentity("Widget", "demo", "resource")));
+                new GitResourceIdentity("Widget", "demo", "resource"),
+                true));
         RoundTrip(
             new GitSourceRequestReceipt(
                 "request",

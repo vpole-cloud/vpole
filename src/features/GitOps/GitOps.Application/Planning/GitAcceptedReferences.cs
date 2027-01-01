@@ -74,7 +74,8 @@ public sealed class GitAcceptedReferences(
                                     key,
                                     run.Stamp.Source,
                                     consumer.ResourceId,
-                                    new GitResourceIdentity(address.Kind, address.Name, id)),
+                                    new GitResourceIdentity(address.Kind, address.Name, id),
+                                    null),
                                 cancellationToken: token);
                         return tx.Commit(true);
                     },
@@ -116,7 +117,8 @@ public sealed class GitAcceptedReferences(
                         key,
                         run.Stamp.Source,
                         request.ConsumerResourceId,
-                        new GitResourceIdentity(target.Address.Kind, target.Address.Name, target.ResourceId)),
+                        new GitResourceIdentity(target.Address.Kind, target.Address.Name, target.ResourceId),
+                        null),
                     cancellationToken: token);
                 return tx.Commit(new GitReferencePinned(target.ResourceId));
             },

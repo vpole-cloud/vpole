@@ -327,17 +327,20 @@ public sealed class GitLifecyclePreviews(
                         reference.Target.Name);
                     var existing = await references.Find(tx.Session, GitAcceptedReferenceFilters.Identity(key))
                         .FirstOrDefaultAsync(token);
-                    if (existing is not null && existing.Target != reference.Target)
+                    if (existing is { Planned: not true } && existing.Target != reference.Target)
                         return tx.Abort(new GitPreviewStale());
-                    if (existing is null)
-                        await references.InsertOneAsync(
+                    if (existing?.Target != reference.Target)
+                        await references.ReplaceOneAsync(
                             tx.Session,
+                            GitAcceptedReferenceFilters.Identity(key),
                             new GitAcceptedReference(
                                 key,
                                 request.Source,
                                 reference.ConsumerResourceId,
-                                reference.Target),
-                            cancellationToken: token);
+                                reference.Target,
+                                reference.State == GitPreviewReferenceState.Planned),
+                            new ReplaceOptions { IsUpsert = true },
+                            token);
                 }
 
                 await outbox(

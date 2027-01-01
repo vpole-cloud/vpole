@@ -47,7 +47,9 @@ public sealed class GitLifecyclePreviewReferences(
                 session,
                 ManagedDeclarationFilters.Address(tenant, new ResourceAddress(consumer.Kind, consumer.Name)))
             .FirstOrDefaultAsync(ct);
-        if (original is not null)
+        // A resource that was never created can refer to an identity that its plan only reserved, such as the default scope of a
+        // group that somebody else created in the meantime.
+        if (original is { Materialization: GitResourceMaterialization.Created })
         {
             var old = await references.Find(
                     session,
