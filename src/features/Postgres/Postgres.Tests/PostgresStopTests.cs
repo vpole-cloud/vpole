@@ -28,6 +28,7 @@ public sealed partial class PostgresStopTests : IDisposable
     private const string TargetId = "507f1f77bcf86cd799439016";
     private const string Hibernation = "cnpg.io/hibernation";
     private const string StoppedGeneration = "lifecycle.vpole.cloud/stopped-generation";
+    private const string HibernatedBefore = "lifecycle.vpole.cloud/hibernated-before-stop";
     private const string AppliedGeneration = "vpole.cloud/deployment-generation";
 
     private static readonly DateTime NowUtc = new(2026, 12, 31, 12, 0, 0, DateTimeKind.Utc);
@@ -143,6 +144,48 @@ public sealed partial class PostgresStopTests : IDisposable
 
         Assert.Equal("on", await AnnotationAsync(Hibernation));
         Assert.Null(await AnnotationAsync(StoppedGeneration));
+    }
+
+    /// <summary>It was hibernated before the deletion, so the restore gives back exactly that.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Restore_keeps_a_hibernation_from_before_the_deletion(bool stoppedTwice)
+    {
+        await ApplyAsync(1, Active);
+        await AnnotateAsync(Hibernation, "on");
+        await ApplyAsync(2, Deleted);
+        await AssertStoppedAsync(2);
+        if (stoppedTwice)
+            await ApplyAsync(3, Deleted);
+
+        await ApplyAsync(4, Active);
+
+        Assert.Equal("on", await AnnotationAsync(Hibernation));
+        Assert.Null(await AnnotationAsync(StoppedGeneration));
+        Assert.Null(await AnnotationAsync(HibernatedBefore));
+
+        // The administrator ends it, and the next deletion is an ordinary one again.
+        await AnnotateAsync(Hibernation, "off");
+        await ApplyAsync(5, Deleted);
+        await ApplyAsync(6, Active);
+        await AssertRunningAsync(6);
+    }
+
+    /// <summary>Somebody started the deleted cluster in Kubernetes. The next stop is then only one of vPole.</summary>
+    [Fact]
+    public async Task Start_during_the_deletion_ends_the_earlier_hibernation()
+    {
+        await ApplyAsync(1, Active);
+        await AnnotateAsync(Hibernation, "on");
+        await ApplyAsync(2, Deleted);
+        await AnnotateAsync(Hibernation, "off");
+
+        await ApplyAsync(2, Deleted);
+        await AssertStoppedAsync(2);
+        await ApplyAsync(3, Active);
+
+        await AssertRunningAsync(3);
     }
 
     [Fact]

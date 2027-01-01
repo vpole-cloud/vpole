@@ -17,8 +17,8 @@ open Pole.Features.Postgres.Domain
 open Pole.Features.ResourceConnections.Contracts
 open Pole.Features.ResourceDeployments.Contracts
 
-/// Begins the erasure of deleted clusters whose deadline has passed. FinalizePostgresClusterDeletion ends it, when nothing
-/// is left in the cluster of Kubernetes.
+/// Begins the erasure of deleted clusters whose deadline has passed. FinalizePostgresClusterDeletion ends it, when
+/// Kubernetes has accepted the deletion of the cluster. Its operator then deletes the volumes.
 type PostgresRetentionJob
     (
         clusters: IMongoCollection<PostgresCluster>,

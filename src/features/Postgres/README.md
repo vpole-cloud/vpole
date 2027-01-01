@@ -156,9 +156,12 @@ Pole only delays the next step:
   cluster stops or is erased.
 
 An administrator can hibernate a cluster too. Pole therefore stores the generation of its stop in
-`lifecycle.vpole.cloud/stopped-generation`, and only an apply of a cluster with this annotation writes `off`. The same
-generation decides between a stop and an apply that arrive in the wrong order, because an expired lease does not stop its
-worker:
+`lifecycle.vpole.cloud/stopped-generation`, and only an apply of a cluster with this annotation writes `off`. A cluster that
+was hibernated already when it was deleted also gets `lifecycle.vpole.cloud/hibernated-before-stop`: its restore leaves it
+hibernated, and the administrator starts it.
+
+The same generation decides between a stop and an apply that arrive in the wrong order, because an expired lease does not
+stop its worker:
 
 - An apply does not start a cluster that a newer generation stopped, and a stop does not end one that a newer generation
   started.

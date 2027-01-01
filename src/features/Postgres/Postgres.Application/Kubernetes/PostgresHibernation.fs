@@ -24,6 +24,10 @@ module PostgresHibernation =
     let StoppedGenerationKey =
         "lifecycle." + PoleMetadataKeys.Prefix + "stopped-generation"
 
+    /// The cluster was hibernated already when vPole stopped it, so a restore leaves it hibernated.
+    let HibernatedBeforeKey =
+        "lifecycle." + PoleMetadataKeys.Prefix + "hibernated-before-stop"
+
     /// A fence ends PostgreSQL in every instance and keeps the pods.
     [<Literal>]
     let Fence = "cnpg.io/fencedInstances"
@@ -64,6 +68,11 @@ module PostgresHibernation =
     let isStoppedByPole cluster = (stoppedGeneration cluster).IsSome
 
     let internal annotation (cluster: JsonNode) key = metadata cluster "annotations" key
+
+    /// Whether the hibernation is of somebody else. A later stop of vPole keeps the note of the first one.
+    let internal wasHibernatedBefore cluster =
+        annotation cluster Annotation = On
+        && (not (isStoppedByPole cluster) || not (isNull (annotation cluster HibernatedBeforeKey)))
 
     let internal hasFenceOfPole cluster =
         not (isNull (annotation cluster FencedAtKey))

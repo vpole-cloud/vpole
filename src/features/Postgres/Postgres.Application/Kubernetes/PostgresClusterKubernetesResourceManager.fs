@@ -115,13 +115,17 @@ module internal PostgresKubernetesApply =
         if not (isNull plugins) then
             replacement["spec"]["plugins"] <- plugins.DeepClone()
 
-        if PostgresHibernation.isStoppedByPole current then
-            let annotations = desiredMetadata["annotations"].AsObject()
-            annotations[PostgresHibernation.Annotation] <- JsonValue.Create PostgresHibernation.Off
-            annotations.Remove PostgresHibernation.StoppedGenerationKey |> ignore
-
         if not (isNull desiredMetadata["annotations"]) then
             let annotations = desiredMetadata["annotations"].AsObject()
+
+            if
+                PostgresHibernation.isStoppedByPole current
+                && not (PostgresHibernation.wasHibernatedBefore current)
+            then
+                annotations[PostgresHibernation.Annotation] <- JsonValue.Create PostgresHibernation.Off
+
+            annotations.Remove PostgresHibernation.StoppedGenerationKey |> ignore
+            annotations.Remove PostgresHibernation.HibernatedBeforeKey |> ignore
 
             if PostgresHibernation.hasFenceOfPole current then
                 annotations.Remove PostgresHibernation.Fence |> ignore
@@ -270,7 +274,12 @@ module internal PostgresKubernetesApply =
                             name
                             current
                             [ PostgresHibernation.Annotation, PostgresHibernation.On
-                              PostgresHibernation.StoppedGenerationKey, string request.Generation ]
+                              PostgresHibernation.StoppedGenerationKey, string request.Generation
+                              PostgresHibernation.HibernatedBeforeKey,
+                              if PostgresHibernation.wasHibernatedBefore current then
+                                  "true"
+                              else
+                                  null ]
                             ct
 
                     return PostgresClusterStopOutcome.Stopped

@@ -65,7 +65,7 @@ platform. Web services and functions have no persistent volumes.
 Storage is released when the data can no longer be restored:
 
 - A deleted PostgreSQL, Redis or SeaweedFS can be restored until its retention time ends, so it stays charged until the
-  erasure has confirmed that its volumes are gone. During this time it can also prevent new databases.
+  erasure has ended. During this time it can also prevent new databases.
 - A deleted PostgreSQL or Redis is stopped, so it releases everything else at once, and a restore needs that again.
 
 A volume can therefore exist in the cluster without being counted: while Kubernetes still removes it, while the cluster
