@@ -220,7 +220,7 @@ describe('the reason', () => {
 
   it.each([
     ['GitLifecycleUnsupported', 'GitOps cannot remove or adopt a resource of this source.'],
-    ['OwnershipConflict', 'Another source manages a resource of this source.'],
+    ['OwnershipConflict', 'Another source declares a resource of this source.'],
     [
       'LifecycleDependencyBlocked',
       'An earlier step that a resource of this source depends on is blocked.',
@@ -297,6 +297,13 @@ describe('the reason', () => {
     }
     expect(blockedPlanNextStep(code, 'closed-run')).not.toContain('Apply the branch')
     expect(blockedPlanNextStep(code, 'unfinished-run')).toContain('vPole tries again')
+  })
+
+  it('names the resource that has the new name and the way to swap two names', () => {
+    const code = 'GitLifecycleReplacementNameInUse'
+    expect(blockedPlanSentence(reason({ code }))).toContain('The new name belongs to {resource}')
+    expect(blockedPlanNextStep(code, 'preview')).toContain('Choose a free name')
+    expect(blockedPlanNextStep(code, 'preview')).toContain('use a free name in between')
   })
 
   it('has no next step when there is nothing to solve', () => {

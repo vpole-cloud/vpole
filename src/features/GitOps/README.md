@@ -336,6 +336,11 @@ run, which would stop after the deletion. If its manifest differs in a field tha
 adopt the resource, and change the field with a second commit.
 A provider marks its scope with `DeclaredReference.ToIsolationScope`; the group always counts.
 
+The names are looked up again at the approval and before each removal starts. A name that somebody took meanwhile ends the run
+as out of date, and nothing more is removed. Between the start of a removal and its end a name can still be taken; the run then
+ends as `Blocked` with the reason. A replacement can take a new name that this source has only reserved, but not the name of
+another resource of the source (`GitLifecycleReplacementNameInUse`).
+
 A plan refuses to remove or replace a resource while another one that stays uses it (`GitLifecycleDependencyRetained`). A
 resource stays also when the same plan keeps or adopts it. `GitLifecycleDependencyCycle` is only for a real circle.
 

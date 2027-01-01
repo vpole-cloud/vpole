@@ -46,6 +46,7 @@ const retained = 'GitLifecycleDependencyRetained'
 const unreadableSnapshot = 'StoredSnapshotInvalid'
 const adoptionPlacement = 'GitLifecycleAdoptionPlacementNotCreated'
 const adoptionRequired = 'DeclarationAdoptionRequired'
+const newNameInUse = 'GitLifecycleReplacementNameInUse'
 const nothingToSolve = new Set(['GitLifecycleNoChanges', 'AwaitingConfirmation'])
 const changedMeanwhile = 'Something changed while the plan was built.'
 const repositoryUnreadable = 'The repository cannot be read. Check the connection.'
@@ -63,6 +64,7 @@ const sentences: Record<string, string> = {
   GitLifecycleApprovalStale: 'The approved plan is out of date.',
   [adoptionPlacement]:
     '{resource} cannot be adopted in the same plan that creates its resource group or isolation scope.',
+  [newNameInUse]: 'The new name belongs to {resource}, which this source manages too.',
   DeclarationIdentityChanged:
     '{resource} does not fit this plan. Check its name and whether its manifest is in the branch.',
   DeclarationManagedResourceMissing:
@@ -78,7 +80,7 @@ const sentences: Record<string, string> = {
   LifecycleDependencyBlocked: earlierStep,
   DeclarationPostconditionFailed: '{resource} did not reach the declared state.',
   DeclarationPlanningUnsupported: 'GitOps cannot plan this change of {resource}.',
-  OwnershipConflict: 'Another source manages {resource}.',
+  OwnershipConflict: 'Another source declares {resource}.',
   AwaitingConfirmation: 'When the run ended, its plan waited for approval.',
   RepositoryProviderUnavailable: repositoryUnreadable,
   RepositoryAccessUnavailable: repositoryUnreadable,
@@ -208,6 +210,8 @@ export function blockedPlanNextStep(
   // Two such resources can need each other, so one adoption after the other does not always work.
   if (code === adoptionRequired && context !== 'closed-run' && context !== 'unfinished-run')
     return 'Use the task “Apply the branch”, or “Adopt existing resources” with every resource that the plan names. If a field of the manifest cannot be changed after the creation, write its current value first, adopt, and change it with a second commit.'
+  if (code === newNameInUse)
+    return 'Choose a free name, or remove the other resource first, in a plan of its own. To swap two names, use a free name in between, with two plans.'
   // A synchronization keeps the same resources again. The step of the blocker says which plan helps.
   if (
     (context === 'run' || context === 'paused-run') &&

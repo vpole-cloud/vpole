@@ -151,6 +151,9 @@ public sealed record GitLifecycleApprovalStale : IDeclarationFailure;
 /// </summary>
 public sealed record GitLifecycleAdoptionPlacementNotCreated : IDeclarationFailure;
 
+/// <summary>The new name of a replaced resource belongs to another resource of the same source.</summary>
+public sealed record GitLifecycleReplacementNameInUse : IDeclarationFailure;
+
 public sealed record AdoptLifecycleResourceRequest(
     GitLifecycleAuthority Authority,
     GitOperationInput Operation,

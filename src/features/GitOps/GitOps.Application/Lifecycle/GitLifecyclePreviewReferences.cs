@@ -47,7 +47,9 @@ public sealed class GitLifecyclePreviewReferences(
                 session,
                 ManagedDeclarationFilters.Address(tenant, new ResourceAddress(consumer.Kind, consumer.Name)))
             .FirstOrDefaultAsync(ct);
-        if (original is not null)
+        // A resource that was never created can refer to an identity that its plan only reserved, such as the default scope of a
+        // group that somebody else created in the meantime.
+        if (original is { Materialization: GitResourceMaterialization.Created })
         {
             var old = await references.Find(
                     session,
@@ -280,7 +282,8 @@ public sealed class GitLifecyclePreviewReferences(
 
     /// <summary>
     ///     What the consumer can refer to. A resource of the snapshot that <paramref name="declaration" /> uses and that
-    ///     does not exist yet is planned, so a provider does not look for it.
+    ///     does not exist yet is planned, so a provider does not look for it. What a new group makes for itself is only for
+    ///     the group and for a declaration that uses it: everybody else would store an identity that changes with each plan.
     /// </summary>
     public async Task<IReadOnlyList<GitPreviewResolvedReference>> ArgumentsAsync(
         string tenant,
@@ -291,13 +294,18 @@ public sealed class GitLifecyclePreviewReferences(
         IClientSessionHandle session,
         CancellationToken ct)
     {
-        var resolved = Arguments(snapshot, consumer, pinned).ToArray();
         var facts = providers.Find(declaration.Address.Kind)!.Facts(declaration.Spec);
         var used = facts.References
             .Select(item => item.Target)
             .Concat(facts.Scope is { } scope ? [scope] : [])
             .Concat(declaration.Steps.SelectMany(item => item.Dependencies).Select(item => item.Resource))
             .ToHashSet();
+        var makers = snapshot.Resources
+            .Where(item => providers.Find(item.Kind) is IDeclarativeDerivedIdentityProvider &&
+                used.Contains(new ResourceAddress(item.Kind, item.Name)))
+            .Select(item => item.ResourceId)
+            .ToHashSet(StringComparer.Ordinal);
+        var resolved = Arguments(snapshot, consumer, makers, pinned).ToArray();
         for (var index = 0; index < resolved.Length; index++)
         {
             var reference = resolved[index];
@@ -319,10 +327,12 @@ public sealed class GitLifecyclePreviewReferences(
     private static IReadOnlyList<GitPreviewResolvedReference> Arguments(
         GitAcceptedSnapshot snapshot,
         string consumer,
+        IReadOnlySet<string> makers,
         IReadOnlyList<GitPreviewPinnedReference> pinned) => snapshot.Resources
         .Select(item => new GitPreviewResolvedReference(new ResourceAddress(item.Kind, item.Name), item.ResourceId))
         .Concat(
-            pinned.Where(item => item.ConsumerResourceId == consumer || item.State == GitPreviewReferenceState.Planned)
+            pinned.Where(item => item.ConsumerResourceId == consumer ||
+                    (item.State == GitPreviewReferenceState.Planned && makers.Contains(item.ConsumerResourceId)))
                 .Select(item => new GitPreviewResolvedReference(
                     new ResourceAddress(item.Target.Kind, item.Target.Name),
                     item.Target.ResourceId,

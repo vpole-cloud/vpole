@@ -149,6 +149,13 @@ internal static class ManagedDeclarationFilters
         Builders<ManagedDeclaration>.Filter.Eq(item => item.Materialization, GitResourceMaterialization.Created) &
         Builders<ManagedDeclaration>.Filter.In(item => item.ResourceId, ids);
 
+    /// <summary>The name that a refused creation of this source reserved.</summary>
+    public static FilterDefinition<ManagedDeclaration> Reserved(
+        string tenant,
+        string source,
+        ResourceAddress address) => SourceInventory(tenant, source) & Address(tenant, address) &
+        Builders<ManagedDeclaration>.Filter.Eq(item => item.Materialization, GitResourceMaterialization.Allocated);
+
     public static FilterDefinition<ManagedDeclaration> PendingRemoval(string tenant, string source) =>
         SourceInventory(tenant, source) & Builders<ManagedDeclaration>.Filter.Eq(item => item.PendingRemoval, true);
 }

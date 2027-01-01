@@ -71,6 +71,7 @@ public sealed class GitLifecyclePreviews(
     GitLifecycleSnapshotReader snapshots,
     GitLifecyclePreviewBuilder builder,
     GitLifecycleResources resources,
+    GitDeclaredNames names,
     GitLifecyclePreviewReferences previewReferences,
     RepositoryProviderRegistry repositories,
     MongoRunTransaction transactions,
@@ -214,6 +215,7 @@ public sealed class GitLifecyclePreviews(
                 if (source.Revision != currentPreview.Source.ConfigurationRevision ||
                     state.InventoryRevision != currentPreview.Source.InventoryRevision ||
                     !await ValidateReferencesAsync(currentPreview, tx.Session, token) ||
+                    !await names.AreFreeAsync(currentPreview.Source, tx.Session, token) ||
                     !await ValidateDependenciesAsync(currentPreview, tx.Session, token))
                     return tx.Abort(new GitPreviewStale());
 
@@ -327,17 +329,26 @@ public sealed class GitLifecyclePreviews(
                         reference.Target.Name);
                     var existing = await references.Find(tx.Session, GitAcceptedReferenceFilters.Identity(key))
                         .FirstOrDefaultAsync(token);
-                    if (existing is not null && existing.Target != reference.Target)
+                    // Nothing uses the reference of a resource that this source never created, whatever stored it.
+                    if (existing is not null && existing.Target != reference.Target && await inventory.Find(
+                                tx.Session,
+                                ManagedDeclarationFilters.CreatedResources(
+                                    request.Source.TenantId,
+                                    request.Source.SourceId,
+                                    [reference.ConsumerResourceId]))
+                            .AnyAsync(token))
                         return tx.Abort(new GitPreviewStale());
-                    if (existing is null)
-                        await references.InsertOneAsync(
+                    if (existing?.Target != reference.Target)
+                        await references.ReplaceOneAsync(
                             tx.Session,
+                            GitAcceptedReferenceFilters.Identity(key),
                             new GitAcceptedReference(
                                 key,
                                 request.Source,
                                 reference.ConsumerResourceId,
                                 reference.Target),
-                            cancellationToken: token);
+                            new ReplaceOptions { IsUpsert = true },
+                            token);
                 }
 
                 await outbox(

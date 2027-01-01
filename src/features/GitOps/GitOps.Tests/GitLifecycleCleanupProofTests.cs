@@ -93,5 +93,6 @@ public sealed class GitLifecycleCleanupProofTests
             null,
             0,
             ImmutableArray<GitResourceVersion>.Empty,
-            new GitResourceIdentity("Widget", "demo", "resource")));
+            new GitResourceIdentity("Widget", "demo", "resource")),
+        null);
 }

@@ -287,6 +287,7 @@ public sealed class GitRunLeaseTests(
             null,
             false,
             1,
+            null,
             null);
         await receipts.InsertOneAsync(receipt);
         Assert.False(await Store.CompleteAsync(claim.Handle, GitRunCompletion.ConfigurationApplied, [], default));

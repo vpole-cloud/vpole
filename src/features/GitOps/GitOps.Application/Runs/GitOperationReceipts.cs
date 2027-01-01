@@ -46,7 +46,13 @@ internal sealed class GitOperationReceipts(
             operation.Plan.Revision,
             result.Applied
                 ? await services.GetRequiredService<MongoGitLifecycleGuard>().CaptureApplyAsync(operation, session, ct)
-                : null);
+                : null,
+            // A conflict with another source records nothing in the inventory, and nothing has compared the revision before.
+            result.Applied || result.Failure is GitDeclarationOwnershipConflict
+                ? null
+                : (await services.GetRequiredService<IMongoCollection<GitSynchronizationState>>()
+                    .Find(session, GitRepositoryFilters.State(context.TenantId, context.SourceId))
+                    .SingleAsync(ct)).InventoryRevision);
 
         await receipts.ReplaceOneAsync(
             session,

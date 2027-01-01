@@ -435,6 +435,10 @@ public sealed partial class GitPrunePlanningTests(
         public bool TwoPhase { get; set; }
         public Func<GitOperation, Task>? BeforeApply { get; set; }
         public Func<GitOperation, Task>? AfterApply { get; set; }
+
+        /// <summary>The name of a resource that its owner refuses, for a reason that no plan can know.</summary>
+        public string? Refused { get; set; }
+
         public GitLifecycleProtection Protection { get; set; } = GitLifecycleProtection.ConfigurationOnly;
         public IMongoCollection<BsonDocument> Documents => documents;
         public string DependencyOwner => "TestWidgets";
@@ -631,6 +635,8 @@ public sealed partial class GitPrunePlanningTests(
                     operation,
                     async (session, token) =>
                     {
+                        if (operation.Declaration.Address.Name == Refused)
+                            return new GitOperationResult(operation.ResourceId, new DeclarationPostconditionFailed());
                         var spec = DeclarationJson.Read<WidgetSpec>(operation.Declaration.Spec);
                         var old = await documents.Find(
                                 session,
